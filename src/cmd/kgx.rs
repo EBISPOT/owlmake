@@ -14,6 +14,10 @@
 //! * **A relation is given the predicate the Biolink model maps it to from ODK 1.7**
 //!   ([`Predicates`]), so BFO:0000050 is `biolink:part_of`. Before, one that is an
 //!   IRI is `biolink:related_to`, whichever it is.
+//! * **The category of a term is the element of the Biolink model its OBO namespace
+//!   names** ([`Categories`]), so one of `molecular_function` is a
+//!   `biolink:MolecularActivity`. Where it names none, eight prefixes have a category of
+//!   their own, and every other term is a `biolink:OntologyClass`.
 //! * **The annotations of an edge's axiom are columns of their own from ODK 1.7**
 //!   ([`edge_annotations`]): its publications, its evidence, who asserted it. Before,
 //!   they are one column, `meta`.
@@ -51,6 +55,11 @@ const OBO_CONTEXT: &str = include_str!("../kgx_data/obo_context.json");
 const PREDICATES: &str = include_str!("../kgx_data/predicates-1.6.1.tsv");
 /// From ODK 1.7 they are those of 4.4.4, and every identifier the model maps to one.
 const PREDICATES_1_7: &str = include_str!("../kgx_data/predicates-1.7.tsv");
+/// The category of each element of the Biolink model, a line each: `name`, `alias` or `id`,
+/// what names the element, and its category (`scripts/gen_kgx_fixture.sh`). Before ODK 1.7
+/// the model is 4.2.2, and from there 4.4.4.
+const CATEGORIES: &str = include_str!("../kgx_data/categories-1.6.1.tsv");
+const CATEGORIES_1_7: &str = include_str!("../kgx_data/categories-1.7.tsv");
 
 #[derive(ClapArgs)]
 pub struct Args {
@@ -381,27 +390,142 @@ fn order_columns(core: &[&str], present: &BTreeSet<String>) -> Vec<String> {
     out
 }
 
-/// The Biolink category a node's CURIE prefix implies, defaulting to
-/// `biolink:OntologyClass` for every other prefix. The prefix is all that is
-/// consulted: deriving a category from the node's `hasOBONamespace` instead names
-/// nothing the eight entries below do not already cover for the ontologies
-/// released as KGX. The one category a `<ont>_nodes.tsv` carries beyond these is
-/// `biolink:NamedThing`, which `transform` gives a node only an edge mentions.
-fn category_for_prefix(curie: &str) -> &'static str {
-    let prefix = curie.split(':').next().unwrap_or("");
-    match prefix {
-        "HP" => "biolink:PhenotypicFeature",
-        "CHEBI" => "biolink:ChemicalSubstance",
-        "MONDO" => "biolink:Disease",
-        "UBERON" => "biolink:AnatomicalEntity",
-        "SO" => "biolink:SequenceFeature",
-        "CL" => "biolink:Cell",
-        "PR" => "biolink:Protein",
-        "NCBITaxon" => "biolink:OrganismTaxon",
-        _ => "biolink:OntologyClass",
+/// The Biolink category of each class, slot and type of the model, and of each identifier
+/// the model maps to one, which a namespace may name (`scripts/gen_kgx_fixture.sh`).
+struct Categories {
+    /// Whether the model is the one of ODK 1.7.
+    splits_at_every_sign: bool,
+    /// By the name of the element.
+    names: HashMap<&'static str, &'static str>,
+    /// By another name of it.
+    aliases: HashMap<&'static str, &'static str>,
+    /// By an identifier.
+    identifiers: HashMap<&'static str, &'static str>,
+    /// By the name of the element, in lower case and with no space or `_`.
+    letters: HashMap<String, &'static str>,
+}
+
+impl Categories {
+    fn new(release: Release) -> Self {
+        let splits_at_every_sign = release >= Release::V1_7;
+        let table = if splits_at_every_sign { CATEGORIES_1_7 } else { CATEGORIES };
+        let mut categories = Categories {
+            splits_at_every_sign,
+            names: HashMap::new(),
+            aliases: HashMap::new(),
+            identifiers: HashMap::new(),
+            letters: HashMap::new(),
+        };
+        for line in table.lines() {
+            let mut cells = line.split('\t');
+            let (Some(kind), Some(key), Some(category)) = (cells.next(), cells.next(), cells.next()) else { continue };
+            let by = match kind {
+                "name" => {
+                    categories.letters.insert(letters(key), category);
+                    &mut categories.names
+                }
+                "alias" => &mut categories.aliases,
+                _ => &mut categories.identifiers,
+            };
+            by.insert(key, category);
+        }
+        categories
+    }
+
+    /// The category of a node: the one its namespace names (`namespace:` of an OBO file,
+    /// the last where it has several), and where that names none, the one of the prefix of
+    /// its CURIE. A node only an edge mentions is a `biolink:NamedThing`, which `transform`
+    /// gives it.
+    fn of(&self, curie: &str, namespace: Option<&str>) -> &'static str {
+        const NONE: &str = "biolink:OntologyClass";
+        let named = namespace.and_then(|name| self.element(name).or_else(|| self.identifiers.get(name).copied()));
+        if let Some(category) = named.filter(|category| *category != NONE) {
+            return category;
+        }
+        match curie.split(':').next().unwrap_or("") {
+            "HP" => "biolink:PhenotypicFeature",
+            "CHEBI" => "biolink:ChemicalSubstance",
+            "MONDO" => "biolink:Disease",
+            "UBERON" => "biolink:AnatomicalEntity",
+            "SO" => "biolink:SequenceFeature",
+            "CL" => "biolink:Cell",
+            "PR" => "biolink:Protein",
+            "NCBITaxon" => "biolink:OrganismTaxon",
+            _ => NONE,
+        }
+    }
+
+    /// The category of the element `name` names: by its name (`biological_process`,
+    /// `BiologicalProcess`), by another one (`molecular_function` is a molecular activity),
+    /// or by the letters of its name.
+    fn element(&self, name: &str) -> Option<&'static str> {
+        let words = self.words(name);
+        let by_name = self.names.get(words.as_str()).copied();
+        by_name
+            .or_else(|| self.aliases.get(name).or_else(|| self.aliases.get(words.as_str())).copied())
+            .or_else(|| name.contains('_').then(|| self.element(&name.replace('_', " "))).flatten())
+            .or_else(|| self.letters.get(&letters(name)).or_else(|| self.letters.get(&letters(&words))).copied())
+    }
+
+    /// `name` as the model spells one: words in lower case with a space between them. A
+    /// capital that follows a `_` has a second space ahead of it, and so names no element
+    /// but by its letters.
+    fn words(&self, name: &str) -> String {
+        let of_the_model = name.strip_prefix("biolink:").filter(|rest| !rest.is_empty());
+        let name = of_the_model.unwrap_or(name);
+        if name.contains('_') {
+            let at_a_sign = |c: char| match self.splits_at_every_sign {
+                true => !c.is_alphanumeric(),
+                false => matches!(c, '-' | '_' | '.') || c.is_whitespace(),
+            };
+            let spaced = name.replace(at_a_sign, " ");
+            let spaced = match self.splits_at_every_sign {
+                true => {
+                    let digits_apart: String = spaced.chars().map(|c| if c.is_ascii_digit() { format!(" {c} ") } else { c.into() }).collect();
+                    digits_apart.split_whitespace().collect::<Vec<_>>().join(" ")
+                }
+                false => spaced,
+            };
+            let capitals_apart: String = spaced.chars().map(|c| if c.is_ascii_uppercase() { format!(" {c}") } else { c.into() }).collect();
+            match self.splits_at_every_sign {
+                true => capitals_apart.to_lowercase(),
+                false => capitals_apart.trim().to_lowercase(),
+            }
+        } else if name.contains(' ') && of_the_model.is_none() {
+            name.to_string()
+        } else {
+            from_camel(name)
+        }
     }
 }
 
+/// `name` in lower case, with no space or `_`.
+fn letters(name: &str) -> String {
+    name.to_lowercase().replace([' ', '_'], "")
+}
+
+/// `BiologicalProcess` as `biological process`: a space ahead of each capital that a small
+/// letter follows, and each run of letters that has a small one in lower case.
+fn from_camel(name: &str) -> String {
+    let chars: Vec<char> = name.chars().collect();
+    let mut spaced = String::new();
+    for (at, c) in chars.iter().enumerate() {
+        if at > 0 && c.is_ascii_uppercase() && chars.get(at + 1).is_some_and(char::is_ascii_lowercase) {
+            spaced.push(' ');
+        }
+        spaced.push(*c);
+    }
+    let mut out = String::new();
+    for word in spaced.split_inclusive(|c: char| !c.is_ascii_alphabetic()) {
+        match word.contains(|c: char| c.is_ascii_lowercase()) {
+            true => out.push_str(&word.to_ascii_lowercase()),
+            false => out.push_str(word),
+        }
+    }
+    out
+}
+
+const HAS_OBO_NAMESPACE: &str = "http://www.geneontology.org/formats/oboInOwl#hasOBONamespace";
 const SKOS_EXACT_MATCH: &str = "http://www.w3.org/2004/02/skos/core#exactMatch";
 
 /// The columns that lead a node file, in their order.
@@ -417,6 +541,7 @@ fn transform(inputs: &[PathBuf], base: &Path, delim: &str) -> Result<()> {
     let release = Release::current();
     let pm = Prefixes::new(release);
     let predicates = Predicates::new(release);
+    let categories = Categories::new(release);
     let mut lists = Lists::new();
     let mut graph = EdgeGraph::default();
     let mut node_cols: BTreeSet<String> = BTreeSet::new();
@@ -439,7 +564,7 @@ fn transform(inputs: &[PathBuf], base: &Path, delim: &str) -> Result<()> {
             .unwrap_or_default();
         for g in &graphs {
             for n in g.get("nodes").and_then(|x| x.as_array()).into_iter().flatten() {
-                if let Some((id, r)) = read_node(n, &pm, &provided_by, release) {
+                if let Some((id, r)) = read_node(n, &pm, &categories, &provided_by, release) {
                     // A column stays even when every value in it is empty: a node with any
                     // `synonyms` at all contributes all five synonym properties, so a graph
                     // with only exact synonyms has the other columns too, all blank.
@@ -599,6 +724,7 @@ fn syns(meta: &serde_json::Value, pred: Option<&str>) -> Property {
 fn read_node(
     n: &serde_json::Value,
     pm: &Prefixes,
+    categories: &Categories,
     provided_by: &str,
     release: Release,
 ) -> Option<(String, Record)> {
@@ -648,7 +774,11 @@ fn read_node(
             .map(|v| pm.contract(v));
         put("same_as", Property::List(same_as.collect()));
     }
-    put("category", text(category_for_prefix(&curie)));
+    let namespace = n.get("meta").and_then(|meta| {
+        let of_a_namespace = |p: &&serde_json::Value| text_of(p, "pred") == Some(HAS_OBO_NAMESPACE);
+        members(meta, "basicPropertyValues").filter(of_a_namespace).filter_map(|p| text_of(p, "val")).last()
+    });
+    put("category", text(categories.of(&curie, namespace)));
     put("provided_by", text(provided_by));
     put("id", text(curie.as_str()));
     Some((curie, row))
