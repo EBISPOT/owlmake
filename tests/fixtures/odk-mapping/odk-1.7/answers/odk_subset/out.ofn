@@ -1,0 +1,37 @@
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000002>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000003>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/IAO_0000115>))
+Declaration(AnnotationProperty(<http://purl.org/dc/terms/contributor>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasDbXref>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#inSubset>))
+Declaration(AnnotationProperty(rdfs:label))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/X_0000002> (leg)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0000115> <http://purl.obolibrary.org/obo/X_0000002> "A limb that an animal stands on.")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/X_0000002> "Y:1")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#inSubset> <http://purl.obolibrary.org/obo/X_0000002> <http://purl.obolibrary.org/obo/x#limbs>)
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000002> "leg")
+
+# Class: <http://purl.obolibrary.org/obo/X_0000003> (hind leg)
+
+AnnotationAssertion(<http://purl.org/dc/terms/contributor> <http://purl.obolibrary.org/obo/X_0000003> <https://orcid.org/0000-0000-0000-0001>)
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#inSubset> <http://purl.obolibrary.org/obo/X_0000003> <http://purl.obolibrary.org/obo/x#limbs>)
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000003> "hind leg")
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000003> <http://purl.obolibrary.org/obo/X_0000002>)
+
+
+)

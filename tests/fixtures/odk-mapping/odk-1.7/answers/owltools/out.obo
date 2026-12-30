@@ -1,0 +1,39 @@
+format-version: 1.2
+subsetdef: limbs ""
+ontology: x
+property_value: http://purl.org/dc/elements/1.1/title "Limbs" xsd:string
+owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)\nPrefix(xml:=<http://www.w3.org/XML/1998/namespace>)\nPrefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\n\nOntology(\nDeclaration(Class(<http://purl.obolibrary.org/obo/X_0000001>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/X_0000004>))\nDeclaration(ObjectProperty(<http://purl.obolibrary.org/obo/BFO_0000050>))\n\n############################\n#   Classes\n############################\n\n# Class: <http://purl.obolibrary.org/obo/X_0000001> (body part)\n\nEquivalentClasses(<http://purl.obolibrary.org/obo/X_0000001> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/BFO_0000050> <http://purl.obolibrary.org/obo/X_0000004>))\n\n\n)
+
+[Term]
+id: X:0000001
+name: body part
+
+[Term]
+id: X:0000002
+name: leg
+def: "A limb that an animal stands on." []
+subset: limbs
+xref: Y:1
+relationship: BFO:0000050 X:0000004 ! part of body
+
+[Term]
+id: X:0000003
+name: hind leg
+subset: limbs
+is_a: X:0000002 ! leg
+property_value: http://purl.org/dc/terms/contributor https://orcid.org/0000-0000-0000-0001
+
+[Term]
+id: X:0000004
+name: body
+
+[Term]
+id: X:0000005
+name: obsolete foot
+is_obsolete: true
+replaced_by: X:0000002
+
+[Typedef]
+id: BFO:0000050
+name: part of
+

@@ -145,6 +145,10 @@ pub enum Command {
     /// `odk-info --tools` banner lists.
     #[command(name = "odk-info")]
     OdkInfo(cmd::config_check::OdkInfoArgs),
+    /// Print how a command written for the ODK is run with `om` alone: its wrapper, `make`,
+    /// `robot` and its plugins, and the other programs of the ODK's image.
+    #[command(name = "odk-mapping")]
+    OdkMapping,
     /// Run a SPARQL SELECT/ASK/CONSTRUCT query over the ontology.
     Query(cmd::query::Args),
     /// Run SPARQL QC checks that must each return zero rows.
@@ -1115,6 +1119,11 @@ pub fn dump_cli_spec() -> String {
     serde_json::to_string_pretty(&doc).expect("serialize cli spec")
 }
 
+/// The names a command is given by, each subcommand's own and its aliases.
+pub(crate) fn command_names() -> HashMap<String, ()> {
+    introspect().0
+}
+
 /// Build the set of subcommand names and, for each, its flag→arity map by
 /// introspecting the derived clap command tree.
 fn introspect() -> (HashMap<String, ()>, HashMap<String, CommandFlags>) {
@@ -1279,7 +1288,7 @@ fn segment(
                 let end = i + 1 + values_after(&argv[i..], cmd_flags, |t| names.contains_key(t));
                 seg.extend(argv[i..end].iter().cloned());
                 i = end;
-            } else if names.contains_key(tok) {
+            } else if names.contains_key(tok) && !is_command_of(&seg, tok) {
                 break; // start of the next command
             } else {
                 // owlmake commands have no positionals; a bare token here is a
@@ -1292,6 +1301,12 @@ fn segment(
         segments.push(seg);
     }
     Ok(segments)
+}
+
+/// Whether `word` is a command of the command that `segment` holds the name of so far, and not
+/// the next of the chain: `om babelon merge a.tsv b.tsv`.
+fn is_command_of(segment: &[String], word: &str) -> bool {
+    segment == ["babelon"] && cmd::babelon::COMMANDS.contains(&word)
 }
 
 /// Whether a token spells an option. A bare `-` is a value: standard input.
@@ -1492,6 +1507,10 @@ fn dispatch(state: Option<Model>, command: Command) -> Result<Option<Model>> {
         Command::Sha256Sum(a) => cmd::config_check::sha256_step(state, &a)?,
         Command::ConfigCheck(a) => cmd::config_check::config_check_step(state, &a)?,
         Command::OdkInfo(a) => cmd::config_check::odk_info_step(state, &a)?,
+        Command::OdkMapping => {
+            print!("{}", cmd::odk_mapping::text());
+            state
+        }
         Command::Query(a) => cmd::query::step(state, &a)?,
         Command::Verify(a) => cmd::verify::step(state, &a)?,
         Command::Report(a) => cmd::report::step(state, &a)?,

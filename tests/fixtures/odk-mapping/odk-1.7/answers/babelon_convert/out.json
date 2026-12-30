@@ -1,0 +1,22 @@
+{
+  "translations": [
+    {
+      "subject_id": "X:0000003",
+      "predicate_id": "rdfs:label",
+      "source_value": "hind leg",
+      "source_language": "en",
+      "translation_value": "patte arri\u00e8re",
+      "translation_language": "fr",
+      "translation_status": "OFFICIAL"
+    },
+    {
+      "subject_id": "X:0000002",
+      "predicate_id": "rdfs:label",
+      "source_value": "leg",
+      "source_language": "en",
+      "translation_value": "patte",
+      "translation_language": "fr",
+      "translation_status": "OFFICIAL"
+    }
+  ]
+}

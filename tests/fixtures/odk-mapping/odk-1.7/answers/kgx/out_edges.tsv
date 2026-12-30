@@ -1,0 +1,2 @@
+id	subject	predicate	object	relation	knowledge_source
+urn:uuid:0a49ca74-83a7-43f7-a6a6-b6d04e2d81cf	OBO:X_0000003	biolink:subclass_of	OBO:X_0000002	rdfs:subClassOf	in.json

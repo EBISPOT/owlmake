@@ -1,0 +1,6 @@
+ID	LABEL	SubClass Of
+obo:X_0000001	body part	
+obo:X_0000002	leg	'part of' some body
+obo:X_0000003	hind leg	leg
+obo:X_0000004	body	
+obo:X_0000005	obsolete foot	

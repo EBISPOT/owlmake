@@ -1,0 +1,11 @@
+Prefix(:=<http://purl.obolibrary.org/obo/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+
+Ontology(<http://purl.obolibrary.org/obo/x.owl>
+Declaration(Class(:X_0000001))
+Declaration(Class(:X_9900001))
+AnnotationAssertion(rdfs:label :X_0000001 "body part"^^xsd:string)
+AnnotationAssertion(rdfs:label :X_9900001 "arm"^^xsd:string)
+SubClassOf(:X_9900001 :X_0000001)
+)
