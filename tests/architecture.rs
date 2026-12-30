@@ -959,7 +959,7 @@ fn ingest_reads_of_the_tree_are_counted() {
     const COUNTED: [(&str, usize); 9] = [
         // Where the repository, its configuration and its plan file are; the
         // configuration; a seeded ontology's IRI.
-        ("odk.rs", 21),
+        ("odk.rs", 20),
         // Which directory a build runs in, and whether one a recipe starts a make in has a
         // configuration of its own.
         ("odk/elsewhere.rs", 3),
@@ -1103,34 +1103,35 @@ fn no_process_is_started_by_copying_this_one() {
 
 /// **What a step's processes are given.** A process a step starts has the
 /// variables the plan exports in its environment and the run's assignments over
-/// them, and `Repo::environment` puts the two together. The assignments alone
-/// (`Repo::environment_of_a_capture`) are what a captured command is given, which
-/// runs before any recipe line does. A step that starts a process with them would leave out
-/// what the build exports, and say nothing.
+/// them: `Repo::with_what_the_run_gives` puts the two together, and `Repo::environment`
+/// is what a step asks for. A command whose output the build takes has less in some builds,
+/// and `Repo::captured` is the one place that says so and runs one. A step that starts a
+/// process with an environment made anywhere else would leave out what the build exports,
+/// and say nothing.
 #[test]
 fn a_process_a_step_starts_is_given_what_the_plan_exports() {
     let mut files = Vec::new();
     rust_files(&src_root().join("build"), &mut files);
-    let mut captures = 0;
-    let mut offenders = Vec::new();
+    let mut places = Vec::new();
     for f in files {
         let text = std::fs::read_to_string(&f).unwrap();
-        for line in text.lines().map(|line| line.split("//").next().unwrap_or("")) {
-            if !line.contains(".environment_of_a_capture()") && !line.contains("recipe::given(") {
-                continue;
-            }
-            // Where the two are put together.
-            if line.contains("recipe::Environment { variables: recipe::given(&self.run_env),") {
-                continue;
-            }
-            match line.contains("recipe::capture_command(") {
-                true => captures += 1,
-                false => offenders.push(format!("{}: {}", f.display(), line.trim())),
-            }
+        // What the file's own tests start is no step's.
+        let lines: Vec<&str> = text.lines().take_while(|line| *line != "#[cfg(test)]").collect();
+        for (n, line) in lines.iter().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            let found = ["recipe::Environment {", "recipe::capture_command("].into_iter().find(|made| code.contains(made));
+            let Some(found) = found.filter(|_| !code.trim_start().starts_with(") ->")) else { continue };
+            let within = lines[..n].iter().rev().find_map(|line| line.trim_start().strip_prefix("fn ")).unwrap_or("");
+            places.push(format!("{found} in {}", within.split('(').next().unwrap_or("")));
         }
     }
-    assert!(offenders.is_empty(), "started with the run's assignments alone; use `Repo::environment`:\n{}", offenders.join("\n"));
-    assert_eq!(captures, 2, "the captures of the plan and of a target are the two places that take them");
+    places.sort();
+    let expected = [
+        "recipe::Environment { in captured",
+        "recipe::Environment { in with_what_the_run_gives",
+        "recipe::capture_command( in captured",
+    ];
+    assert_eq!(places, expected, "an environment is made, or a command run for what it prints, in another place");
 }
 
 /// **A file the build dates "now" is dated by `date_now`.** The clock a program reads is

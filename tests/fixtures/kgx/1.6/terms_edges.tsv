@@ -1,0 +1,16 @@
+id	subject	predicate	object	relation	knowledge_source
+urn:uuid:	MONDO:0000001	biolink:part_of	MONDO:0000002	BFO:0000050	terms.json
+urn:uuid:	MONDO:0000001	biolink:has_part	MONDO:0000002	BFO:0000051	terms.json
+urn:uuid:	MONDO:0000001	biolink:some_thing	MONDO:0000002	some thing	terms.json
+urn:uuid:	MONDO:0000002	biolink:subclass_of	MONDO:0000001	rdfs:subClassOf	terms.json
+urn:uuid:	MONDO:0000002	biolink:related_to	MONDO:0000001	http://example.org/relation	terms.json
+urn:uuid:	MONDO:0000002	biolink:related_to	MONDO:0000003	biolink:nothing	terms.json
+urn:uuid:	MONDO:0000002	biolink:related_to	UBERON:0000948	OBO:mondo#disease_has_location	terms.json
+urn:uuid:	MONDO:0000002	biolink:related_to	NCBITaxon:9606	RO:0002162	terms.json
+urn:uuid:	MONDO:0000002	biolink:related_to	http://identifiers.org/hgnc/10001	RO:0004020	terms.json
+urn:uuid:	MONDO:0000002	biolink:related_to	DOID:114	owl:equivalentClass	terms.json
+urn:uuid:	MONDO:0000003	biolink:subclass_of	MONDO:0000001	rdfs:subClassOf	terms.json
+urn:uuid:	MONDO:0000003	biolink:related_to	MONDO:0000001	RO:0002213	terms.json
+urn:uuid:	BFO:0000050	biolink:subPropertyOf	RO:0002131	subPropertyOf	terms.json
+urn:uuid:	BFO:0000050	biolink:inverseOf	BFO:0000051	inverseOf	terms.json
+urn:uuid:	GO:0000001	biolink:related_to	GO:0005634	BFO:0000066	terms.json

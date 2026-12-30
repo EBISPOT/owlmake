@@ -28,4 +28,5 @@ while IFS=$'\t' read -r name args; do
   chmod a+rw "$file" || true
 done < commands.txt
 rm -rf ./*.d
+rm -f assert-equivalent-classes-module.owl assert-unsatisfiable-module.owl
 IN_IMAGE

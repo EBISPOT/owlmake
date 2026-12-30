@@ -1,0 +1,24 @@
+id	category	name	description	xref	provided_by	synonym	exact_synonym	broad_synonym	narrow_synonym	related_synonym	deprecated	iri	same_as	subsets
+MONDO:0000001	biolink:Disease	disease	A disease of the body.	UMLS:C1|DOID:4|UMLS:C1	terms.json	condition|flu|ill|ness|sickness|state	ill|ness|condition|condition	state	flu	sickness		http://purl.obolibrary.org/obo/MONDO_0000001	DOID:4|Orphanet:1|http://identifiers.org/mesh/D004194|http://identifiers.org/snomedct/64572001	rare|clingen|rare
+MONDO:0000002	biolink:Disease	heart disease		DOID:114|UMLS:C2	terms.json	a|z	a|z				True	http://purl.obolibrary.org/obo/MONDO_0000002		clingen|rare
+MONDO:0000003	biolink:Disease	a|b	one|two||three		terms.json							http://purl.obolibrary.org/obo/MONDO_0000003		
+MONDO:0000004	biolink:Disease	twice			terms.json							http://purl.obolibrary.org/obo/MONDO_0000004		a|b
+HP:0000118	biolink:PhenotypicFeature	Phenotypic abnormality			terms.json							http://purl.obolibrary.org/obo/HP_0000118		
+UBERON:0000948	biolink:AnatomicalEntity	heart			terms.json							http://purl.obolibrary.org/obo/UBERON_0000948		
+CL:0000000	biolink:Cell	cell			terms.json							http://purl.obolibrary.org/obo/CL_0000000		
+CHEBI:24431	biolink:ChemicalSubstance				terms.json							http://purl.obolibrary.org/obo/CHEBI_24431		
+NCBITaxon:9606	biolink:OrganismTaxon				terms.json							http://purl.obolibrary.org/obo/NCBITaxon_9606		
+PR:000000001	biolink:Protein	protein			terms.json							http://purl.obolibrary.org/obo/PR_000000001		
+SO:0000704	biolink:SequenceFeature	gene			terms.json							http://purl.obolibrary.org/obo/SO_0000704		
+http://identifiers.org/hgnc/10001	biolink:OntologyClass	RGS5			terms.json							http://identifiers.org/hgnc/10001		
+http://identifiers.org/ncbigene/8490	biolink:OntologyClass	RGS5			terms.json							http://identifiers.org/ncbigene/8490		
+https://identifiers.org/omim/613086	biolink:OntologyClass	b			terms.json							https://identifiers.org/omim/613086		
+http://www.ebi.ac.uk/efo/EFO_0000001	biolink:OntologyClass	factor			terms.json							http://www.ebi.ac.uk/efo/EFO_0000001		
+https://www.genenames.org/data/gene-symbol-report/#!/hgnc_id/5	biolink:OntologyClass	A1BG			terms.json							https://www.genenames.org/data/gene-symbol-report/#!/hgnc_id/5		
+http://example.org/x_1	biolink:OntologyClass	nowhere			terms.json							http://example.org/x_1		
+BFO:0000050	biolink:OntologyClass	part of			terms.json							http://purl.obolibrary.org/obo/BFO_0000050		
+RO:0002131	biolink:NamedThing				Graph									
+BFO:0000051	biolink:NamedThing				Graph									
+DOID:114	biolink:NamedThing				Graph									
+GO:0000001	biolink:NamedThing				Graph									
+GO:0005634	biolink:NamedThing				Graph									

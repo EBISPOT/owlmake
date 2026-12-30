@@ -497,6 +497,30 @@ impl Exported {
             _ => &[],
         }
     }
+
+    /// The texts that may refer to what a run gives and to what captures printed: the value,
+    /// and those of the commands it is made of.
+    pub fn texts(&self) -> impl Iterator<Item = &String> {
+        let value = match self {
+            Exported::Text(value) | Exported::Made { value, .. } => Some(value),
+            Exported::Withheld(_) | Exported::Given { .. } => None,
+        };
+        value.into_iter().chain(self.commands().iter().flat_map(step::Capture::texts))
+    }
+
+    /// The same with each of its [`Exported::texts`] as `write` gives it.
+    pub fn rewritten(&self, write: &dyn Fn(&str) -> anyhow::Result<String>) -> anyhow::Result<Exported> {
+        Ok(match self {
+            Exported::Text(value) => Exported::Text(write(value)?),
+            Exported::Withheld(_) | Exported::Given { .. } => self.clone(),
+            Exported::Made { value, commands, overrides, replaces } => Exported::Made {
+                value: write(value)?,
+                commands: commands.iter().map(|command| command.rewritten(write)).collect::<anyhow::Result<_>>()?,
+                overrides: *overrides,
+                replaces: *replaces,
+            },
+        })
+    }
 }
 
 /// What the build configuration exports for a run other than the default one
@@ -707,6 +731,11 @@ impl Plan {
             true
         };
         self.exported.retain(|name, exported| stands(name, exported, false));
+        for (name, value) in self.captures.iter_mut().flat_map(|(_, capture)| &mut capture.environment) {
+            if value.as_mut().is_some_and(|value| !stands(name, value, false)) {
+                *value = None;
+            }
+        }
         for a in self.artefacts.iter_mut().chain(&mut self.prerequisites).chain(&mut self.pattern_targets) {
             for step in &mut a.steps {
                 if let step::Step::Export { exported } = step {
@@ -2692,6 +2721,9 @@ pub struct Plan {
     /// fails in a build that says [`delete_on_error`](Self::delete_on_error), or the run
     /// is interrupted. A name with [`stems::STEM`] in it is that of a pattern target,
     /// and says it of every target made from that one.
+    /// The name of one file says besides that a line of the build names it, so that it is on
+    /// the way to others while it is there too, if it is on the way at all
+    /// ([`ArtefactPlan::intermediate`]).
     pub precious: Vec<String>,
     /// Paths the build produces that no recorded rule names, because owlmake
     /// writes them from its own engines: the DOSDP pattern products and seed
@@ -2904,6 +2936,48 @@ impl Plan {
     /// `tmp/`, is none.
     pub fn is_phony(&self, target: &str) -> bool {
         self.phony.iter().any(|p| p == target)
+    }
+
+    /// The steps of every recipe the plan states: of each target, of each import's module and
+    /// mirror, and of each case of one of these.
+    pub fn recipes(&self) -> impl Iterator<Item = &Vec<step::Step>> {
+        let targets = self.prerequisites.iter().chain(&self.artefacts).chain(&self.pattern_targets);
+        let of_targets = targets.flat_map(|a| std::iter::once(&a.steps).chain(a.branches.iter().map(|b| &b.steps)));
+        let of_imports = self.imports.iter().flat_map(|i| {
+            [&i.steps, &i.mirror_steps].into_iter().chain(i.mirror_branches.iter().map(|b| &b.mirror_steps))
+        });
+        of_targets.chain(of_imports)
+    }
+
+    /// [`Plan::recipes`], to be written.
+    pub fn recipes_mut(&mut self) -> impl Iterator<Item = &mut Vec<step::Step>> {
+        let targets = self.prerequisites.iter_mut().chain(&mut self.artefacts).chain(&mut self.pattern_targets);
+        let of_targets =
+            targets.flat_map(|a| std::iter::once(&mut a.steps).chain(a.branches.iter_mut().map(|b| &mut b.steps)));
+        let of_imports = self.imports.iter_mut().flat_map(|i| {
+            let of_cases = i.mirror_branches.iter_mut().map(|b| &mut b.mirror_steps);
+            [&mut i.steps, &mut i.mirror_steps].into_iter().chain(of_cases)
+        });
+        of_targets.chain(of_imports)
+    }
+
+    /// Whether a run of this plan reads each folder once, and goes to its end by the files
+    /// it found there ([`crate::build::Folders`]): in a build that follows no ODK release,
+    /// or one before 1.7.
+    pub fn folders_read_once(&self) -> bool {
+        !self.follows_odk_1_7()
+    }
+
+    /// Whether a command a build runs for what it prints has the environment of a recipe, what
+    /// the build exports and the assignments of the run in it: in a build that follows ODK 1.7.
+    /// In any other it has the environment the run was started with.
+    pub fn exports_to_captures(&self) -> bool {
+        self.follows_odk_1_7()
+    }
+
+    /// Whether this build runs as the image of ODK 1.7 runs one.
+    pub fn follows_odk_1_7(&self) -> bool {
+        self.emulate_odk_version.is_some_and(|release| release >= (1, 7, 0))
     }
 
     /// All gaps that block the requested release: the components' and those of the

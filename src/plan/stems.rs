@@ -495,6 +495,9 @@ pub fn take_switched(plan: &mut Plan, on: &dyn Fn(&Plan, &str) -> bool) {
 /// Add `target`, which the pattern target at `from` made.
 fn add(plan: &mut Plan, mut target: ArtefactPlan, from: usize, intermediate: bool) {
     let pattern = plan.pattern_targets[from].target.clone();
+    // One the plan has by its own name among the files it does not keep, a line names
+    // (`.INTERMEDIATE: $(patsubst %.x,%.y,$(wildcard *.x))`).
+    let intermediate = intermediate && !plan.transient_targets.contains(&target.target);
     // Whichever of the pattern target's rules this run has made it.
     target.intermediate = intermediate;
     target.branches.iter_mut().for_each(|branch| branch.intermediate = intermediate);

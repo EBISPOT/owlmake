@@ -438,7 +438,7 @@ pub(crate) fn claim<'a>(repo: &'a Repo<'a>, key: &str) -> Claimed<'a> {
             for name in not_kept(repo, key) {
                 let there = || match repo.claims.before_its_rules(&name) {
                     Some(made) => made.is_some(),
-                    None => repo.there(&repo.dir.join(&name)),
+                    None => repo.is_a_file_of_its_own(&name),
                 };
                 let there = there();
                 state.found.entry(name).or_insert(there);
