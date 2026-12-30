@@ -1,5 +1,150 @@
 # OBA measured against ODK
 
+A person who switched OBA to owlmake today, with the `Makefile`, `oba.Makefile` and `oba-odk.yaml` deleted, would get
+the same release: all 12 published files are byte for byte the ones ODK writes, the CI checks give the same results, and
+both take about a quarter of the time. They would find that OBA's release stops today, as it does with ODK, until one
+row of `entity_attribute_part_of.tsv` is changed, because the Cell Ontology has made a term it uses obsolete. They would
+also find that five targets run by hand, no part of a release or a check, need tools owlmake does not have:
+`oak_match`, `documentation`, `oak_diff`, `phenotype_mappings` and `protein-matches`.
+
+## The measurement of 30 December 2026
+
+| | |
+|---|---|
+| Repository | `obophenotype/bio-attribute-ontology` at `e316892c8ff596fbf4002e6b92ebfc12091dd4ae`, the head of its default branch |
+| owlmake | `dev` at `6d541234dbacad42725c5a589bd910aaa93fc17b` (om 0.5.0), `cargo build --profile fast`, sha256 of the binary `9d857de82d2b…`; not rebuilt while anything ran |
+| ODK | `obolibrary/odkfull:v1.6`, image `sha256:b8fc72dcd7e0…`, the one of 19 December: ROBOT 1.9.8, dosdp-tools 0.19.3, sssom 0.4.16, GNU Make 4.3 |
+| Machine | 4 CPUs, 16 GB of memory, no swap |
+
+The binary was checked against its commit by what it does: `om __emulation-page` prints that commit's
+`docs/emulation.md`, and a build with `export AT ?= $@`, which the last commit of `dev` brought, works from its plan.
+
+Each pair of builds started from two copies of one clean checkout and ran the same line, `make` on one side and
+`om make` on the other, on the same day. In owlmake's copy `om make --plan-only --regenerate` had written
+`owlmake.yaml` (544 lines, the same bytes in every copy) and the three build files had then been moved out. `run.sh`,
+`run.bat` and `run.sh.conf` stayed. The machine that ran `om` has none of robot, dosdp-tools, sssom, runoak, j2,
+relation-graph, semsql, owltools or amm.
+
+The files compared are those either side wrote or removed, and those `om make --list-files` names (125).
+`om make --list-targets` names 249 targets, the same with the Makefile in the tree and without it. The tables in
+`bio-attribute-ontology/` hold every path.
+
+| build | paths | identical | different | carried | absent on both | ODK only | owlmake only | moved out |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| release as OBA stands, `prepare_release -B` (stops on both sides) | 165 | 114 | 2 | 8 | 33 | 4 | 1 | 3 |
+| release with the row corrected | 182 | 131 | 5 | 7 | 31 | 4 | 1 | 3 |
+| CI, `test IMP=false PAT=false MIR=false` | 130 | 11 | 0 | 11 | 104 | 0 | 1 | 3 |
+| a pattern and its table added, both lines of `dosdp.yml` | 134 | 33 | 0 | 10 | 87 | 0 | 1 | 3 |
+| the same with terms the report refuses (stops on both sides) | 132 | 31 | 0 | 10 | 87 | 0 | 1 | 3 |
+
+- **Carried:** neither side wrote it and both hold the committed bytes. In the finished release these are
+  `docs/metrics.md`, four `curation/protein-*-matches.tsv`, `reports/oak-metrics.yml` and `reports/robot-metrics.yml`.
+- **Absent on both:** in the release, the `oba*` files of `src/ontology` and two intermediates that OBA's `CLEANFILES`
+  removes, and files only its hand-run targets make. In the other builds, whatever the switches turn off.
+- **ODK only:** `debug.log` and three plugin jars of ROBOT's. **owlmake only:** `owlmake.yaml`.
+
+| build | ODK | owlmake |
+|---|---|---|
+| release as OBA stands | exit 2, 2,874 s | exit 2, 582 s, 4.7 GB |
+| release with the row corrected | exit 0, 3,515 s, 13.7 GB | exit 0, 859 s, 4.7 GB |
+| CI | exit 0, 940 s | exit 0, 222 s, 2.5 GB |
+| added pattern, first line, then second | exit 0, 125 s and 905 s | exit 0, 49 s and 215 s |
+
+### The release
+
+**As OBA stands it finishes with neither.** CL:0002485 (retinal melanocyte) is obsolete in today's Cell Ontology and
+OBA:0005018 in `entity_attribute_part_of.tsv` uses it. The report has two errors,
+`biological-attribute-child-violation` and `obsolete-filler-violation`, the same on both sides, and both exit 2 there.
+The CI line passes because `IMP=false` keeps the committed import, where the term is not obsolete.
+
+To compare a whole release, that row was changed in both copies, to CL:0002586 (retinal pigment epithelial cell). It is
+a stand-in for whatever OBA's curators choose, and it does not change the plan. **All 12 release files,
+`oba{,-base,-basic,-full}.{owl,obo,json}`, are then identical**, and so are every download and mirror, every pattern
+module, `definitions.owl`, `pattern.owl`, the reports of the checks and the mapping file.
+
+Five files differ, and none of the differences reaches a release file:
+
+| file | ODK bytes | owlmake bytes | what differs | ROBOT run again on the same input |
+|---|---:|---:|---|---|
+| `imports/merged_import.owl` | 54,701,171 | 54,701,183 | one comment line, which names RO:0004024 by one or the other of its two labels | 4 runs, 2 results: 3 are ODK's file, 1 is owlmake's file byte for byte |
+| `reports/release-diff.md` | 38,634 | 38,439 | 30 lines, which name OBA:0005018 by its old or its new label | 3 runs alone gave owlmake's text (but for the path in its "Loaded from" line), the build gave the other |
+| `tmp/pre_seed.txt` | 2,426,883 | 2,426,883 | the order of the lines | 3 runs, 3 orders, the same lines |
+| `tmp/ontologyterms.txt` | 1,632,416 | 1,632,416 | the order of the lines | 3 runs, 3 orders, the same lines |
+| `tmp/pattern_owl_seed.txt` | 2,921 | 2,921 | the order of the lines | 3 runs, 3 orders, the same lines |
+
+**All five are files ROBOT writes differently from one run to the next, and none is a fault of owlmake's.** For the
+comment line it is so in an ontology of six annotations: of 8 runs of `robot convert -f ofn` on two labels of
+RO:0004024 and four comments of other terms, 5 took one label and 3 the other. Of 5 runs of owlmake, all
+took the same.
+
+### The nine files that differed on 19 December
+
+| file | today |
+|---|---|
+| `tmp/mirror-hp.owl`, `mirror/hp.owl`, `mirror/merged.owl` | identical |
+| `reports/basic-report.tsv` | identical |
+| `tmp/construct_pato_attribute.ttl` | identical, and equal to three more runs of ROBOT |
+| `tmp/pre_seed.txt`, `tmp/ontologyterms.txt`, `tmp/pattern_owl_seed.txt` | still differ, because ROBOT does from itself |
+| `reports/release-diff.md` | still differs, because ROBOT does from itself |
+
+`imports/merged_import.owl`, identical on 19 December, is new among those that differ. It was identical again in the
+release that stopped.
+
+### A pattern table added after the plan was written (#161)
+
+The plan keeps its bytes and `--list-targets` gains the new table's two files.
+
+- **A pattern with its table** (`disease_remission`, new): both lines of `dosdp.yml` pass on both sides, with the 33
+  files they write identical.
+- **The table alone:** both sides exit 2, name the missing pattern and write nothing.
+- **A pattern whose terms are not below "biological attribute":** the first line passes on both sides. In the second
+  the report refuses the two terms by name on both sides and both exit 2. The 31 files they write are identical.
+
+### The five targets of #1254
+
+**Neither the release nor the checks depend on them.** ODK's logs of every command it ran in both releases, and
+`make -n` of the release and CI lines, name none of runoak, relation-graph and j2, and owlmake finished the release,
+the CI line and the pattern lines on a machine without them. All five are run by hand. Asked for one, owlmake says:
+
+| target | what owlmake does |
+|---|---|
+| `oak_match` | exit 2, ``runoak: unsupported option `--text-file` `` |
+| `documentation` | exit 2, ``runoak: unsupported option `--has-prefix` ``, after making `oba-base.db` itself |
+| `oak_diff` | exit 2 at the download of `vt.owl`, which this machine may not fetch. In a small Makefile, `diff-via-mappings` gives ``unsupported option `--mapping-input` `` |
+| `phenotype_mappings` | exit 2 before it comes to `relation-graph`: 442 classes of the merged ontology are unsatisfiable. ROBOT finds the same 442, so ODK's would stop there too. In a small Makefile a missing `relation-graph` gives `/bin/sh: 1: relation-graph: not found` |
+| `protein-matches` | exit 0 on both sides, nothing to do: its files are committed and up to date. With a changed input it would call `runoak annotate`, as `oak_match` does |
+
+- The messages name an option and not the thing that is missing, which is the subcommand (`annotate`, `statistics`,
+  `diff-via-mappings`). `lexmatch` is named: ``unsupported command `lexmatch` ``.
+- A `runoak` installed on the machine is not used, since the name is owlmake's own command. So installing OAK, as OBA's
+  `dependencies` target does, does not make these work. An installed `relation-graph` is used.
+- `documentation` leaves the committed `reports/oak-metrics.yml` empty when it fails, and the next run takes the empty
+  file as made. OBA's build has no `.DELETE_ON_ERROR`, so make would leave the same.
+
+The 442 were compared on a part of the merged ontology that `om extract --method BOT` cut for them, since ROBOT needs
+more memory for the whole than there was. What is unsatisfiable in a part is unsatisfiable in the whole.
+
+### OBA's other targets
+
+30 more lines were run on both sides, each from one released tree (`own-targets.tsv`). All 30 exit alike, and
+every file both sides wrote is identical. One side alone wrote ROBOT's plugin jars and, where the download of `vt.owl`
+fails, the empty file `wget -O` leaves, which owlmake leaves out on purpose.
+
+### Not measured
+
+- `clean`, `pattern_clean`, `update_repo`, `update_patterns`, `download_patterns`, `normalize_src` and
+  `normalize_obo_src`, which delete or rewrite files of the repository; `update_docs` and `public_release`, which
+  publish; `dependencies`, which installs Python packages.
+- `oba_reports`, which starts Docker by `run.sh`; `refresh-imports` and its relatives; `prepare_release_fast`,
+  `test_fast`, `qqq`, `prepare_oba_alignment`, `tmp/obo.epm.json`; and `base_unsat`, which picks ten classes at random.
+- `reports/robot-metrics.yml`: owlmake writes it in 20 s. ODK's `robot measure --metrics all` had not finished after 17
+  minutes and was stopped, so there is nothing to compare.
+- What needs `vt.owl` (`tmp/vt-base.owl`, `reports/oba-alignment-vt.tsv`, and `oak_diff` as a whole), and ODK's side of
+  the five targets above.
+- A tree without `run.sh`, `run.bat` and `run.sh.conf`.
+
+# The measurement of 19 December
+
 Ontology of Biological Attributes (`obophenotype/bio-attribute-ontology`),
 built the way its release workflow and CI build it, once with ODK and once
 with `om make` from `owlmake.yaml` alone, with the `Makefile`, `oba.Makefile`
