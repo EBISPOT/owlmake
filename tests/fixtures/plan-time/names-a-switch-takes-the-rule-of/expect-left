@@ -3,13 +3,16 @@ far.end
 far.mid
 far.src
 file.txt
+imports/.gitkeep
 imports/c_import.owl
 kept.txt
+mirror/.gitkeep
 mirror/a.owl
 mirror/b.owl
 mirror/c.owl
 noted.txt
 out.txt
 runs.txt
+tmp/.gitkeep
 tmp/mirror-a.owl
 up.ofn
