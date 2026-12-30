@@ -6659,6 +6659,33 @@ fn a_rewritten_definition_keeps_the_annotations_it_had() {
     }
 }
 
+/// A label that two classes have, or two properties, one of the ontology and one of its
+/// import, names the one that comes last in the order a hash set holds the entities of both.
+/// As ROBOT 1.9.10 builds `template-labels` (`scripts/gen_template_labels_fixture.sh`).
+#[test]
+fn a_label_of_two_entities_names_the_last_of_them_in_a_template() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/template-labels");
+    let out = tmp("template-labels.ofn");
+    let run = bin()
+        .arg("--catalog")
+        .arg(dir.join("catalog-v001.xml"))
+        .args(["template", "--ontology-iri", "http://purl.obolibrary.org/obo/z.owl"])
+        .arg("-i")
+        .arg(dir.join("edit.ofn"))
+        .arg("--template")
+        .arg(dir.join("rows.tsv"))
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        std::fs::read_to_string(dir.join("rows.robot.ofn")).unwrap()
+    );
+    let _ = std::fs::remove_file(&out);
+}
+
 /// An id that holds a brace is written with the brace escaped in every
 /// clause that names it and in the header, and is read back as the id it is, so
 /// `is_a: http://e.org/a\{1\} {source="s"}` has a parent and a qualifier. The
