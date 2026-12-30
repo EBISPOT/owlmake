@@ -90,7 +90,7 @@ fn load_named(text: &str, cfg: ParserConfiguration<RcStr>) -> Result<Model> {
     let (ont, stated_order) = ont.into_parts();
     let mut ont = give_bare_classes(ont, &prefixes)?;
     undeclare(&mut ont, &framed, &text, &prefixes);
-    let stated_order = stated_order.with_annotations(&ont, || annotations_of(&text));
+    let stated_order = stated_order.with_annotations(&ont, || annotations_of(&turned));
     let mut model = Model::from_parts(normalise(ont), prefixes);
     model.stated_order = stated_order;
     // The document's `Prefix:` declarations are its format prefixes, which a
@@ -553,7 +553,8 @@ fn end_of_annotations<'t>(i: usize, word: &dyn Fn(usize) -> &'t str, list: &mut 
     }
 }
 
-/// The order the document `text` states annotations in.
+/// The order the document `text`, whose sections are of the frame they are in, states
+/// annotations in.
 fn annotations_of(text: &str) -> Option<Annotations> {
     let tokens = tokens(text);
     let word = |i: usize| tokens.get(i).map_or("", |&(_, s, e)| &text[s..e]);
@@ -570,13 +571,19 @@ fn annotations_of(text: &str) -> Option<Annotations> {
     }
     let opens = tokens.iter().position(|&(_, s, e)| text[s..e].eq_ignore_ascii_case("Ontology:"))?;
     let prefixes = &text[..tokens[opens].1];
-    Annotations::of(&lists, |stated| {
-        let axioms: String = stated.map(|a| format!("\nClass: Annotations: {a} <urn:a>\n")).collect();
-        let document = format!("{prefixes}Ontology:\n{axioms}");
+    let read = |document: &str| {
         let read: (InOrder, horned_owl::curie::PrefixMapping) =
             horned_owl::io::omn::read(document.as_bytes(), ParserConfiguration::default()).ok()?;
         Some(read.0)
-    })
+    };
+    Annotations::of(
+        &lists,
+        |stated| {
+            let axioms: String = stated.map(|a| format!("\nClass: Annotations: {a} <urn:a>\n")).collect();
+            read(&format!("{prefixes}Ontology:\n{axioms}"))
+        },
+        || read(&with_bare_classes_apart(text)),
+    )
 }
 
 /// A frame's section that states axioms of its items, which are about the subject of

@@ -1,0 +1,86 @@
+Prefix(:=<http://example.org/t#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/t>
+Annotation(Annotation(Annotation(:r "1") :s "a") Annotation(Annotation(:r "2") :s "a") :s "ontology")
+
+Declaration(Class(:A))
+Declaration(Class(:B))
+Declaration(Class(:C))
+Declaration(Annotation(Annotation(:r "2") :s "a") Annotation(Annotation(:r "1") :s "a") Class(:D))
+Declaration(Annotation(Annotation(:r "1") :s "a") Annotation(Annotation(:r "2") :s "a") Class(:E))
+Declaration(ObjectProperty(:p))
+Declaration(ObjectProperty(:q))
+Declaration(DataProperty(:d))
+Declaration(NamedIndividual(:i))
+Declaration(NamedIndividual(:j))
+Declaration(AnnotationProperty(:r))
+Declaration(AnnotationProperty(:s))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: :p (:p)
+
+SubObjectPropertyOf(Annotation(Annotation(:r "1") :s "a") Annotation(Annotation(:r "2") :s "a") :p :q)
+FunctionalObjectProperty(Annotation(Annotation(:r "1") :s "a") Annotation(Annotation(:r "2") :s "a") :p)
+ObjectPropertyDomain(Annotation(Annotation(:r "2") :s "a") Annotation(Annotation(:r "1") :s "a") :p :A)
+
+
+
+
+############################
+#   Classes
+############################
+
+# Class: :A (first)
+
+AnnotationAssertion(Annotation(Annotation(:r "1") :s "a") Annotation(Annotation(:r "2") :s "a") rdfs:label :A "first")
+SubClassOf(Annotation(Annotation(:r "2") :s "a") Annotation(Annotation(:r "1") :s "a") :A :B)
+SubClassOf(Annotation(Annotation(:r "1") :s "a") Annotation(Annotation(:r "2") :s "a") :A :C)
+SubClassOf(Annotation(Annotation(:r "2") :s "a") Annotation(Annotation(:r "1") :s "a") :A ObjectSomeValuesFrom(:p :B))
+DisjointClasses(Annotation(Annotation(:r "1") :s "a") Annotation(Annotation(:r "2") :s "a") :A :B)
+
+# Class: :B (second)
+
+AnnotationAssertion(Annotation(Annotation(:r "2") :s "a") Annotation(Annotation(:r "1") :s "a") rdfs:label :B "second")
+EquivalentClasses(Annotation(Annotation(:r "1") :s "a") Annotation(Annotation(:r "2") :s "a") :B ObjectSomeValuesFrom(:q :C))
+
+# Class: :C (third)
+
+AnnotationAssertion(Annotation(Annotation(:r "1") :s "a") Annotation(Annotation(:r "2") :s "a") rdfs:label :C "third")
+SubClassOf(Annotation(Annotation(Annotation(:r "4") :s "n") Annotation(Annotation(:r "3") :s "n") :s "a") :C :B)
+SubClassOf(Annotation(Annotation(Annotation(:r "3") :s "n") Annotation(Annotation(:r "4") :s "n") :s "a") :C :D)
+
+# Class: :D (:D)
+
+
+# Class: :E (:E)
+
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: :i (:i)
+
+ClassAssertion(Annotation(Annotation(:r "1") :s "a") Annotation(Annotation(:r "2") :s "a") :A :i)
+ObjectPropertyAssertion(Annotation(Annotation(:r "1") :s "a") Annotation(Annotation(:r "2") :s "a") :p :i :j)
+DataPropertyAssertion(Annotation(Annotation(:r "1") :s "a") Annotation(Annotation(:r "2") :s "a") :d :i "1")
+
+# Individual: :j (:j)
+
+ClassAssertion(Annotation(Annotation(:r "2") :s "a") Annotation(Annotation(:r "1") :s "a") :A :j)
+ObjectPropertyAssertion(Annotation(Annotation(:r "2") :s "a") Annotation(Annotation(:r "1") :s "a") :p :j :i)
+
+
+SubClassOf(Annotation(Annotation(:r "1") :s "a") Annotation(Annotation(:r "2") :s "a") ObjectSomeValuesFrom(:p :C) :B)
+DisjointClasses(Annotation(Annotation(:r "2") :s "a") Annotation(Annotation(:r "1") :s "a") :A :D :E)
+)

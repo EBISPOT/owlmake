@@ -76,6 +76,8 @@ fn annotations_of(prelude: &str, text: &str) -> Option<Annotations> {
     let mut open: Vec<Within> = Vec::new();
     let mut before = (scan.at, false);
     let mut lists = Vec::new();
+    // The statements that hold them, and the lists there were when the last began.
+    let (mut statements, mut before_it) = (Vec::new(), 0);
     while let Some(token) = scan.next() {
         match token {
             Token::Open => open.push((before.0, before.1, Vec::new())),
@@ -85,6 +87,10 @@ fn annotations_of(prelude: &str, text: &str) -> Option<Annotations> {
                 if held.len() > 1 && !open.is_empty() && held.iter().any(|a| a.matches("Annotation(").count() > 1) {
                     lists.push(held);
                 }
+                if open.len() == 1 {
+                    statements.extend((lists.len() > before_it).then(|| &text[from..scan.at]));
+                    before_it = lists.len();
+                }
                 if let (true, Some(around)) = (is_one, open.last_mut()) {
                     around.2.push(&text[from..scan.at]);
                 }
@@ -93,10 +99,18 @@ fn annotations_of(prelude: &str, text: &str) -> Option<Annotations> {
             _ => before = (scan.at, false),
         }
     }
-    Annotations::of(&lists, |stated| {
-        let axioms: String = stated.map(|a| format!("Declaration({a} Class(<urn:a>))\n")).collect();
-        parse(&Build::new(), &[prelude, prefixes, "Ontology(", &axioms, ")"]).ok().map(|(axioms, _)| axioms)
-    })
+    // Without a choice of the ontology's annotations, which would put them after its axioms.
+    let read = |axioms: &str| -> Option<InOrder> {
+        let document = [prelude, prefixes, "Ontology(", axioms, ")"].concat();
+        let read: (InOrder, PrefixMapping) =
+            horned_owl::io::ofn::reader::read(&mut document.as_bytes(), ParserConfiguration::default()).ok()?;
+        Some(read.0)
+    };
+    Annotations::of(
+        &lists,
+        |stated| read(&stated.map(|a| format!("Declaration({a} Class(<urn:a>))\n")).collect::<String>()),
+        || read(&statements.join("\n")),
+    )
 }
 
 /// Parse the document that `pieces` make up.

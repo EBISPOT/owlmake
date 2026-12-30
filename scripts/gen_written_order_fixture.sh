@@ -67,6 +67,7 @@ by_robot annotated-declarations.ofn omn
 by_robot annotations-of-one-text.ofn ofn owx owl ttl
 by_robot annotations-as-stated.ofn ofn owx owl ttl
 by_robot annotated-facts.ofn ofn owx owl ttl omn
+by_robot annotations-in-two-orders.ofn ofn owx owl ttl
 # What a command makes of a document, and of one in another syntax, twice.
 made() {
   local out="$1"
@@ -79,7 +80,11 @@ made annotations-as-stated.read-owx.ofn convert -i robot/annotations-as-stated.o
 made annotated-facts.read-omn.ofn convert -i robot/annotated-facts.omn
 made annotations-as-stated.renamed.ofn rename -i annotations-as-stated.ofn \
   --mapping http://example.org/t#A http://example.org/t#Z --mapping http://example.org/t#s http://example.org/t#a
-for twins in superclasses assertions equivalences; do
+made annotations-in-two-orders.read-owx.ofn convert -i robot/annotations-in-two-orders.owx
+made annotations-in-two-orders.renamed.ofn rename -i annotations-in-two-orders.ofn \
+  --mapping http://example.org/t#A http://example.org/t#Z --mapping http://example.org/t#s http://example.org/t#a
+made frames-in-two-orders.ofn convert -i frames-in-two-orders.omn
+for twins in superclasses assertions equivalences annotations; do
   made merged-$twins.ofn merge -i merged-$twins-first.ofn -i merged-$twins-second.ofn
 done
 by_owltools prefixes-alone.ofn ofn

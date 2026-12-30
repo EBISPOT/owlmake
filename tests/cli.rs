@@ -7665,6 +7665,32 @@ fn annotations_that_differ_in_what_they_are_annotated_with_are_written_as_stated
     }
 }
 
+/// Two axioms may have the same annotations in two orders, and so may an ontology and an
+/// axiom of it: each is written with them in its own, whichever syntax it is read from, once
+/// it is renamed and beside the axioms of another ontology.
+#[test]
+fn each_axiom_has_its_annotations_in_the_order_it_states_them_in() {
+    assert_written_in_order("robot", "annotations-in-two-orders.ofn", &["ofn", "owx", "owl", "ttl"]);
+    assert_written_in_order("robot", "frames-in-two-orders.omn", &["ofn"]);
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/written-order");
+    let [a, z, s, t] = ["A", "Z", "s", "a"].map(|name| format!("http://example.org/t#{name}"));
+    let made: [(&str, &[&str]); 3] = [
+        ("annotations-in-two-orders.read-owx.ofn", &["convert", "-i", "robot/annotations-in-two-orders.owx"]),
+        (
+            "annotations-in-two-orders.renamed.ofn",
+            &["rename", "-i", "annotations-in-two-orders.ofn", "--mapping", &a, &z, "--mapping", &s, &t],
+        ),
+        (
+            "merged-annotations.ofn",
+            &["merge", "-i", "merged-annotations-first.ofn", "-i", "merged-annotations-second.ofn"],
+        ),
+    ];
+    for (name, command) in made {
+        let expected = std::fs::read_to_string(dir.join("robot").join(name)).unwrap();
+        assert_eq!(written_in(&dir, command, name).unwrap(), expected, "{name}");
+    }
+}
+
 /// An individual's edges to those it is the same as are in the order in which its graph
 /// states them, and one that two samenesses state is stated once, its object named or
 /// anonymous. A graph that reaches the anonymous member of another individual's sameness
