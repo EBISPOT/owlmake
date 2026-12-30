@@ -1,0 +1,78 @@
+Prefix(:=<http://x.org/o#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o>
+
+Declaration(Class(<http://x.org/A>))
+Declaration(Class(<http://x.org/B>))
+Declaration(Class(<http://x.org/C>))
+Declaration(Class(<http://x.org/D>))
+Declaration(Class(<http://x.org/E>))
+Declaration(Class(<http://x.org/F>))
+Declaration(Class(<http://x.org/G>))
+Declaration(ObjectProperty(<http://x.org/r>))
+Declaration(ObjectProperty(<http://x.org/r2>))
+Declaration(NamedIndividual(<http://x.org/i>))
+Declaration(NamedIndividual(<http://x.org/j>))
+Declaration(AnnotationProperty(<http://x.org/p>))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://x.org/r> (<http://x.org/r>)
+
+SubObjectPropertyOf(Annotation(<http://x.org/p> "one") <http://x.org/r> <http://x.org/r2>)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://x.org/A> (a)
+
+AnnotationAssertion(Annotation(<http://x.org/p> "one") rdfs:label <http://x.org/A> "a")
+SubClassOf(Annotation(<http://x.org/p> "one") <http://x.org/A> <http://x.org/B>)
+
+# Class: <http://x.org/B> (<http://x.org/B>)
+
+SubClassOf(<http://x.org/B> <http://x.org/G>)
+
+# Class: <http://x.org/C> (<http://x.org/C>)
+
+SubClassOf(Annotation(<http://x.org/p> "one") <http://x.org/C> <http://x.org/B>)
+
+# Class: <http://x.org/D> (<http://x.org/D>)
+
+SubClassOf(Annotation(<http://x.org/p> "one") <http://x.org/D> <http://x.org/B>)
+
+# Class: <http://x.org/E> (<http://x.org/E>)
+
+SubClassOf(Annotation(<http://x.org/p> "one") <http://x.org/E> ObjectSomeValuesFrom(<http://x.org/r> <http://x.org/B>))
+
+# Class: <http://x.org/F> (<http://x.org/F>)
+
+EquivalentClasses(Annotation(<http://x.org/p> "one") <http://x.org/F> <http://x.org/G>)
+
+# Class: <http://x.org/G> (<http://x.org/G>)
+
+SubClassOf(<http://x.org/G> <http://x.org/D>)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://x.org/i> (<http://x.org/i>)
+
+ClassAssertion(Annotation(<http://x.org/p> "one") <http://x.org/B> <http://x.org/i>)
+ObjectPropertyAssertion(Annotation(<http://x.org/p> "one") <http://x.org/r> <http://x.org/i> <http://x.org/j>)
+
+
+)

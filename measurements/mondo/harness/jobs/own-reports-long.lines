@@ -1,0 +1,2 @@
+! timeout 5400 make report-query-rare-context
+! timeout 5400 make report-query-duplicate-exact-synonym

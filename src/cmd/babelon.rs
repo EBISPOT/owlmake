@@ -627,6 +627,22 @@ en\tcs\tHP:0000002\tIAO:0000115\tDefinition.\tDefinice.\tOFFICIAL";
         assert_eq!(expand_curie("http://x/y"), "http://x/y");
     }
 
+    /// Everything ahead of the rows' `owl:Axiom`s is as babelon 0.3.4 wrote it, and each of
+    /// them is, in an order of its own (`scripts/gen_babelon_turtle_fixture.sh`).
+    #[test]
+    fn a_table_is_written_in_turtle() {
+        let of = |text: &str| {
+            let (terms, axioms) = text.split_once("\n[]").map(|(terms, axioms)| (terms.to_string(), format!("\n[]{axioms}"))).unwrap();
+            let mut axioms: Vec<String> = axioms.trim_end().split("\n\n").map(|axiom| axiom.trim().to_string()).collect();
+            axioms.sort();
+            (terms, axioms, text.len() - text.trim_end().len())
+        };
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/babelon-turtle");
+        let recorded = std::fs::read_to_string(fixture.join("expect.owl")).unwrap();
+        let written = turtle(&read_profile(&fixture.join("table.babelon.tsv"), true).unwrap()).unwrap();
+        assert_eq!(of(&written), of(&recorded));
+    }
+
     #[test]
     fn converts_rows_to_annotation_assertions() {
         let model = model(&Table::parse(TSV)).unwrap();
