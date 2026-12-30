@@ -196,9 +196,10 @@ the plan states them as the names a run gives (`each: '{param:TSV}'`), and that 
 name as what they are in a run that gives none. They are
 read when the plan is resolved, as a pattern's names are, and a pattern among them
 (`TSV=data/*.tsv`) is the files there are of it then; `$<` and `$^` in the recipe
-are the first of them and all of them. The environment gives them only to a
-variable that is never assigned, as for any parameter. It is so only where the
-plan can state what the recipe makes of the names, as it does for a pattern's.
+are the first of them and all of them. A `filter-out` of texts around the variable
+(`$(filter-out b.txt,$(TSV))`) leaves words out of what the run gives (`except`). The
+environment gives them only to a variable that is never assigned, as for any parameter. It is
+so only where the plan can state what the recipe makes of the names, as it does for a pattern's.
 Elsewhere a run that gives several names is refused by name, and the plan is written
 with the list as the configuration has it: beside another prerequisite, for a
 variable a conditional tests or decides, and for one given a default (`?=`). There a run
@@ -432,6 +433,15 @@ well. A switch nothing depends on, `IMP` in a repository
 that imports nothing, is no switch of the plan, and a run may name it with any
 value.
 
+What a conditional on a parameter makes of the variables is stated in the same way
+(`assigned_cases`), and so is what the values a recipe gives make of them. With `V = 1` inside
+`ifeq ($(X),a)` and `V = 2` in its `else`, `X=a V=1` names the value `V` has there and builds,
+and `X=a V=2` is refused by the name of `V`, though `V` is `2` in a run that names nothing. A
+variable that one half assigns and the other leaves to the run, or gives a default, takes a
+value of the run's environment in the runs of the other half alone. Where a rule or a conditional
+reads it, such a run is held to the default, and where conditionals alone do, to any value that
+they do not tell from the default (`told_by`).
+
 A switch turned off takes away the rules that stand under it and no others. With
 `IMP=false` a module or a file cut from a mirror whose rule stands outside the switch
 is made by that rule, and one whose recipe tests it (`if [ $(IMP) = true ]`) has that
@@ -618,7 +628,9 @@ is resolved, so a file that appears or goes is in the next build or out of it
 and the file is as it was written. The configuration file's digest is the one
 thing ingest reads off the tree. A listing a recipe line holds is read when the
 recipe runs, in either spelling, and so are the names a function made of one
-where they stand as text in a command.
+where they stand as text in a command, and how many there are (`$(words $^)`). The first of a
+pattern's names, or the last (`$(firstword $(wildcard *.in))`), is a list of one that the file
+states with the pattern (`only: first`).
 
 The words one file holds are such a list too, `$(shell cat names.txt)` or
 `$(file <names.txt)`: ZP keeps the names of its patterns in one. Where something is made of
@@ -633,8 +645,8 @@ pattern that a file holds (`$(wildcard $(shell cat F))`) are refused by name too
 
 What a file cannot state that way refuses the plan by name (P5): a conditional
 on a listing, since which rules exist would depend on the files; a count of the
-names; a pattern outside the repository; a pattern that names a directory; two
-places among a target's prerequisites that may name one file; a folder make looks for files
+names anywhere but in the text of a recipe; a pattern outside the repository; a pattern that
+names a directory; two places among a target's prerequisites that may name one file; a folder make looks for files
 in (`vpath`, `VPATH`). So does any other
 command where a target's name, a prerequisite, a conditional or a step's path
 would depend on it. Do not add another kind of answer for one repository's

@@ -1,0 +1,2 @@
+exit 0
+echo "v=1" > out.txt

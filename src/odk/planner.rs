@@ -27,6 +27,7 @@ mod lines_alone;
 mod orders;
 mod patterns;
 mod stops;
+mod variables;
 
 pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let plan = match repo.edit_file {
@@ -184,6 +185,13 @@ fn build_from_the_rules(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                     return Ok(plan);
                 }
             }
+            // One that a conditional assigns for some runs and leaves to the environment of the
+            // others is told by where a run gives it its value.
+            let left = repo.make.left_to_some_runs();
+            if left != repo.make.left_to_some {
+                let telling = repo.telling_what_the_environment_gives(&left);
+                return build_from_the_rules(&telling.context("internal: a configuration that was read could not be read again")?, only);
+            }
             if prevent.is_empty() {
                 return Ok(plan);
             }
@@ -231,8 +239,8 @@ const MOST_READINGS: usize = 128;
 ///
 /// A parameter stays held to its default where the plan cannot say what
 /// another case of it builds: where something other than a target or the default
-/// goal differs — an import, a listing, what a switch makes of a variable or of
-/// what is exported — where the configuration cannot be planned under the case,
+/// goal differs — an import, a listing, what a switch makes of what is
+/// exported — where the configuration cannot be planned under the case,
 /// and where there are more combinations than [`MOST_CASE_COMBINATIONS`], or, of the
 /// ones with a default the configuration makes, than [`MOST_READINGS`].
 fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Result<()> {
@@ -306,6 +314,12 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             break;
         }
         let names: Vec<&String> = tested.keys().collect();
+        // Whether a run that names no value is a case of its own for each, and one whose command
+        // line does.
+        let told = |make: &MakeModel| -> Vec<(bool, bool)> {
+            names.iter().map(|name| (make.computed(name), make.replaced_by_command_line(name))).collect()
+        };
+        let told_before = told(make);
         // The cases of each parameter, the one of its default first.
         let cases: Vec<Vec<Case>> = names
             .iter()
@@ -391,7 +405,8 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
                         continue 'cases;
                     };
                     let reading = Reading::of(choice, &planned, &alt.make, &rest, &written)?;
-                    Reading { plan: Some(planned), ..reading }
+                    make.note_left_to_the_run_by(&alt.make);
+                    Reading { plan: Some(planned), make: Some(alt.make), ..reading }
                 };
                 readings.push(reading);
             }
@@ -401,14 +416,16 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             readings.iter_mut().zip(places).for_each(|(reading, places)| reading.stand(places));
             // A resolution under another case may read a conditional none read
             // before, or decide part of the plan's shape under a parameter.
-            if make.tested_parameters() != tested {
+            if make.tested_parameters() != tested || told(make) != told_before {
                 continue 'cases;
             }
             readings.sort_by(|a, b| a.choice.iter().rev().cmp(b.choice.iter().rev()));
             // Another case may have made a variable a parameter that the readings before it
             // did not know for one.
             let parameters = make.parameters();
-            let told_apart = ToldApart::by(&readings, names.len(), &|name| parameters.contains_key(name));
+            // So it may have read a variable that they did not.
+            readings.iter_mut().for_each(|reading| reading.assigned = variables::with_blanks(reading.make.as_ref().unwrap_or(make)));
+            let told_apart = ToldApart::by(&readings, names.len(), &parameters);
             // What depends on several parameters is built some way under each choice of
             // their cases.
             wanted = Vec::new();
@@ -473,10 +490,11 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
         let goal_of = |i: usize| halves::Ways::of_goal(&plan_of(i).default_targets, &plan_of(i).default_target_cases);
         let mut goals = goals;
         let of_the_goal: Vec<usize> = (1..combinations).filter(|i| of_these(*i, goal_depends)).collect();
-        let missing: Option<Vec<_>> =
-            of_the_goal.iter().map(|i| goal_of(0).to_state(&goal_of(*i), &|one, other| one == other)).collect();
+        let same = |one: &Vec<String>, other: &Vec<String>| one == other;
+        let missing: Option<Vec<_>> = of_the_goal.iter().map(|i| goal_of(0).to_state(&goal_of(*i), &same)).collect();
+        let missing = halves::stated_for_all(missing, of_the_goal.iter().map(|i| goal_of(*i)), &same);
         let stated: Vec<(BranchOf, Vec<String>)> = match missing {
-            Some(missing) => missing.into_iter().flatten().map(|(values, targets)| (BranchOf::Switches(values), targets)).collect(),
+            Some(missing) => missing.into_iter().map(|(values, targets)| (BranchOf::Switches(values), targets)).collect(),
             None => {
                 goals.clear();
                 let runs = of_the_goal.into_iter().filter(|i| is_run(*i, goal_depends));
@@ -506,6 +524,7 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             let runs: Vec<usize> = (1..combinations).filter(|i| of_these(*i, depends) && is_run(*i, depends)).collect();
             let differ = (0..combinations).filter(|i| switches(*i) != switches(0));
             let missing: Option<Vec<_>> = differ.map(|i| ways(0).to_state(&ways(i), &halves::build_alike)).collect();
+            let missing = halves::stated_for_all(missing, runs.iter().map(|i| ways(*i)), &halves::build_alike);
             let mut of_target: Vec<Branch> = Vec::new();
             let Some(missing) = missing else {
                 let others: Vec<_> = runs.iter().map(|i| (BranchOf::Parameters(of_cases(*i, depends)), ways(*i))).collect();
@@ -514,7 +533,7 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
                 branches.push((target.clone(), stated.into_iter().map(|(of, branch)| Branch { of, ..branch }).collect()));
                 continue;
             };
-            for (values, branch) in missing.into_iter().flatten() {
+            for (values, branch) in missing {
                 let of = BranchOf::Switches(values);
                 if !of_target.iter().any(|b| b.of == of) {
                     of_target.push(Branch { of, ..branch });
@@ -539,7 +558,6 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
         let mut deciding: std::collections::BTreeSet<String> =
             goals.iter().flat_map(|g| g.cases().into_iter().flatten().map(|(name, _)| name.clone())).collect();
         deciding.extend(exports.iter().flat_map(|e| e.of.cases().into_iter().flatten().map(|(name, _)| name.clone())));
-        let variables: Vec<_> = (1..combinations).flat_map(|i| plan_of(i).switch_variables.clone()).collect();
         let groups: Vec<crate::plan::RefreshGroup> = (1..combinations).flat_map(|i| plan_of(i).refresh_groups.clone()).collect();
         plan.exported_cases.retain(|e| e.of.switches().is_some());
         plan.exported_cases.extend(exports);
@@ -552,11 +570,6 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             plan.gating_flags.entry(flag.clone()).or_insert_with(|| value.clone());
             if let Some(words) = words {
                 plan.switch_words.entry(flag.clone()).or_insert_with(|| words.clone());
-            }
-        }
-        for case in variables {
-            if !plan.switch_variables.iter().any(|said| said.of == case.of) {
-                plan.switch_variables.push(case);
             }
         }
         groups.iter().for_each(|group| keep_also(plan, group));
@@ -573,25 +586,12 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
         deciding.extend(stopped.depends.iter().map(|p| names[*p].clone()));
         plan.parameters = make.parameters();
         plan.assigned = make.assigned();
-        // A variable some cases assign and others leave to the run is a
-        // parameter under the others alone, and under a value a command line
-        // gives it, which stands in place of the assigned one.
-        for (name, depends) in &told_apart.assigned {
-            let replaced = |cases: &[(String, crate::plan::Case)]| {
-                cases.iter().any(|(of, case)| of == name && matches!(case, crate::plan::Case::Replaced(_)))
-            };
-            let given: Vec<Vec<crate::plan::Given>> = (0..combinations)
-                .filter(|i| of_these(*i, depends) && readings[*i].assigns.contains(name))
-                .map(|i| of_cases(i, depends))
-                .filter(|cases| !replaced(cases))
-                .map(|cases| crate::plan::Given::of(&cases))
-                .collect();
-            plan.assigned.remove(name);
-            deciding.extend(depends.iter().map(|p| names[*p].clone()));
-            if let Some(parameter) = plan.parameters.get_mut(name) {
-                parameter.assigned_given = given;
-            }
-        }
+        // What the variables are for the runs of each case, where that differs.
+        let cases_of = |i: usize, depends: &[usize]| {
+            (of_these(i, depends) && (i == 0 || is_run(i, depends))).then(|| of_cases(i, depends))
+        };
+        let by_case = variables::state_by_case(make, plan, &readings, &told_apart.variables, &cases_of);
+        deciding.extend(by_case.into_iter().map(|p| names[p].clone()));
         for name in deciding {
             // One that is read under the other value of a switch alone, or that decides nothing
             // but which runs stop, is none of what this resolution reads.
@@ -662,10 +662,14 @@ fn choices_among(cases: &[Vec<crate::plan::Case>], which: &[usize]) -> Option<Ve
 /// The build under one choice of cases of its parameters ([`record_parameter_cases`]).
 struct Reading {
     choice: Vec<usize>,
-    /// The plan; `None` where it is the one written under every default.
+    /// The plan, and the configuration it is of; `None` where it is the one written under
+    /// every default.
     plan: Option<Plan>,
-    /// The variables the configuration assigns there.
+    make: Option<MakeModel>,
+    /// The variables the configuration assigns there, and those of them that nothing a run's
+    /// environment gives has a part in ([`MakeModel::assigns_alone`]).
     assigns: std::collections::BTreeSet<String>,
+    alone: std::collections::BTreeSet<String>,
     /// The variables it assigns that the build reads, with the value of each, and what the plan
     /// states of them under other values of the switches.
     assigned: std::collections::BTreeMap<String, Option<String>>,
@@ -726,12 +730,15 @@ impl Reading {
         let of_a_switch = |(flag, value): (&String, &String)| (flag.clone(), (value.clone(), plan.switch_words.get(flag).cloned()));
         let switches = plan.gating_flags.iter().map(of_a_switch).collect();
         let assigns = make.all_it_assigns();
+        let alone = assigns.iter().filter(|name| make.assigns_alone(name)).cloned().collect();
         let (assigned, switch_variables) = (make.assigned(), plan.switch_variables.clone());
         Ok(Reading {
             choice,
             plan: None,
+            make: None,
             rest: rest(plan)?,
             assigns,
+            alone,
             assigned,
             switch_variables,
             switches,
@@ -773,10 +780,13 @@ impl Reading {
 
     /// Whether each switch that something depends on both here and in `other` is the same one. One
     /// that nothing depends on in either may have any value there.
-    /// And whether each of their values gives the variables that are assigned the same values.
     fn switches_as(&self, other: &Reading) -> bool {
         self.switches.iter().all(|(flag, said)| other.switches.get(flag).is_none_or(|there| there == said))
-            && halves::assign_alike((&self.assigned, &self.switch_variables), (&other.assigned, &other.switch_variables))
+    }
+
+    /// What it assigns its variables.
+    fn variables(&self) -> variables::Variables<'_> {
+        variables::Variables { assigned: &self.assigned, under: &self.switch_variables }
     }
 
     /// Whether the build removes the files it does in `other` ([`remove_alike`]).
@@ -808,12 +818,19 @@ struct ToldApart {
     /// What it runs and says as it starts.
     start: Vec<usize>,
     targets: Vec<(Told, Vec<usize>)>,
-    /// The parameters assigned under some cases and left to the run under others.
-    assigned: Vec<(String, Vec<usize>)>,
+    /// The variables the configuration assigns that have another value, or are left to the run.
+    variables: Vec<(String, Vec<usize>)>,
 }
 
 impl ToldApart {
-    fn by(readings: &[Reading], parameters: usize, is_parameter: &dyn Fn(&String) -> bool) -> ToldApart {
+    /// `parameters` is how many there are, and `stated` those the plan comes to state.
+    fn by(
+        readings: &[Reading],
+        parameters: usize,
+        stated: &std::collections::BTreeMap<String, crate::plan::Parameter>,
+    ) -> ToldApart {
+        let is_parameter = |name: &String| stated.contains_key(name);
+        let is_held = |name: &String| stated.get(name).is_some_and(|parameter| parameter.fixed);
         // The pairs of readings that differ in the case of one parameter alone.
         let mut pairs: Vec<Vec<(usize, usize)>> = vec![Vec::new(); parameters];
         for (i, one) in readings.iter().enumerate() {
@@ -843,10 +860,21 @@ impl ToldApart {
             targets: among(readings.iter().flat_map(|r| r.targets.keys()).collect(), &depends, &|target, a, b| {
                 a.targets.get(target) == b.targets.get(target)
             }),
-            assigned: among(
-                readings.iter().flat_map(|r| &r.assigns).filter(|name| is_parameter(name)).collect(),
+            variables: among(
+                readings
+                    .iter()
+                    .flat_map(|r| {
+                        let left = r.assigns.iter().filter(|name| is_parameter(name));
+                        r.variables().names().chain(left).chain(r.switches.keys().filter(|name| is_held(name)))
+                    })
+                    .collect(),
                 &depends,
-                &|name, a, b| a.assigns.contains(name) == b.assigns.contains(name),
+                &|name, a, b| {
+                    let is_told = is_parameter(name)
+                        && (a.assigns.contains(name) != b.assigns.contains(name) || a.alone.contains(name) != b.alone.contains(name));
+                    let is_a_switch = is_held(name) && a.switches.contains_key(name) != b.switches.contains_key(name);
+                    !is_told && !is_a_switch && a.variables().gives_as(b.variables(), name)
+                },
             ),
         }
     }
@@ -854,8 +882,8 @@ impl ToldApart {
     /// The parameters each thing that a plan states by case depends on.
     fn all(&self) -> impl Iterator<Item = &[usize]> {
         let targets = self.targets.iter().map(|(_, depends)| depends.as_slice());
-        let assigned = self.assigned.iter().map(|(_, depends)| depends.as_slice());
-        targets.chain(assigned).chain([self.goal.as_slice(), self.exported.as_slice(), self.start.as_slice()])
+        let variables = self.variables.iter().map(|(_, depends)| depends.as_slice());
+        targets.chain(variables).chain([self.goal.as_slice(), self.exported.as_slice(), self.start.as_slice()])
     }
 }
 
@@ -983,6 +1011,7 @@ fn record_recipe_assignments(
     let mut branches: Vec<(Told, Branch)> = Vec::new();
     let mut goals: Vec<GoalCase> = Vec::new();
     let mut exports: Vec<crate::plan::ExportCase> = Vec::new();
+    let mut variables: Vec<crate::plan::AssignedCase> = Vec::new();
     let mut defaults: Vec<(String, crate::plan::DefaultGiven)> = Vec::new();
     let mut removed: Vec<String> = Vec::new();
     let mut covered: Vec<(Told, BranchOf, String)> = Vec::new();
@@ -1033,6 +1062,7 @@ fn record_recipe_assignments(
                 branches.extend(differ);
                 goals.extend(goal);
                 exports.extend(exported);
+                variables.extend(variables::of_a_set(&of, &values, (plan, &variables::with_blanks(&repo.make)), &alt_plan));
                 planned.push((values.clone(), alt_plan, Vec::new()));
                 planned.len() - 1
             }
@@ -1076,6 +1106,7 @@ fn record_recipe_assignments(
     remove_also(plan, &removed);
     plan.default_target_cases.extend(goals);
     plan.exported_cases.extend(exports);
+    plan.assigned_cases.extend(variables);
     defaults.sort_by(|(_, a), (_, b)| a.assigned.cmp(&b.assigned));
     for (name, default) in defaults {
         plan.parameters.entry(name).or_default().defaults_given.push(default);
@@ -1230,14 +1261,17 @@ fn state_ways(plan: &mut Plan, told: Told, branches: Vec<crate::plan::Branch>) {
 }
 
 /// The build a make given `values` makes: the configuration resolved under
-/// them and planned whole, every parameter's cases with it. `None` where it
-/// cannot be planned.
+/// them and planned whole, every parameter's cases with it, and what it assigns with the blanks
+/// that may show ([`variables::with_blanks`]). `None` where it cannot be planned.
 fn plan_given(repo: &OdkRepo, only: &[String], values: &Values) -> Option<Plan> {
     let given: Vec<(String, String)> = values.iter().map(|(n, v)| (n.clone(), v.clone())).collect();
     let alt = repo.given(&given)?;
     let mut alt_plan = build_as_resolved(&alt, only).ok()?;
     record_parameter_cases(&alt, only, &mut alt_plan).ok()?;
-    Some(alt_plan)
+    let assigned = variables::with_blanks(&alt.make);
+    alt_plan.assigned.extend(assigned.into_iter().filter(|(name, _)| alt_plan.assigned.contains_key(name)).collect::<Vec<_>>());
+    // One it leaves to the environment of some runs is told so in the build this is one of.
+    alt.make.left_to_some_runs().is_subset(&repo.make.left_to_some_runs()).then_some(alt_plan)
 }
 
 /// How the build under one set of values a recipe gives (`of`) differs from
@@ -1275,7 +1309,16 @@ fn recipe_assignment_branches(
         let mut value = serde_json::to_value(crate::spec::OwlmakeSpec::from_plan(plan))?;
         let artefacts: Vec<&str> = plan.artefacts.iter().map(|a| a.target.as_str()).collect();
         if let Some(fields) = value.as_object_mut() {
-            let of_the_set = ["targets", "assigned", "recipe_assignments", "default_targets", "default_target_cases", "exported", "transient_targets"];
+            let of_the_set = [
+                "targets",
+                "assigned",
+                "assigned_cases",
+                "recipe_assignments",
+                "default_targets",
+                "default_target_cases",
+                "exported",
+                "transient_targets",
+            ];
             for key in of_the_set {
                 fields.remove(key);
             }
@@ -1500,12 +1543,14 @@ fn listed_value(value: &str, capture: Option<&[Capture]>) -> Option<String> {
     for (at, word) in words.iter().enumerate() {
         match word {
             // Which they are, the build finds out when it makes the target.
-            CaptureWord::Newer { .. } | CaptureWord::Choice(_) | CaptureWord::Text { .. } => return None,
+            CaptureWord::Newer { .. } | CaptureWord::Count { .. } | CaptureWord::Choice(_) | CaptureWord::Text { .. } => {
+                return None
+            }
             CaptureWord::Plain(text) => out.push(text.clone()),
-            CaptureWord::Each { each, excluding, except, required, r#as } => {
+            CaptureWord::Each { each, excluding, except, required, only, r#as } => {
                 let [one] = &r#as[..] else { return None };
-                let each =
-                    crate::plan::Each { except: except.clone(), required: *required, ..crate::plan::Each::of(each, excluding) };
+                let of = crate::plan::Each::of(each, excluding);
+                let each = crate::plan::Each { except: except.clone(), required: *required, only: *only, ..of };
                 out.push(crate::plan::listing::standing_in(one, &each, at + 1));
             }
         }
@@ -2540,6 +2585,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         run_options,
         shell,
         switch_variables,
+        assigned_cases: Vec::new(),
         default_targets,
         stops: Vec::new(),
         default_target_cases,
@@ -7438,6 +7484,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         run_options: Vec::new(),
         shell: Default::default(),
         switch_variables: Vec::new(),
+        assigned_cases: Vec::new(),
         recipe_assignments: Vec::new(),
         default_targets: artefacts.iter().map(|a| a.target.clone()).collect(),
         default_target_cases: Vec::new(),
