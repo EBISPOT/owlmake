@@ -25,6 +25,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::held_fetch::{programs, quoted, runs_text, Named, Program};
+use super::started::{is_refused, StepShell};
 use crate::io::spool::{Spool, Store as _};
 use crate::odk::robot::{self, ShellSep};
 
@@ -1203,6 +1204,7 @@ pub fn run_line(
                 last_ok = true;
                 pending_err = None;
             }
+            Err(e) if is_refused(&e) => return Err(e),
             Err(e) => {
                 last_ok = false;
                 pending_err = Some(e);
@@ -1366,8 +1368,8 @@ fn run_tool(exe: &Path, args: &[String], shown: &str, dir: &Path, redir: &Redire
 
 /// The shell in which a tool a step starts runs a command line of its own (`e` of `sed`),
 /// where it is, with owlmake's commands under the names the line calls them by.
-pub(crate) fn tools_shell(line: &str) -> Result<Command> {
-    Ok(step_shell(line, Path::new("."), &owlmake_exe(), "robot", &Environment::default())?.0)
+pub(crate) fn tools_shell(line: &str) -> Result<StepShell> {
+    step_shell(line, Path::new("."), &owlmake_exe(), "robot", &Environment::default())
 }
 
 /// The shell of a step: the one make has unless it is told of another, named by its
@@ -1398,7 +1400,7 @@ const SHELL: &str = "sh";
 /// A recipe line, a captured command and a condition a shell decides all start
 /// here, so no command of a step reaches a program of the machine's under a
 /// name owlmake serves.
-fn step_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Environment) -> Result<(Command, String)> {
+fn step_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Environment) -> Result<StepShell> {
     let shims = shim_dir(exe)?;
     let rewritten = rewrite_tools(&served_in_text(sub, dir, &shims)?, exe, robot_prefix);
     let om = format!("'{}'", shims.join("om").display().to_string().replace('\'', r"'\''"));
@@ -1414,16 +1416,18 @@ fn step_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Envir
             (program_on(program, existing.as_deref())?, options.iter().map(String::as_str).collect())
         }
     };
-    let mut cmd = Command::new(shell);
+    let held = super::watch::tells();
+    let mut cmd = if held { super::watch::held(exe, &shell) } else { Command::new(shell) };
     cmd.args(options).arg(&rewritten).current_dir(dir);
     let mut path = std::ffi::OsString::from(&shims);
     if let Some(existing) = existing {
         path.push(":");
         path.push(&existing);
     }
-    give(&mut cmd, exported(env, runs_text(sub), dir, &shims));
+    let hands_over = runs_text(sub);
+    give(&mut cmd, exported(env, hands_over, dir, &shims));
     cmd.env("PATH", path);
-    Ok((cmd, rewritten))
+    Ok(StepShell { cmd, shims, line: rewritten, hands_over, held })
 }
 
 /// The program `name`, where it is no path itself, by the path it has in one of the
@@ -1441,9 +1445,7 @@ fn run_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Enviro
     // The child inherits stderr; stop the stage spinner redrawing while it writes.
     let _quiet = crate::progress::Suspend::new();
     let _dirs = super::RunDirs::within();
-    let (mut cmd, rewritten) = step_shell(sub, dir, exe, robot_prefix, env)?;
-    let status = super::unfinished::status(&mut cmd)
-        .with_context(|| format!("spawning recipe command: {rewritten}"))?;
+    let status = step_shell(sub, dir, exe, robot_prefix, env)?.status()?;
     if !status.success() {
         bail!("recipe command failed ({}):\n  {sub}", exit_report(status));
     }
@@ -1457,12 +1459,12 @@ pub(super) fn echo_in_shell(op: &FileOp, dir: &Path, robot_prefix: &str, env: &E
     let FileOp::Print { message, dst, append, newline } = op else { bail!("internal: {} is no message", op.label()) };
     let _quiet = crate::progress::Suspend::new();
     let echo = if *newline { "echo \"$1\"" } else { "echo -n \"$1\"" };
-    let (mut cmd, _) = step_shell(echo, dir, &owlmake_exe(), robot_prefix, env)?;
-    cmd.args(["echo", message]);
+    let mut shell = step_shell(echo, dir, &owlmake_exe(), robot_prefix, env)?;
+    shell.cmd.args(["echo", message]);
     if let Some(dst) = dst {
-        cmd.stdout(opened_by_a_redirection(&dir.join(dst), *append)?);
+        shell.cmd.stdout(opened_by_a_redirection(&dir.join(dst), *append)?);
     }
-    let status = super::unfinished::status(&mut cmd).with_context(|| format!("saying `{message}`"))?;
+    let status = shell.status().with_context(|| format!("saying `{message}`"))?;
     if !status.success() {
         bail!("echo {message}: {}", exit_report(status));
     }
@@ -1474,8 +1476,7 @@ pub(super) fn echo_in_shell(op: &FileOp, dir: &Path, robot_prefix: &str, env: &E
 pub fn shell_test(test: &str, dir: &Path, robot_prefix: &str, env: &Environment) -> Result<bool> {
     let _quiet = crate::progress::Suspend::new();
     let _dirs = super::RunDirs::within();
-    let (mut cmd, rewritten) = step_shell(test, dir, &owlmake_exe(), robot_prefix, env)?;
-    let status = super::unfinished::status(&mut cmd).with_context(|| format!("spawning the test of a branch: {rewritten}"))?;
+    let status = step_shell(test, dir, &owlmake_exe(), robot_prefix, env)?.status().context("the test of a branch")?;
     Ok(status.success())
 }
 
@@ -1492,16 +1493,16 @@ pub fn capture_command(sub: &str, is_a_value: bool, dir: &Path, robot_prefix: &s
         [] if is_a_program_make_starts(sub) => format!("env {}", sub.trim_start()),
         _ => sub.to_string(),
     };
-    let (mut cmd, rewritten) = step_shell(&started, dir, &owlmake_exe(), robot_prefix, env)?;
-    cmd.stdin(Stdio::null()).stderr(Stdio::inherit());
-    let output = super::unfinished::output(&mut cmd).with_context(|| format!("spawning the command a step captures: {rewritten}"))?;
+    let mut shell = step_shell(&started, dir, &owlmake_exe(), robot_prefix, env)?;
+    shell.cmd.stdin(Stdio::null());
+    let output = shell.output().context("a command that a step captures")?;
     if !output.status.success() {
         status!(
             "make: the captured command `{sub}` ended with {}; the build goes on with what it printed",
             exit_report(output.status)
         );
     }
-    let printed = String::from_utf8_lossy(&output.stdout);
+    let printed = String::from_utf8_lossy(&output.printed);
     Ok(match is_a_value {
         true => on_one_line(printed.strip_suffix("\r\n").or(printed.strip_suffix('\n')).unwrap_or(&printed)),
         false => substitution_text(&printed),
@@ -1883,6 +1884,10 @@ fn served_by_path(word: &str, dir: &Path) -> Option<&'static str> {
 /// binary. A path that a script is given as a word of its own is the shim's where a file
 /// is there that can be run: one the script may start. A command whose name a shell has yet
 /// to put together is told as it runs ([`told_as_it_runs`]).
+///
+/// A file that is there keeps its name where the system says what is started
+/// ([`super::watch`]): it is owlmake's when something starts it, and any other use of the
+/// path has the path.
 fn served_in_text(text: &str, dir: &Path, shims: &Path) -> Result<String> {
     let text = replace_programs(text, |program| {
         let dir = dir.join(&program.folder);
@@ -1894,6 +1899,9 @@ fn served_in_text(text: &str, dir: &Path, shims: &Path) -> Result<String> {
             Named::Script if file.is_file() => true,
             Named::File | Named::Script => return Ok(None),
         };
+        if file.is_file() && super::watch::tells() {
+            return Ok(None);
+        }
         let shims = if is_given { shims.join(GIVEN) } else { shims.to_path_buf() };
         served_by_path(&program.name, &dir).map(|served| shell_word(&shims.join(served))).transpose()
     })?;
@@ -1901,7 +1909,7 @@ fn served_in_text(text: &str, dir: &Path, shims: &Path) -> Result<String> {
 }
 
 /// Whether `file` is one that can be run.
-fn is_a_program(file: &Path) -> bool {
+pub(super) fn is_a_program(file: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -2051,6 +2059,9 @@ fn exported(env: &Environment, run: bool, dir: &Path, shims: &Path) -> Vec<(Stri
         let opens = value.len() - value.trim_start().len();
         let served = |program: &Program| {
             if matches!(program.named, Named::File | Named::Script) {
+                return Ok(None);
+            }
+            if dir.join(&program.name).is_file() && super::watch::tells() {
                 return Ok(None);
             }
             let served = (run || program.at.start == opens).then(|| served_by_path(&program.name, dir)).flatten();
@@ -2415,6 +2426,12 @@ pub fn owlmake_exe() -> PathBuf {
         Ok(exe) => exe.canonicalize().unwrap_or(exe),
         Err(_) => PathBuf::from("owlmake"),
     }
+}
+
+/// Whether [`owlmake_exe`] is an owlmake binary, and not a program that has owlmake as a
+/// library and has named none.
+pub(super) fn is_owlmake_itself() -> bool {
+    super::unfinished::is_its_own() || BUNDLED_TOOLS_EXE.get().is_some()
 }
 
 /// Run one recorded command line in `dir`, with the same decomposition
@@ -3165,7 +3182,7 @@ mod tests {
     #[test]
     fn shim_dir_has_bundled_tools() {
         let _dirs = super::super::RunDirs::within();
-        let (cmd, _) = step_shell("true", Path::new("."), &owlmake_exe(), "robot", &Environment::default()).unwrap();
+        let cmd = step_shell("true", Path::new("."), &owlmake_exe(), "robot", &Environment::default()).unwrap().cmd;
         let path = cmd
             .get_envs()
             .find(|(k, _)| *k == std::ffi::OsStr::new("PATH"))

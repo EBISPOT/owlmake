@@ -1,0 +1,20 @@
+exit 0
+make -f values.mk -f rules.mk part.txt WHO=line
+echo "[from values] from values line, values.mk, values.mk rules.mk" > part.txt
+cat words.txt >> part.txt
+make -f values.mk -f rules.mk again.txt
+echo "again from values line" > again.txt
+cat again.txt >> part.txt
+make -f rules.mk -f values.mk
+echo "[] from values values, rules.mk values.mk, rules.mk values.mk" > other.txt
+cat words.txt >> other.txt
+make -f one/x.mk one.txt
+echo one > one.txt
+make -f two/x.mk two.txt
+echo two > two.txt
+make -f one/x.mk -f two/x.mk three.txt
+echo one > one.txt
+cat one.txt >> two.txt
+make -f Makefile -f rules.mk beside.txt
+echo "from the Makefile, [from the Makefile]" > beside.txt
+cat part.txt other.txt one.txt two.txt beside.txt > out.txt

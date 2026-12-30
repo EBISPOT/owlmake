@@ -142,6 +142,13 @@ pub(crate) fn is_work_file(path: &Path) -> bool {
         .is_some_and(|name| name.starts_with(WORK))
 }
 
+/// Whether `file` is one of the commands that a run, this one or another, has its steps'
+/// shells find.
+pub(crate) fn is_a_shim(file: &Path) -> bool {
+    let holds = |dir: &Path| dir.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with(SHIMS));
+    file.is_file() && file.ancestors().any(holds)
+}
+
 /// The directory of this run's that holds the commands a step's shell finds,
 /// under the temporary directory: one for each `kind` of them, given its files
 /// by `fill` when it is made.

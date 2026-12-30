@@ -1858,7 +1858,7 @@ fn regen_plan_of(
     write: PlanWrite,
     written: &mut BTreeSet<crate::odk::elsewhere::Build>,
 ) -> Result<Kept> {
-    let plan_path = repo.root.join(format.file_name_for(repo.build_file.as_deref()));
+    let plan_path = repo.root.join(format.file_name_for(&repo.build_files));
     let rules = repo.worked_out()?;
     rules.left_out.iter().for_each(|line| status!("{line}"));
     let full = repo.plan_from(&rules, &|_, parameter| parameter.default.clone())?;
@@ -1869,7 +1869,7 @@ fn regen_plan_of(
         // configuration is gone ([`spec::find_in`]).
         let mut kept = None;
         for format in [spec::PlanFormat::Yaml, spec::PlanFormat::Json] {
-            let path = repo.root.join(format.file_name_for(repo.build_file.as_deref()));
+            let path = repo.root.join(format.file_name_for(&repo.build_files));
             if path.is_file() {
                 check_plan_file(&path, &spec)?;
                 kept.get_or_insert(path);
@@ -1889,7 +1889,7 @@ fn regen_plan_of(
         spec::PlanFormat::Yaml => spec::PlanFormat::Json,
         spec::PlanFormat::Json => spec::PlanFormat::Yaml,
     };
-    let other = repo.root.join(other.file_name_for(repo.build_file.as_deref()));
+    let other = repo.root.join(other.file_name_for(&repo.build_files));
     if other.is_file() {
         spec::save(&spec, &other)?;
         status!("make: regenerated {} alongside it", other.display());
