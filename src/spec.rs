@@ -4172,6 +4172,7 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
     let of_groups = plan.refresh_groups.iter().filter(|g| !g.flag.is_empty() && !on(&g.flag)).flat_map(|g| g.targets.iter().cloned());
     let of_groups: std::collections::HashSet<String> = of_groups.collect();
     leave_out_names_nothing_makes(&mut plan, |a| a.missing_rule || of_groups.contains(&a.target));
+    // And the names whose targets say so for this run.
     let in_this_run = plan.artefacts.iter().chain(&plan.prerequisites).filter(|a| a.phony && !plan.is_phony(&a.target));
     let in_this_run: Vec<String> = in_this_run.map(|a| a.target.clone()).collect();
     plan.phony.extend(in_this_run);
@@ -9272,9 +9273,11 @@ mod format_floor_tests {
         //
         // What a line says is on the way to others by a listing, or of a file that is precious
         // too, has a key of its own (`listed_on_the_way`), and a case of the files a run does
-        // not keep says which of those it has and has not (`listed`, `not_listed`). An older
-        // build refuses each of the keys, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "893cd1d36a958ac8";
+        // not keep says which of those it has and has not (`listed`, `not_listed`). A target
+        // says of itself that it is phony in the runs an entry is for, where a line says so
+        // under a switch that its rule does not stand under (`phony`). An older build refuses
+        // each of the keys, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "2cfb6eb38491f919";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

@@ -10,7 +10,10 @@ out.txt:
 	echo old > imports/b_import.owl
 	echo old > file.txt
 	for file in imports/a_import.owl b.txt c.txt; do echo old > $$file; done
-	for name in first second; do echo "$$name" >> runs.txt; $(MAKE) MIR=false imports/a_import.owl b.txt c.txt new.txt; done
+	echo "first" >> runs.txt
+	$(MAKE) MIR=false imports/a_import.owl b.txt c.txt new.txt
+	echo "second" >> runs.txt
+	$(MAKE) MIR=false imports/a_import.owl b.txt c.txt new.txt
 	cat imports/a_import.owl b.txt c.txt new.txt runs.txt > $@
 
 .PHONY: write-a write-b write-file write-there

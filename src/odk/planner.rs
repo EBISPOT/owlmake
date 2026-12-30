@@ -2222,6 +2222,14 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     );
     under_other_values.extend(joint);
     only_there.extend(together);
+    // A name with no rule that a line has phony under a switch alone, or for a case of a
+    // parameter, is a target here as it is there: what it is follows from the run.
+    let is_stated = |name: &String, of: &[ArtefactPlan]| of.iter().any(|a| a.target == *name);
+    let mut by_a_line: Vec<&String> = make.phony.iter().filter(|name| make.is_phony_by_a_switch(name, None)).collect();
+    by_a_line.retain(|name| make.rule_for(name).is_none() && !name.starts_with("mirror-"));
+    by_a_line.retain(|name| !is_stated(name, &artefacts) && !is_stated(name, &prerequisites));
+    by_a_line.sort();
+    prerequisites.extend(by_a_line.into_iter().map(|name| without_a_rule(make, name)));
     {
         let mut halves: Vec<&OtherHalf> = under_other_values.iter().chain(&of_files).collect();
         halves.retain(|half| half.described || !half.turns_one_on());
@@ -2506,8 +2514,9 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             // `owlmake.yaml` differ between two runs over the same repo.
             // One that a switch has a part in, and not in its rule, says of itself in which runs
             // it is phony ([`ArtefactPlan::phony`]).
-            let by_a_switch = |name: &String| make.is_phony_by_a_switch(name, make.rule_for(name).map(|(rule, _)| rule));
-            let mut v: Vec<String> = make.phony.iter().filter(|name| !by_a_switch(name)).cloned().collect();
+            let says_so: std::collections::HashSet<&str> =
+                artefacts.iter().chain(&prerequisites).filter(|a| a.phony).map(|a| a.target.as_str()).collect();
+            let mut v: Vec<String> = make.phony.iter().filter(|name| !says_so.contains(name.as_str())).cloned().collect();
             // And each name that is phony under a switch's other value alone. A run that has no
             // rule for one, and no line that calls it phony, has it as the plan states the
             // target: with no rule ([`crate::spec::bind_switches`]).

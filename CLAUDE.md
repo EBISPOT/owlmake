@@ -442,8 +442,9 @@ outside the switch (`mirror_outside_its_switch`), as those of OBA's `swisslipids
 What needs a name that a switch took the only rule of fails, as it does where nothing ever made
 the name, whether the name is of a file or of none (`mirror-a:` and `.PHONY: mirror-a` inside
 `ifeq ($(MIR),true)`, and `mirror/a.owl: mirror-a` outside it). A name is phony in the runs that
-have a line which says so. One that is phony and has no rule is a target with nothing to do, and the
-plan states it as that; one that is not, it states as a target with no rule.
+have a line which says so, and where that line stands under a switch and the rule of the name does
+not, the target says it (`phony: true`). One that is phony and has no rule is a target with nothing
+to do, and the plan states it as that; one that is not, it states as a target with no rule.
 
 Another rule may make a mirror where a switch has its other value: a pattern rule outside
 `ifeq ($(MIR),true)` beside a rule of the mirror's own inside it, the rule in the half of an
