@@ -2441,8 +2441,8 @@ impl<'r> Release<'r> {
             }
             needed_by(by, self.prerequisite(need, &a.target))
         })?;
-        refuse_without_its_prerequisites(repo, a)?;
         let unmade_intermediates = looked_at.unmade;
+        refuse_but_for(repo, a, &unmade_intermediates)?;
         // A prerequisite that FAILED is not a prerequisite that is merely absent.
         // Both look identical to the staleness test below — no file to stat — and
         // reading the failure as "not newer" declares the target up to date, so
@@ -2486,6 +2486,7 @@ impl<'r> Release<'r> {
             return Ok(());
         }
         // What it needs that is on the way to others is made once it is known to be made again.
+        refuse_without_its_prerequisites(repo, a)?;
         on_the_way.look(repo);
         self.make_the_rest(&unmade_intermediates, &a.target)?;
         // Every artefact goes through the one step pipeline. A shell step
@@ -2702,8 +2703,8 @@ impl<'r> Release<'r> {
             }
             needed_by(by, self.prerequisite(need, target))
         })?;
-        refuse_without_its_prerequisites(repo, p)?;
         let unmade_intermediates = looked_at.unmade;
+        refuse_but_for(repo, p, &unmade_intermediates)?;
         if !made_again_anyway(repo, target)
             && !p.always
             && !repo.is_always_made(target)
@@ -2717,6 +2718,7 @@ impl<'r> Release<'r> {
         }
         // The target is made again, so the missing intermediates it depends on are
         // made first, as in `run_target_recipe_inner`.
+        refuse_without_its_prerequisites(repo, p)?;
         on_the_way.look(repo);
         self.make_the_rest(&unmade_intermediates, target)?;
         build_prerequisite(repo, p, &self.catalog, &self.work, &self.opts.output_dir)
@@ -3680,7 +3682,13 @@ fn unmade<'a>(repo: &Repo, a: &'a ArtefactPlan) -> Option<&'a String> {
 /// comes: a recipe that ran before it may have written the file on the way to a
 /// target of its own.
 fn refuse_without_its_prerequisites(repo: &Repo, a: &ArtefactPlan) -> Result<()> {
-    match unmade(repo, a) {
+    refuse_but_for(repo, a, &[])
+}
+
+/// Refuse `a` where something it needs is [`unmade`] that is none of `on_the_way`: the files on
+/// the way to it, which one that is up to date does without.
+fn refuse_but_for(repo: &Repo, a: &ArtefactPlan, on_the_way: &[&String]) -> Result<()> {
+    match a.needs.iter().find(|need| !on_the_way.contains(need) && !can_be_had(repo, need)) {
         Some(need) => Err(cannot_be_had(repo, need, &a.target)),
         None => Ok(()),
     }
@@ -4029,7 +4037,7 @@ fn make_by_a_rule(
     // redirect and staging files on a build that can only fail. ECTO's
     // `old_modules/%.omn` needs `syns.json`, which is absent and has no rule:
     // the target fails here, with the missing file named, and writes nothing.
-    refuse_without_its_prerequisites(repo, a)?;
+    refuse_but_for(repo, a, if out_of_date { &[] } else { &unmade_intermediates })?;
 
     let made = run_own_steps(repo, target, a, out_of_date);
     if !a.has_a_recipe() && a.made_by.is_none() && !repo.plan.is_phony(target) {

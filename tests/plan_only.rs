@@ -8990,7 +8990,7 @@ fn a_list_of_files_holds_no_phony_mirror() {
 fn a_mirror_that_goes_with_its_switch_is_listed_where_the_switch_is_on() {
     let root = scratch("mirrors_listed");
     let ont = root.join("src/ontology");
-    let makefile = "ONT = x\nSRC = x-edit.owl\nROBOT = robot\nMIR = true\nIMP = true\n\
+    let makefile = "ONT = x\nSRC = x-edit.owl\nROBOT = robot\nIMPORTS = a b\nMIR = true\nIMP = true\n\
          .PHONY: all_imports\nall_imports: imports/a_import.owl imports/b_import.owl\n\
          imports/%_import.owl: mirror/%.owl\n\t$(ROBOT) extract -i $< -T terms.txt --method BOT -o $@\n\
          ifeq ($(MIR),true)\nmirror/a.owl: up.ofn\n\tcp $< $@\nendif\n\

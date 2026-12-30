@@ -2197,7 +2197,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // parameter, is a target here as it is there: what it is follows from the run.
     let is_stated = |name: &String, of: &[ArtefactPlan]| of.iter().any(|a| a.target == *name);
     let mut by_a_line: Vec<&String> = make.phony.iter().filter(|name| make.is_phony_by_a_switch(name, None)).collect();
-    by_a_line.retain(|name| make.rule_for(name).is_none() && !name.starts_with("mirror-"));
+    by_a_line.retain(|name| make.rule_for(name).is_none() && !name.starts_with("mirror-") && !crate::plan::is_pattern(name));
     by_a_line.retain(|name| !is_stated(name, &artefacts) && !is_stated(name, &prerequisites));
     by_a_line.sort();
     prerequisites.extend(by_a_line.into_iter().map(|name| without_a_rule(make, name)));
@@ -5731,7 +5731,9 @@ fn targets_only_there(
     }
     // A name that no rule makes is the switch's to say something of where a line has it phony
     // under one of the values: there it is made by doing nothing, and here it is a file.
-    let has_no_rule = |name: &&String| !name.starts_with("mirror-") && [make, alt].iter().all(|m| m.rule_for(name).is_none());
+    let has_no_rule = |name: &&String| {
+        !name.starts_with("mirror-") && !crate::plan::is_pattern(name) && [make, alt].iter().all(|m| m.rule_for(name).is_none())
+    };
     let mut names: Vec<&String> = make.phony.symmetric_difference(&alt.phony).filter(has_no_rule).collect();
     let stated = |name: &String| artefacts.iter().chain(prerequisites).chain(out.iter().map(|t| &t.target)).any(|a| a.target == *name);
     names.retain(|name| !stated(name));
@@ -8012,7 +8014,11 @@ fn attach_mirror_branches(
             // phony: the rule of the mirror is all there is then.
             let file = format!("{}/{}.owl", mirror_dir(&half.repo.make), import.id);
             let by_a_pattern = half.repo.make.rule_for(&file).is_some_and(|(_, stem)| stem.is_some());
+            // Where that rule puts in place what the name downloads, the group of the switch says
+            // that nothing fetches the mirror.
+            let is_fetched = there.mirror_steps.is_empty() && there.source != "<custom mirror script>";
             match half.repo.make.phony.contains(&name) {
+                true if is_fetched => {}
                 true => there.mirror_inputs.push(name.clone()),
                 false if by_a_pattern => return Some(made_by_nothing(&half.repo, &import.id)),
                 false => {
@@ -8120,7 +8126,14 @@ fn mirror_there(half: &OtherHalf, import: &ImportPlan, obobase: &str) -> ImportP
     // A rule may say what the mirror needs and have no recipe.
     let needs_alone = there.make.rule_for(&file).is_some_and(|(rule, _)| rule.recipe.is_empty()) && !fetched_by_name(there, id);
     if needs_alone && !has_a_rule {
-        return mirror_only(there, id, "<custom mirror script>".to_string(), Vec::new());
+        let mut mirror = mirror_only(there, id, "<custom mirror script>".to_string(), Vec::new());
+        // One that waits for the plugins of the standard build alone is a rule all the same, and
+        // says so by the name that installs them.
+        if let Some((rule, stem)) = there.make.rule_for(&file).filter(|_| !mirror.mirror_has_no_recipe()) {
+            let needs = expanded_prereqs(there, rule, stem.as_ref(), &file).into_iter();
+            mirror.mirror_order_only = needs.filter(|p| there.make.phony.contains(p) && there.make.rule_for(p).is_some()).collect();
+        }
+        return mirror;
     }
     let steps = mirror_steps(there, id);
     let by_a_pattern = there.make.rule_for(&file).is_some_and(|(_, stem)| stem.is_some());
