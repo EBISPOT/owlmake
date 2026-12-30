@@ -117,7 +117,7 @@ behaviours! {
         "Leaves out a class, a relation or any other entity that nothing is said of.";
         "Writes a frame with its `id`, and in `owl-axioms` the declaration of what has no frame.";
     OboLinesBreak("Characters that break a line of an OBO file"): Fault(Invalid), Robot, EVERY;
-        "Writes them as they are: the spaces of `replaced_by: General Research Use`, a quote or a brace in a cross-reference, a carriage return, the line break of a label in a remark that names a class. No reader takes the file, ROBOT included.";
+        "Writes them as they are: the spaces of `replaced_by: General Research Use`, a quote or a brace in a cross-reference, a carriage return, the line break of a label in a remark that names a class, a brace in a text that `owltools` writes without quotes. No reader takes the file, ROBOT included.";
         "Escapes what OBO has an escape for, and writes a statement whose value is more than the word its line holds in `owl-axioms`. A carriage return, which OBO has no way to write, becomes a line break, with a warning.";
     OboEmptyDescriptionIsStated("A subset or a synonym type without a description, in an OBO file"): Fault(Changes), Robot, EVERY;
         "Reads the empty description its line has to have, `subsetdef: slim \"\"`, as a comment or a label with no text.";

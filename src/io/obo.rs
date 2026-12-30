@@ -4875,9 +4875,12 @@ fn rewrite_logical_definition_view(
 /// The token a `property_value:` literal writes. A document written under the
 /// OWL API 4.5.6 profile ([`crate::model::Model::owlapi_456`]) quotes a
 /// literal only when it must — a value with no space that carries a `:` is
-/// written bare, verbatim. Every other document quotes every literal.
+/// written bare, verbatim, where no character of it ends the value or the line
+/// ([`Behaviour::OboLinesBreak`]). Every other document quotes every literal.
 fn pv_literal_token(val: &str, owlapi_456: bool) -> String {
-    if owlapi_456 && !val.contains(' ') && val.contains(':') {
+    let ends_a_value = |c: char| c.is_whitespace() || "\"{}!\\".contains(c);
+    let stands_bare = Behaviour::OboLinesBreak.is_reproduced() || !val.contains(ends_a_value);
+    if owlapi_456 && !val.contains(' ') && val.contains(':') && stands_bare {
         val.to_string()
     } else {
         format!("\"{}\"", escape(val))
