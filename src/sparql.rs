@@ -1496,7 +1496,7 @@ pub(crate) struct PreparedQuery {
 
 impl PreparedQuery {
     pub(crate) fn parse(sparql: &str) -> Result<PreparedQuery> {
-        PreparedQuery::parse_by(parser(), SparqlEvaluator::new(), sparql, |pattern| pattern)
+        PreparedQuery::parse_by((parser(), Dialect::Query), sparql, |pattern| pattern)
     }
 
     /// The pattern of a `SELECT`. `None` for a query of another form.
@@ -1518,13 +1518,11 @@ impl PreparedQuery {
         sparql: &str,
         rewrite: impl FnOnce(GraphPattern) -> GraphPattern,
     ) -> Result<PreparedQuery> {
-        let (parser, literals) = q.reading();
-        PreparedQuery::parse_by(parser, SparqlEvaluator::new().with_dialect(literals), sparql, rewrite)
+        PreparedQuery::parse_by(q.reading(), sparql, rewrite)
     }
 
     fn parse_by(
-        parser: SparqlParser,
-        evaluator: SparqlEvaluator,
+        (parser, dialect): (SparqlParser, Dialect),
         sparql: &str,
         rewrite: impl FnOnce(GraphPattern) -> GraphPattern,
     ) -> Result<PreparedQuery> {
@@ -1537,8 +1535,9 @@ impl PreparedQuery {
         | Query::Ask { pattern, dataset, .. }) = &mut query;
         *pattern = rewrite(std::mem::take(pattern));
         let names_graphs = dataset.is_some() || has_graph_pattern(sparql);
-        patterns::route_query(&mut query).map_err(|why| anyhow!("{why}"))?;
-        let patterns = Arc::new(patterns::Patterns::default());
+        patterns::route_query(&mut query, dialect).map_err(|why| anyhow!("{why}"))?;
+        let patterns = Arc::new(patterns::Patterns::new(dialect));
+        let evaluator = SparqlEvaluator::new().with_dialect(dialect);
         Ok(PreparedQuery { query: patterns.register(evaluator).for_query(query), patterns, names_graphs })
     }
 

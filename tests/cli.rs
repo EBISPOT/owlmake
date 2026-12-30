@@ -19267,9 +19267,10 @@ WHERE {{
 
 /// `query`, `query --update` and `arq` read a `REGEX` or `REPLACE` pattern
 /// alike: a lookahead is evaluated, and the flag `x` fails the command, which
-/// writes nothing. As ROBOT 1.9.8 (Jena ARQ 3.17.0) runs them.
+/// writes nothing. As ROBOT 1.9.8 (Jena ARQ 3.17.0) runs them. `arq` has the flag, as
+/// Jena 6.2.0's has.
 #[test]
-fn every_way_of_running_sparql_reads_a_lookahead_and_refuses_the_flag_x() {
+fn every_way_of_running_sparql_reads_a_lookahead_and_refuses_the_flag_x_but_arq() {
     const RDFS: &str = "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>";
     let input = tmp("regex-lookahead.ofn");
     std::fs::write(
@@ -19377,13 +19378,10 @@ AnnotationAssertion(rdfs:label <http://example.org/B> "X amount")
     let run = bin().args(["arq", "--results=tsv", "--data"]).arg(&data).args(["-e", &lookahead]).output().unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     assert_eq!(String::from_utf8_lossy(&run.stdout), format!("?c\t?r\n{rows}"));
-    for (filter, replaced) in [(r#"REGEX(?l, "a m o", "x")"#, "?l"), ("true", r#"REPLACE(?l, "a m o", "-", "x")"#)] {
-        let run = bin().args(["arq", "--data"]).arg(&data).args(["-e", &select(filter, replaced)]).output().unwrap();
-        let stderr = String::from_utf8_lossy(&run.stderr);
-        assert!(!run.status.success(), "{filter} {replaced} ran: {stderr}");
-        assert!(stderr.contains("`x` is not a flag"), "{stderr}");
-        assert!(run.stdout.is_empty(), "{}", String::from_utf8_lossy(&run.stdout));
-    }
+    // Its flag `x` leaves the blanks of a pattern out, and what follows a `#`.
+    let comments = r#"SELECT (REGEX("xamox", "a m o", "x") AS ?a) (REPLACE("xamox", "a m # o", "-", "x") AS ?b) {}"#;
+    let run = bin().args(["arq", "--results=csv", "--data"]).arg(&data).args(["-e", comments]).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&run.stdout).replace('\r', ""), "a,b\ntrue,x-ox\n");
 }
 
 /// `arq` reads a `REPLACE` replacement as `query` does.
@@ -19491,6 +19489,73 @@ fn arq_answers_in_the_order_of_its_tables_and_writes_a_graph_in_blocks() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A function, an operator or a cast gives what ROBOT's query gives in `om query`, and what Jena
+/// `arq` 6.2.0 gives in `om arq`, of values that are no value of what they take too: `IRI()`
+/// makes an IRI of any text in the one and of a valid one in the other
+/// (scripts/gen_query_functions_fixture.sh).
+#[test]
+fn a_call_answers_as_its_dialect_has_it_whatever_it_is_given() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-functions");
+    let read = |name: &str| std::fs::read_to_string(fixtures.join(name)).unwrap();
+    let calls = read("calls.txt");
+    let columns = calls.lines().enumerate().map(|(at, call)| format!("({call} AS ?x{at})")).collect::<Vec<_>>();
+    let prefix = "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>";
+    let (empty, asked, table) = (tmp("calls.ttl"), tmp("calls.rq"), tmp("calls.tsv"));
+    std::fs::write(&empty, "<http://ex/o> a <http://www.w3.org/2002/07/owl#Ontology> .\n").unwrap();
+    std::fs::write(&asked, format!("{prefix} SELECT {} {{}}", columns.join("\n"))).unwrap();
+    let run = bin().arg("query").arg("-i").arg(&empty).arg("--query").args([&asked, &table]).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let query = std::fs::read_to_string(&table).unwrap();
+    let mut om = bin();
+    let run = om.args(["arq", "--results=tsv", "--data"]).arg(&empty).arg("--query").arg(&asked).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let arq = String::from_utf8(run.stdout).unwrap();
+    let mut wrong = Vec::new();
+    for (tool, recorded, given) in [("query", read("robot.txt"), query), ("arq", read("arq.txt"), arq)] {
+        let given: Vec<&str> = given.lines().nth(1).unwrap().split('\t').collect();
+        assert_eq!(given.len(), recorded.lines().count());
+        let answers = calls.lines().zip(recorded.lines().zip(given));
+        let answers = answers.filter(|(_, (recorded, given))| recorded != given);
+        wrong.extend(answers.map(|(call, (recorded, given))| format!("om {tool}: {call}: {given}, not {recorded}")));
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A relative IRI, in a query and in `IRI()`, is under the working directory, or under the
+/// `BASE` where the query has one. A variable that `IRI()` gives an IRI joins as that IRI does.
+/// A function there is none of leaves its variable unbound and is named, and an IRI with a
+/// blank is refused.
+#[test]
+fn iris_in_a_query_are_resolved_and_an_unknown_function_is_named() {
+    let dir = tmp("iris in a query");
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = "@prefix : <http://ex/> . @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+                <http://ex/o> a owl:Ontology . :n a owl:AnnotationProperty . :gone a owl:Class .\n\
+                :a a owl:Class ; :n \"gone\", \"gone is not here\" .\n";
+    std::fs::write(dir.join("data.ttl"), data).unwrap();
+    let ask = |query: &str| {
+        std::fs::write(dir.join("asked.rq"), query).unwrap();
+        let args = ["query", "-i", "data.ttl", "--query", "asked.rq", "rows.csv"];
+        let run = bin().current_dir(&dir).args(args).output().unwrap();
+        let rows = std::fs::read_to_string(dir.join("rows.csv")).unwrap_or_default();
+        let _ = std::fs::remove_file(dir.join("rows.csv"));
+        (rows.replace('\r', ""), String::from_utf8_lossy(&run.stderr).into_owned(), run.status.success())
+    };
+    let here = dir.canonicalize().unwrap();
+    let here = format!("file://{}", here.to_str().unwrap().replace(' ', "%20"));
+    let (rows, _, _) = ask("SELECT (STR(<b/../c>) AS ?x) (IRI(\"#d e\") AS ?y) {}");
+    assert_eq!(rows, format!("x,y\n{here}/c,{here}/#d e\n"));
+    let (rows, _, _) = ask("BASE <http://b/c/d> SELECT (STR(<e>) AS ?x) (IRI(\"../f\") AS ?y) {}");
+    assert_eq!(rows, "x,y\nhttp://b/c/e,http://b/f\n");
+    let joined = "PREFIX : <http://ex/> SELECT ?t { ?s :n ?t BIND(IRI(CONCAT(\"http://ex/\", ?t)) AS ?c) ?c a ?k }";
+    assert_eq!(ask(joined).0, "t\ngone\n");
+    let (rows, said, _) = ask("PREFIX : <http://ex/> SELECT ?s (:none(?s) AS ?x) { ?s :n \"gone\" }");
+    assert_eq!(rows, "s,x\nhttp://ex/a,\n");
+    assert!(said.contains("there is no function <http://ex/none>"), "{said}");
+    let (_, said, answered) = ask("SELECT * { ?s ?p <http://ex/a b> }");
+    assert!(!answered && said.contains("parse error"), "{said}");
 }
 
 /// `gzip`, `gunzip` and `zcat` take their options combined in one word, and

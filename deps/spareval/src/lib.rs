@@ -9,6 +9,7 @@ mod error;
 mod eval;
 mod expression;
 mod model;
+mod moment;
 mod number;
 mod service;
 mod update;
