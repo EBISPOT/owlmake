@@ -1,0 +1,9 @@
+exit 0
+echo one >> x
+echo "V=9" >> x
+echo p a >> p
+echo "W=a" >> p
+echo "W=second" >> p
+echo "V=9 W=second" > q
+echo z >> z
+echo "O=own" >> z

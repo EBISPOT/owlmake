@@ -33,7 +33,7 @@ use horned_owl::model::{
 use crate::io::entities::{self, Kind};
 use crate::io::natural_order::{iri_split, sorted_set, NaturalOrder};
 use crate::io::owlrdf::esc;
-use crate::io::stated_order::StatedOrder;
+use crate::io::stated_order::{Annotations, InOrder, StatedOrder};
 use crate::model::Model;
 
 const OWL_NS: &str = "http://www.w3.org/2002/07/owl#";
@@ -874,6 +874,53 @@ pub(crate) fn imports(text: &str) -> Result<Vec<String>> {
             _ => {}
         }
     }
+}
+
+/// The order `text`, a document as [`normalise`] writes it, states annotations in.
+pub(crate) fn annotations_of(text: &str) -> Option<Annotations> {
+    use quick_xml::events::Event;
+    /// An element: where it begins, whether it is an annotation, and the annotations it
+    /// holds.
+    type Within<'t> = (usize, bool, Vec<&'t str>);
+    let mut reader = quick_xml::Reader::from_str(text);
+    let mut open: Vec<Within> = Vec::new();
+    let mut lists = Vec::new();
+    // What stands ahead of the ontology's first statement, and the end of the ontology.
+    let mut head = None;
+    let mut end = "";
+    loop {
+        let from = reader.buffer_position() as usize;
+        let event = reader.read_event().ok()?;
+        if open.len() == 1 && head.is_none() && matches!(event, Event::Start(_) | Event::Empty(_)) {
+            head = Some(&text[..from]);
+        }
+        match event {
+            Event::Start(e) => open.push((from, e.local_name().as_ref() == b"Annotation", Vec::new())),
+            Event::End(_) => {
+                let to = reader.buffer_position() as usize;
+                let (begins, is_one, held) = open.pop()?;
+                if open.is_empty() {
+                    end = &text[from..to];
+                } else if held.len() > 1 && held.iter().any(|a| a.matches("Annotation>").count() > 2) {
+                    lists.push(held);
+                }
+                if let (true, Some(around)) = (is_one, open.last_mut()) {
+                    around.2.push(&text[begins..to]);
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    let head = head.unwrap_or_default();
+    Annotations::of(&lists, |stated| {
+        let class = r#"<Class IRI="urn:a"/>"#;
+        let axioms: String = stated.map(|a| format!("<Declaration>{a}{class}</Declaration>")).collect();
+        let document = format!("{head}{axioms}{end}");
+        let read: (InOrder, horned_owl::curie::PrefixMapping) =
+            horned_owl::io::owx::reader::read(&mut document.as_bytes(), horned_owl::io::ParserConfiguration::default()).ok()?;
+        Some(read.0)
+    })
 }
 
 /// Rewrite an OWL/XML document so that every IRI in it is absolute and written

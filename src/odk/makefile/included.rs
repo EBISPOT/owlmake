@@ -103,7 +103,7 @@ impl MakeModel {
             }
             let half = super::half_of(within);
             let around = CondFrame { active, taken: true, flags: flags.clone(), at_its_last_half: true, half };
-            let balanced = self.reading_text(&text, |make| make.ingest_within(&text, Some(around)))?;
+            let balanced = self.reading_text(&text, |make| make.ingest_within(&super::as_a_plan_states_it(&text), Some(around)))?;
             self.reading.pop();
             if !balanced && active {
                 self.refuse(format!(

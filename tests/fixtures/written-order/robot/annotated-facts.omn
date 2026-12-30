@@ -1,0 +1,74 @@
+Prefix: ex: <http://example.org/t#>
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: xml: <http://www.w3.org/XML/1998/namespace>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+Prefix: : <http://example.org/facts>
+
+
+
+Ontology: <http://example.org/facts>
+
+
+AnnotationProperty: ex:r
+
+    
+AnnotationProperty: ex:s
+
+    
+Datatype: rdf:PlainLiteral
+
+    
+ObjectProperty: ex:p
+
+    
+Class: 
+    Annotations: 
+                 Annotations: ex:r "n"
+                             
+                             ex:s "a", 
+                 
+                 Annotations: ex:r "m"
+                             
+                             ex:s "a"
+  ex:A
+
+    SubClassOf: 
+        
+            Annotations: 
+                         Annotations: 
+                                     Annotations: ex:r "n"
+                                                 
+                                                 ex:s "a", 
+                                     
+                                     Annotations: ex:r <http://example.org/t#A>
+                                                 
+                                                 ex:s "a"
+                                     
+                                     ex:s "c"
+        ex:B
+    
+    
+Class: ex:B
+
+    
+Individual: ex:i
+
+    Facts:  
+     
+     Annotations: 
+                 Annotations: ex:r "n"
+                             
+                             ex:s "a, b", 
+                 
+                 Annotations: ex:r "m"
+                             
+                             ex:s "a, b"
+                 
+                 ex:p  ex:j
+    
+    
+Individual: ex:j
+
+    
