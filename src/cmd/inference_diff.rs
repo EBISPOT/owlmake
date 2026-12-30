@@ -12,11 +12,11 @@ use std::path::PathBuf;
 
 use anyhow::{bail, Context, Result};
 use clap::Args as ClapArgs;
-use horned_owl::model::{Build, ClassExpression as CE, Component};
+use horned_owl::model::{ClassExpression as CE, Component};
 
 use crate::cmd::reason::ReasonerKind;
 use crate::cmd::select;
-use crate::model::{DocLabel, Model, Str};
+use crate::model::{DocLabel, Model};
 
 const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
 const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
@@ -89,22 +89,28 @@ fn report(base: &Model, head: &Model, within: &[String], kind: ReasonerKind) -> 
         return Ok(out);
     }
     let (names_in_base, names_in_head) = (own_labels(base), own_labels(head));
-    let (below_in_base, below_in_head) = (below(base, &changed, kind)?, below(head, &changed, kind)?);
+    // The reasoner of the head is the first there is, and that of the base the first asked.
+    let mut numbers = crate::reason::elk_order::Numbers::of(2);
+    let below_in_base = below(base, &changed, kind, &mut numbers, 1)?;
+    let below_in_head = below(head, &changed, kind, &mut numbers, 0)?;
     let link = |names: &HashMap<String, String>, iri: &str| {
         format!("[{}]({iri})", names.get(iri).map_or(iri, String::as_str))
     };
     out.push('\n');
-    for class in in_set_order(&changed, changed.len()) {
+    for class in &in_set_order(&changed) {
         writeln!(out, "## {}", link(&names_in_head, class))?;
         let (was, is) = (&below_in_base[class], &below_in_head[class]);
-        let removed: BTreeSet<String> = was.difference(is).cloned().collect();
-        let added: BTreeSet<String> = is.difference(was).cloned().collect();
+        let without = |these: &[String], others: &[String]| -> Vec<String> {
+            let others: HashSet<&String> = others.iter().collect();
+            these.iter().filter(|class| !others.contains(class)).cloned().collect()
+        };
+        let (removed, added) = (without(was, is), without(is, was));
         if removed.is_empty() && added.is_empty() {
             out.push_str("No changes in inferred subclasses.\n");
         }
         if !removed.is_empty() {
             writeln!(out, "Removed subclasses: {}", removed.len())?;
-            for sub in in_set_order(&removed, was.len()) {
+            for sub in &removed {
                 writeln!(out, "* {}", link(&names_in_base, sub))?;
             }
         }
@@ -113,7 +119,7 @@ fn report(base: &Model, head: &Model, within: &[String], kind: ReasonerKind) -> 
                 out.push('\n');
             }
             writeln!(out, "Added subclasses: {}", added.len())?;
-            for sub in in_set_order(&added, is.len()) {
+            for sub in &added {
                 writeln!(out, "* {}", link(&names_in_head, sub))?;
             }
         }
@@ -122,16 +128,12 @@ fn report(base: &Model, head: &Model, within: &[String], kind: ReasonerKind) -> 
     Ok(out)
 }
 
-/// `classes` in the order a hash set of `total` classes, them among it, holds them, which
-/// is the order the report lists them in.
-fn in_set_order(classes: &BTreeSet<String>, total: usize) -> Vec<&String> {
-    let build: Build<Str> = Build::new();
+/// `classes` in the order a hash set of them holds them, which is the order the report lists
+/// them in.
+fn in_set_order(classes: &BTreeSet<String>) -> Vec<String> {
     let classes: Vec<&String> = classes.iter().collect();
-    let hashes: Vec<i32> = classes
-        .iter()
-        .map(|iri| crate::owlapi_hash::ce_hash(&CE::Class(build.class(iri.as_str())), Default::default()))
-        .collect();
-    crate::owlapi_hash::hashset_order_of(&hashes, total).into_iter().map(|at| classes[at]).collect()
+    let hashes: Vec<i32> = classes.iter().map(|iri| crate::owlapi_hash::class_hash(iri)).collect();
+    crate::owlapi_hash::hashset_order(&hashes).into_iter().map(|at| classes[at].clone()).collect()
 }
 
 /// The classes an equivalence names that one of the two ontologies has and the other has
@@ -177,8 +179,17 @@ fn own_labels(model: &Model) -> HashMap<String, String> {
 }
 
 /// The classes inferred to be below each of `classes`: strictly below, so one that is
-/// equivalent to it is not, and with every unsatisfiable class, which is below all.
-fn below(model: &Model, classes: &BTreeSet<String>, kind: ReasonerKind) -> Result<HashMap<String, HashSet<String>>> {
+/// equivalent to it is not, and with every unsatisfiable class, which is below all. They are
+/// in the order the report lists them: of two in one place of a hash set of them, the one
+/// the reasoner answers first is ahead, which for the EL one follows its nodes
+/// ([`crate::reason::elk_order::Nodes`]) and for another is the first by IRI.
+fn below(
+    model: &Model,
+    classes: &BTreeSet<String>,
+    kind: ReasonerKind,
+    numbers: &mut crate::reason::elk_order::Numbers,
+    nth: u32,
+) -> Result<HashMap<String, Vec<String>>> {
     let inferred = crate::cmd::reason::Hierarchy::of(model, kind)?;
     if !inferred.is_consistent() {
         bail!("inference-diff: the ontology is inconsistent, so nothing can be inferred from it");
@@ -186,9 +197,14 @@ fn below(model: &Model, classes: &BTreeSet<String>, kind: ReasonerKind) -> Resul
     let unsatisfiable: HashSet<String> =
         inferred.unsatisfiable().iter().cloned().chain([OWL_NOTHING.to_string()]).collect();
     let top: HashSet<String> = inferred.top().iter().cloned().chain([OWL_THING.to_string()]).collect();
+    let nodes = inferred.nodes(model, numbers, nth)?;
     let mut out = HashMap::new();
     for class in classes {
-        let mut found: HashSet<String> = HashSet::new();
+        if let Some(found) = nodes.as_ref().and_then(|nodes| nodes.strictly_below(class)) {
+            out.insert(class.clone(), found);
+            continue;
+        }
+        let mut found: BTreeSet<String> = BTreeSet::new();
         if !unsatisfiable.contains(class) {
             found.extend(match top.contains(class) {
                 true => crate::cmd::reason::signature_classes(model).into_iter().filter(|c| !top.contains(c)).collect(),
@@ -196,7 +212,7 @@ fn below(model: &Model, classes: &BTreeSet<String>, kind: ReasonerKind) -> Resul
             });
             found.extend(unsatisfiable.iter().cloned());
         }
-        out.insert(class.clone(), found);
+        out.insert(class.clone(), in_set_order(&found));
     }
     Ok(out)
 }

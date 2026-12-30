@@ -4619,6 +4619,45 @@ fn a_copy_of_the_target_is_what_the_command_before_it_wrote() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A `convert` in a recipe writes the format it states, in any case, or else the one the name
+/// of its output gives: the file a `mv` puts in the target's place, whatever the target is
+/// called, and one in the middle of a chain among them. Where that is OBO, `--clean-obo` holds.
+/// An `owltools … -o` goes by `-f` alone, and a name it does not know is RDF/XML. From the
+/// Makefile and from the plan alone. The files are those of GNU Make with ROBOT 1.9.11 and
+/// OWLTools (`scripts/gen_convert_in_recipes_fixture.sh`).
+#[test]
+fn a_convert_in_a_recipe_goes_by_the_name_of_its_output() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/convert-in-recipes");
+    let dir = workdir("convert-in-recipes");
+    for file in ["Makefile", "terms.ofn", "clean.ofn"] {
+        std::fs::copy(fixture.join(file), dir.join(file)).unwrap();
+    }
+    let om = |args: &[&str]| {
+        let out = std::process::Command::new(BIN).args(args).current_dir(&dir).output().expect("running om");
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+    let holds = |how: &str| {
+        let mut wrong = Vec::new();
+        for made in std::fs::read_dir(fixture.join("made")).unwrap().map(|made| made.unwrap()) {
+            let written = std::fs::read(dir.join(made.file_name())).unwrap_or_default();
+            if written != std::fs::read(made.path()).unwrap() {
+                wrong.push(made.file_name());
+            }
+        }
+        assert!(wrong.is_empty(), "{how}: {wrong:?}");
+    };
+    om(&["make", "all"]);
+    holds("from the Makefile");
+    om(&["make", "--regenerate", "--plan-only"]);
+    for made in std::fs::read_dir(fixture.join("made")).unwrap() {
+        std::fs::remove_file(dir.join(made.unwrap().file_name())).unwrap();
+    }
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    om(&["make", "all"]);
+    holds("from the plan alone");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// What a `convert` in a recipe is told of the OBO document it writes holds for
 /// that document: the commands chained after it have the whole ontology and the
 /// check of an OBO document's structure, from the Makefile and from the plan

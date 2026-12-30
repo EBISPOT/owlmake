@@ -1,0 +1,35 @@
+format-version: 1.2
+idspace: o http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Term]
+id: X:2
+is_a: X:7 ! both
+disjoint_from: X:7 ! both
+relationship: eight X:7 ! both
+relationship: seven X:8 ! both as well
+
+[Term]
+id: X:7
+name: both
+xref: X:7
+equivalent_to: X:8 ! both as well
+
+[Term]
+id: X:8
+name: both as well
+is_metadata_tag: true
+
+[Typedef]
+id: eight
+name: both as well
+is_metadata_tag: true
+
+[Typedef]
+id: seven
+name: both
+xref: X:7
+domain: X:7 ! both
+is_transitive: true
+equivalent_to: X:9
+
