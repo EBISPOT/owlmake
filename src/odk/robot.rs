@@ -29,18 +29,44 @@ const TERMINAL_COMMANDS: &[&str] = &[
     "explain", "mirror", "check-align",
 ];
 
-/// How many of the words of the ontology commands `steps` run by their own command lines
-/// are `word` where it says how such a command does its work
-/// ([`super::robot_cli::is_a_setting`]).
+/// How many of the words of the ontology commands `steps` run are `word` where it says how
+/// such a command does its work: all of an option of one that runs by its own command line
+/// ([`super::robot_cli::is_a_setting`]), or of one owlmake reads ([`settings_of`]).
 pub(super) fn settings_that_are(steps: &[Step], word: &str) -> usize {
     let settings = Step::flattened(steps).map(|step| match step {
         Step::Branch { then_steps, else_steps, .. } => settings_that_are(then_steps, word) + settings_that_are(else_steps, word),
         Step::OwlmakeCli { name, args, .. } if TERMINAL_COMMANDS.contains(&name.as_str()) => {
             (0..args.len()).filter(|at| args[*at] == word && super::robot_cli::is_a_setting(name, args, *at)).count()
         }
+        Step::Op(op) => {
+            let settings = settings_of(op).into_iter().flatten().filter(|setting| *setting == word).count();
+            // A format may be part of the name of a file as well (`query --queries`).
+            let texts = crate::spec::step_texts(std::slice::from_ref(step));
+            if texts.iter().filter(|(_, _, text)| text.contains(word)).count() == settings { settings } else { 0 }
+        }
         _ => 0,
     });
     settings.sum()
+}
+
+/// The options of `op` that say how it does its work in one word, which is read when the
+/// step runs: a format, a reasoner, a limit. One that decides what the other options mean
+/// (`extract --method`) is none.
+fn settings_of(op: &Op) -> Vec<&Option<String>> {
+    match op {
+        Op::Babelon { format, .. } | Op::Query { format, .. } => vec![format],
+        Op::Collapse { threshold, .. } => vec![threshold],
+        Op::Convert { format, clean_obo, .. } => vec![format, clean_obo],
+        Op::Extract { individuals, intermediates, .. } => vec![individuals, intermediates],
+        Op::Materialize { reasoner, .. }
+        | Op::MergeEquivalentSets { reasoner, .. }
+        | Op::Reduce { reasoner, .. }
+        | Op::Subset { reasoner, .. } => vec![reasoner],
+        Op::Reason { reasoner, equivalent_classes_allowed, exclude_tautologies, .. } => {
+            vec![reasoner, equivalent_classes_allowed, exclude_tautologies]
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// The command words every environment has, so that a plan that runs one asks

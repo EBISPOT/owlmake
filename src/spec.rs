@@ -3555,7 +3555,7 @@ fn bind_what_targets_say(mut bound: Plan, values: &[(String, String)], dir: &Pat
         refs: &|text| param_refs(text).into_iter().map(str::to_string).collect(),
         value: &value,
         word: &|name| parameters.get(name).is_some_and(|p| p.word),
-        may_be_a_word: &|field| field == "args",
+        may_be_a_word: &|field| field == "args" || SETTING_FIELDS.contains(&field),
         line: &line,
     };
     modules_that_test_their_switch(&mut bound, values);
@@ -4100,7 +4100,8 @@ pub(crate) enum StepText {
     /// the line.
     ShellLine,
     /// Text a step takes as it stands and that names no file: an IRI, an
-    /// annotation's value, a message, an argument handed to a command.
+    /// annotation's value, a message, an argument handed to a command, a format, a
+    /// reasoner.
     Data,
     /// Anything else, a path among them.
     Other,
@@ -4130,13 +4131,26 @@ const DATA_FIELDS: [&str; 18] = [
     "warning",
 ];
 
-/// The step fields that hold a name the plan states: a path, a term, a format,
-/// a reasoner. No build computes one.
+/// The step fields that say in one word how an ontology command does its work. Each holds
+/// [`StepText::Data`] too.
+const SETTING_FIELDS: [&str; 8] = [
+    "clean_obo",
+    "equivalent_classes_allowed",
+    "exclude_tautologies",
+    "format",
+    "individuals",
+    "intermediates",
+    "reasoner",
+    "threshold",
+];
+
+/// The step fields that hold a name the plan states: a path, a term, a method. No build
+/// computes one.
 ///
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 114] = [
+const STATED_FIELDS: [&str; 106] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -4154,7 +4168,6 @@ const STATED_FIELDS: [&str; 114] = [
     "branch_from_term_files",
     "branch_from_terms",
     "catalog",
-    "clean_obo",
     "command",
     "comment_priority",
     "condition",
@@ -4163,9 +4176,7 @@ const STATED_FIELDS: [&str; 114] = [
     "dst",
     "dump_unsatisfiable",
     "each",
-    "equivalent_classes_allowed",
     "except",
-    "exclude_tautologies",
     "exclude_term_files",
     "exclude_terms",
     "excluding",
@@ -4176,17 +4187,14 @@ const STATED_FIELDS: [&str; 114] = [
     "file",
     "filename",
     "filter_prefix",
-    "format",
     "headers",
     "id_range_name",
     "id_ranges",
     "include_term_files",
     "include_terms",
     "included",
-    "individuals",
     "input",
     "inputs",
-    "intermediates",
     "iri_priority",
     "items",
     "label_priority",
@@ -4225,7 +4233,6 @@ const STATED_FIELDS: [&str; 114] = [
     "property",
     "queries",
     "query",
-    "reasoner",
     "relations",
     "requires",
     "root_files",
@@ -4244,7 +4251,6 @@ const STATED_FIELDS: [&str; 114] = [
     "term_files",
     "term_list",
     "terms",
-    "threshold",
     "trim",
     "under",
     "updates",
@@ -4310,7 +4316,7 @@ fn rewrite_texts(
                     _ if text == StepText::ShellLine => StepText::ShellLine,
                     // An input that is an address names no file of the build.
                     "input" if v.as_str().is_some_and(is_address) => StepText::Data,
-                    key if DATA_FIELDS.contains(&key) => StepText::Data,
+                    key if DATA_FIELDS.contains(&key) || SETTING_FIELDS.contains(&key) => StepText::Data,
                     _ if text == StepText::Data => StepText::Data,
                     _ => StepText::Other,
                 };
@@ -7892,30 +7898,33 @@ mod step_text_tests {
         out
     }
 
-    /// Every field of a step that holds text is classified, in one of the two
+    /// Every field of a step that holds text is classified, in one of the three
     /// tables beside [`StepText`]: text the step takes as it stands
-    /// ([`DATA_FIELDS`]), into which a build may write what a command printed,
-    /// or a name the plan states ([`STATED_FIELDS`]), which no build computes.
-    /// A field in neither is a decision nobody took: it fails here, so that a
-    /// field added to a step is classified when it is added.
+    /// ([`DATA_FIELDS`]) or as one word of an option ([`SETTING_FIELDS`]), into
+    /// which a build may write what a command printed, or a name the plan states
+    /// ([`STATED_FIELDS`]), which no build computes. A field in none is a decision
+    /// nobody took: it fails here, so that a field added to a step is classified
+    /// when it is added.
     #[test]
     fn every_text_field_of_a_step_is_data_or_stated() {
         let fields = text_fields();
         assert!(fields.len() > 40, "the schema of a step was not read: {fields:?}");
         let unclassified: Vec<&String> = fields
             .iter()
-            .filter(|f| !DATA_FIELDS.contains(&f.as_str()) && !STATED_FIELDS.contains(&f.as_str()))
+            .filter(|f| [&DATA_FIELDS[..], &SETTING_FIELDS, &STATED_FIELDS].iter().all(|list| !list.contains(&f.as_str())))
             .collect();
         assert!(
             unclassified.is_empty(),
-            "step fields that hold text and are in neither DATA_FIELDS nor STATED_FIELDS (src/spec.rs): \
-             {unclassified:?}. Text a step takes as it stands and that names no file is data; a path, \
-             or any name the plan states, is stated."
+            "step fields that hold text and are in none of DATA_FIELDS, SETTING_FIELDS and STATED_FIELDS \
+             (src/spec.rs): {unclassified:?}. Text a step takes as it stands and that names no file is data; \
+             one word that says how an ontology command does its work is a setting; a path, or any name \
+             the plan states, is stated."
         );
-        let both: Vec<&&str> = DATA_FIELDS.iter().filter(|f| STATED_FIELDS.contains(f)).collect();
+        let mut seen = std::collections::BTreeSet::new();
+        let all = || DATA_FIELDS.iter().chain(&SETTING_FIELDS).chain(&STATED_FIELDS);
+        let both: Vec<&&str> = all().filter(|f| !seen.insert(**f)).collect();
         assert!(both.is_empty(), "fields classified twice: {both:?}");
-        let gone: Vec<&&str> =
-            DATA_FIELDS.iter().chain(STATED_FIELDS.iter()).filter(|f| !fields.contains(**f)).collect();
+        let gone: Vec<&&str> = all().filter(|f| !fields.contains(**f)).collect();
         assert!(gone.is_empty(), "classified fields no step has: {gone:?}");
     }
 }

@@ -8930,8 +8930,15 @@ mod recipe_only_tests {
         assert_eq!(report("robot report -i $(ON) -o $@"), named(&[]));
         assert_eq!(report("robot report -i $< --profile $(ON) -o $@"), named(&[]));
         assert_eq!(report("robot validate-profile -i $< --profile $(ON) -o $@"), named(&["ON"]));
-        // owlmake reads an ontology command's options itself.
-        assert_eq!(told("ROBOT = robot\nFMT = ofn\nout.owl: in.owl\n\t$(ROBOT) convert -i $< --format $(FMT) -o $@\n"), named(&[]));
+        // So does one of a command that is a step of a chain.
+        let step = |line: &str| told(&format!("ON = ofn\nout.owl: in.owl\n\trobot {line} -o $@\n"));
+        assert_eq!(step("convert -i $< --format $(ON)"), named(&["ON"]));
+        assert_eq!(step("reason -i $< -r $(ON) annotate --ontology-iri http://x.org/out.owl"), named(&["ON"]));
+        assert_eq!(step("reason -i $< --axiom-generators $(ON)"), named(&[]));
+        assert_eq!(step("extract -i $< --method $(ON) --term http://x.org/A"), named(&[]));
+        assert_eq!(step("query -i $< --format $(ON) --query q.rq q.txt"), named(&["ON"]));
+        assert_eq!(step("query -i $< --format $(ON) --queries q.rq"), named(&[]));
+        assert_eq!(step("convert -i $<.$(ON) --format $(ON)"), named(&[]));
         assert_eq!(
             told("ROBOT = robot\nWHO = alice\nout.owl: in.owl\n\techo $(WHO) > who.txt && $(ROBOT) convert -i $< -o $@\n"),
             named(&[])

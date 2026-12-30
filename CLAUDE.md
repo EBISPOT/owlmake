@@ -219,8 +219,9 @@ but a recipe reads it, and either its value would decide the test of a recipe's
 `if` while the plan is written — MONDO's `if [ $(GITHUB_ACTION) = false ]` — or
 every reading of it is text a shell runs, a step a shell runs as owlmake's
 own step would (`rm -f $(CLEANFILES)`, `wget $(URL) -O $@`), or the one word of an option that says how
-an ontology command does its work (`report --fail-on $(REPORT_FAIL_ON)`): a level, a
-format, a limit, and no file. Ingest then writes no value into a
+an ontology command does its work (`report --fail-on $(REPORT_FAIL_ON)`, `convert --format $(FMT)`): a
+level, a format, a reasoner, a limit, and no file, nor a word that is part of a file's name as well
+(`query --queries q.rq --format $(FMT)`). Ingest then writes no value into a
 step: the branch stays in the plan, and the variable is a parameter whose
 default is the assigned value and that only a command line gives another
 (`command_line_only`), since make lets no environment replace an assignment.
