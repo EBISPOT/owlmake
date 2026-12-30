@@ -4172,8 +4172,10 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
     let of_groups = plan.refresh_groups.iter().filter(|g| !g.flag.is_empty() && !on(&g.flag)).flat_map(|g| g.targets.iter().cloned());
     let of_groups: std::collections::HashSet<String> = of_groups.collect();
     leave_out_names_nothing_makes(&mut plan, |a| a.missing_rule || of_groups.contains(&a.target));
-    // And the names whose targets say so for this run.
-    let in_this_run = plan.artefacts.iter().chain(&plan.prerequisites).filter(|a| a.phony && !plan.is_phony(&a.target));
+    // And the names whose targets say so for this run. One that a switch takes the rule of, with
+    // no case for that, is none in it.
+    let says_so = |a: &&ArtefactPlan| a.phony && !plan.is_phony(&a.target) && !of_groups.contains(&a.target);
+    let in_this_run = plan.artefacts.iter().chain(&plan.prerequisites).filter(says_so);
     let in_this_run: Vec<String> = in_this_run.map(|a| a.target.clone()).collect();
     plan.phony.extend(in_this_run);
     plan

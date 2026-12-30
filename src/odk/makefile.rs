@@ -2442,8 +2442,9 @@ impl MakeModel {
                 as_its_rule_does(&mut one.order_only);
             });
         }
-        let phony: Vec<String> = self.phony.iter().filter_map(|name| named.get(name).cloned()).collect();
-        self.phony.extend(phony);
+        let phony: Vec<(String, Vec<String>)> =
+            self.phony.iter().filter_map(|name| Some((named.get(name)?.clone(), self.phony_under(name).to_vec()))).collect();
+        phony.iter().for_each(|(name, guards)| self.call_phony(name, guards));
     }
 
     /// Take the default goal from a rule for `targets`, where nothing names one yet: the
@@ -2504,6 +2505,17 @@ impl MakeModel {
         self.phony_under.get(target).is_some_and(|under| !under.iter().any(of_the_rule))
     }
 
+    /// Hold `name` for phony, by a line that stands under the switches `guards`.
+    pub(super) fn call_phony(&mut self, name: &str, guards: &[String]) {
+        let is_new = self.phony.insert(name.to_string());
+        match (guards.is_empty(), is_new, self.phony_under.get_mut(name)) {
+            (true, _, _) => drop(self.phony_under.remove(name)),
+            (false, true, _) => drop(self.phony_under.insert(name.to_string(), guards.to_vec())),
+            (false, false, Some(under)) => under.extend(guards.iter().cloned()),
+            (false, false, None) => {}
+        }
+    }
+
     /// The switches the lines that call `target` phony stand under, where each stands under one.
     pub(super) fn phony_under(&self, target: &str) -> &[String] {
         self.phony_under.get(target).map_or(&[], Vec::as_slice)
@@ -2523,15 +2535,7 @@ impl MakeModel {
         // execution can apply the staleness rule to the rest instead of
         // rebuilding the whole release path on every QC run.
         if rule.targets.iter().any(|t| t == ".PHONY") {
-            for name in &rule.prereqs {
-                let is_new = self.phony.insert(name.clone());
-                match (rule.guards.is_empty(), is_new, self.phony_under.get_mut(name)) {
-                    (true, _, _) => drop(self.phony_under.remove(name)),
-                    (false, true, _) => drop(self.phony_under.insert(name.clone(), rule.guards.clone())),
-                    (false, false, Some(under)) => under.extend(rule.guards.iter().cloned()),
-                    (false, false, None) => {}
-                }
-            }
+            rule.prereqs.iter().for_each(|name| self.call_phony(name, &rule.guards));
         }
         self.expands_again |= rule.targets.iter().any(|t| t == ".SECONDEXPANSION");
         self.keeps_every_file += i64::from(rule.prereqs.is_empty() && rule.targets.iter().any(|t| t == ".SECONDARY"));
