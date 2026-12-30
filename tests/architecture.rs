@@ -237,11 +237,12 @@ fn a_patterns_files_are_read_where_a_plan_is_resolved_and_where_a_recipe_lists_t
          recipe lists them (`Capture::listed`):\n{}",
         readers.join("\n")
     );
-    // A plan with patterns in it stays inside ingest.
+    // A plan with patterns in it stays inside ingest, which reads the makes that the recipes
+    // of the repository's other builds start off theirs.
     let symbolic = lines_with("symbolic_plan(");
     assert_eq!(
         in_file(&symbolic),
-        ["odk.rs"],
+        ["odk.rs", "odk/elsewhere.rs"],
         "a plan that still holds a pattern is ingest's own; the rest of owlmake asks `OdkRepo::plan`:\n{}",
         symbolic.join("\n")
     );
@@ -961,8 +962,10 @@ fn ingest_reads_of_the_tree_are_counted() {
         // configuration; a seeded ontology's IRI.
         ("odk.rs", 20),
         // Which directory a build runs in, and whether one a recipe starts a make in has a
-        // configuration of its own.
-        ("odk/elsewhere.rs", 3),
+        // configuration of its own; where the top of the checkout is, and which folders up to
+        // it have a configuration, whose recipes may start a make for this one; and which of the
+        // files a make names is not there, for a message.
+        ("odk/elsewhere.rs", 6),
         // The configuration file's digest.
         ("odk/gate.rs", 1),
         // The scripts and the workflows, for the values they give a make.

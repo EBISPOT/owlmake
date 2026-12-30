@@ -942,7 +942,7 @@ mod tests {
     #[test]
     fn a_program_that_is_asked_for_is_not_started() {
         let started = |line: &str| programs(line).iter().any(|p| p.named.runs() && p.name == "robot");
-        assert!(started("command robot a") && started("command -p robot a") && started("time -v robot a"));
+        assert!(started("command robot a") && started("command -p robot a") && started("env -v robot a"));
         assert!(!started("command -v robot > o") && !started("R=$(command -V robot)"));
     }
 
