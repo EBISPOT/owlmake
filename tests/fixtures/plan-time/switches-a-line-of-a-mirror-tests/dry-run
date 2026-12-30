@@ -1,0 +1,4 @@
+exit 0
+if [ "true" = "true" ] && [ "false" = "true" ] && [ "true" = "true" ]; then echo "*** mirroring a ***"; base=src; cp $base/a.ofn tmp/a.temp.ofn && robot convert --input tmp/a.temp.ofn --output tmp/mirror-a.owl || exit 1; rm -f tmp/a.temp.ofn; if [ "" = "force" ] || ! (cat mirror/a.owl 2>/dev/null | cmp -s - tmp/mirror-a.owl) ; then cat tmp/mirror-a.owl > mirror/a.owl; fi; fi
+if [ "true" = "true" ] && [ "false" = "true" ] && [ "true" = "true" ]; then echo "*** mirroring b ***"; base=src; cp $base/b.ofn tmp/b.temp.ofn && robot convert --input tmp/b.temp.ofn --output tmp/mirror-b.owl || exit 1; rm -f tmp/b.temp.ofn; if [ "" = "force" ] || ! (cat mirror/b.owl 2>/dev/null | cmp -s - tmp/mirror-b.owl) ; then cat tmp/mirror-b.owl > mirror/b.owl; fi; fi
+ls mirror tmp > listed.txt

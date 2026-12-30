@@ -529,6 +529,7 @@ pub fn choose_for_the_files(plan: &mut Plan, dir: &Path, ruleless: HashSet<Strin
     if plan.pattern_targets.is_empty() {
         return Ok(());
     }
+    take_recipes_for_rules(plan, dir, &ruleless, goals)?;
     let several = plan.pattern_targets.iter().any(|p| !p.made_with.is_empty());
     let of_the_run = several.then(|| ruleless.clone());
     let known = PatternMade::of(plan, ruleless, goals)?;
@@ -586,6 +587,43 @@ pub fn choose_for_the_files(plan: &mut Plan, dir: &Path, ruleless: HashSet<Strin
         Some(ruleless) => keep_what_is_made_beside(plan, ruleless, goals),
         None => Ok(()),
     }
+}
+
+/// Give each rule of a target of `plan` that has several, and that says a pattern target may
+/// give it a recipe ([`Step::Rule`]), that of the one its name is made by for the files there
+/// are under `dir`, as [`choose_for_the_files`] does for a target. What that needs and the
+/// plan has no target for is added with it. A rule that none makes is left as it is.
+fn take_recipes_for_rules(plan: &mut Plan, dir: &Path, ruleless: &HashSet<String>, goals: &[String]) -> Result<()> {
+    let takes_one = |a: &&ArtefactPlan| a.steps.iter().any(|step| matches!(step, Step::Rule { by_pattern: true, .. }));
+    let targets: Vec<ArtefactPlan> =
+        plan.artefacts.iter().chain(&plan.prerequisites).filter(takes_one).cloned().collect();
+    for target in targets {
+        let known = PatternMade::of(plan, ruleless.clone(), goals)?;
+        let mut whole = target.with_no_rules();
+        let mut on_the_way: Vec<(ArtefactPlan, usize)> = Vec::new();
+        for mut rule in target.rules().unwrap_or_default() {
+            let mut made = Vec::new();
+            if rule.by_pattern == Some(true) {
+                let search = Search { plan, dir, known: &known };
+                if search.makes(&target.target, &mut Vec::new(), &mut made)? {
+                    let own = OwnRule { needs: rule.needs, order_only: rule.order_only };
+                    let by = made.pop().map(|(by, _)| by.joined_to(&own));
+                    rule = by.expect("a name that is made is made last");
+                }
+            }
+            whole.and_by(rule);
+            on_the_way.extend(made);
+        }
+        for (needed, from) in on_the_way {
+            if target_of(plan, &needed.target).is_none() {
+                add(plan, needed, from, true);
+            }
+        }
+        let stated = plan.artefacts.iter_mut().chain(&mut plan.prerequisites).find(|a| a.target == target.target);
+        stated.into_iter().for_each(|a| *a = whole.clone());
+        add_files_needed(plan, &[target.target.clone()], goals, dir)?;
+    }
+    Ok(())
 }
 
 /// What a run comes to on its way from what it asks for ([`keep_what_is_made_beside`]).

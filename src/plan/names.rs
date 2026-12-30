@@ -4,7 +4,7 @@
 //! for each import, a comparison for each source. A plan holds one target for
 //! each of them. A plan file states them once: an element of a list may be
 //! `each:` the names with `as:` the element made for one name, which holds
-//! [`NAME`] where the name stands.
+//! [`NAME`] where the name stands and [`IN_CAPITALS`] where it does in capitals.
 //!
 //! [`state`] writes the elements of a list that way, and [`read`] is its
 //! inverse. `read` is the first thing done to a file and `state` the last
@@ -20,6 +20,9 @@ use serde_json::{Map, Value};
 
 /// What a plan file writes where the name stands.
 pub const NAME: &str = "{each:name}";
+/// What a plan file writes where the name stands in capitals: the terms of `cl` are
+/// those of `http://purl.obolibrary.org/obo/CL_`.
+pub const IN_CAPITALS: &str = "{each:NAME}";
 
 /// Replace every element of every list in `value` that is `each:` names with
 /// `as:` an element by the element made for each name, in the order of the
@@ -58,10 +61,11 @@ fn stated(item: &Value) -> Option<(Vec<&str>, &Value)> {
     Some((names?, map.get("as")?))
 }
 
-/// `made` for one name: every text of it with the name where [`NAME`] stands.
+/// `made` for one name: every text of it with the name where [`NAME`] stands, and in
+/// capitals where [`IN_CAPITALS`] does.
 fn named(made: &Value, name: &str) -> Value {
     match made {
-        Value::String(text) => Value::String(text.replace(NAME, name)),
+        Value::String(text) => Value::String(text.replace(NAME, name).replace(IN_CAPITALS, &name.to_uppercase())),
         Value::Array(items) => Value::Array(items.iter().map(|item| named(item, name)).collect()),
         Value::Object(map) => {
             Value::Object(map.iter().map(|(key, inner)| (key.clone(), named(inner, name))).collect())
@@ -159,12 +163,12 @@ pub fn state(elements: &mut Vec<Value>, named_by: &str) {
     }
 }
 
-/// Whether `value` holds [`NAME`], or names stated with the element made for
-/// one: such an element is left as it is, since reading it back would put a
+/// Whether `value` holds [`NAME`] or [`IN_CAPITALS`], or names stated with the element
+/// made for one: such an element is left as it is, since reading it back would put a
 /// name there. A pattern is neither.
 fn states_names(value: &Value) -> bool {
     match value {
-        Value::String(text) => text.contains(NAME),
+        Value::String(text) => text.contains(NAME) || text.contains(IN_CAPITALS),
         Value::Array(items) => items.iter().any(states_names),
         Value::Object(map) => stated(value).is_some() || map.values().any(states_names),
         _ => false,
@@ -287,8 +291,10 @@ fn text_made_from(first: &str, second: &str, first_name: &str, second_name: &str
     let texts = Texts {
         first: first.as_bytes(),
         second: second.as_bytes(),
-        first_name: first_name.as_bytes(),
-        second_name: second_name.as_bytes(),
+        names: [
+            (NAME, first_name.to_string(), second_name.to_string()),
+            (IN_CAPITALS, first_name.to_uppercase(), second_name.to_uppercase()),
+        ],
     };
     if !texts.made_from(0, 0, &mut made, &mut HashSet::new()) {
         return None;
@@ -299,8 +305,8 @@ fn text_made_from(first: &str, second: &str, first_name: &str, second_name: &str
 struct Texts<'a> {
     first: &'a [u8],
     second: &'a [u8],
-    first_name: &'a [u8],
-    second_name: &'a [u8],
+    /// What stands for the names, with that of the first text and that of the second.
+    names: [(&'static str, String, String); 2],
 }
 
 impl Texts<'_> {
@@ -326,14 +332,17 @@ impl Texts<'_> {
             passed.push((at, also_at));
             // The names, where both stand here: tried before the letters the
             // two texts share, which a name of one may open with.
-            if self.first[at..].starts_with(self.first_name) && self.second[also_at..].starts_with(self.second_name)
-            {
-                let before = made.len();
-                made.extend_from_slice(NAME.as_bytes());
-                if self.made_from(at + self.first_name.len(), also_at + self.second_name.len(), made, no_way) {
-                    return true;
+            for (stands, first_name, second_name) in &self.names {
+                if self.first[at..].starts_with(first_name.as_bytes())
+                    && self.second[also_at..].starts_with(second_name.as_bytes())
+                {
+                    let before = made.len();
+                    made.extend_from_slice(stands.as_bytes());
+                    if self.made_from(at + first_name.len(), also_at + second_name.len(), made, no_way) {
+                        return true;
+                    }
+                    made.truncate(before);
                 }
-                made.truncate(before);
             }
             match (self.first.get(at), self.second.get(also_at)) {
                 (Some(a), Some(b)) if a == b => {
@@ -386,6 +395,28 @@ mod tests {
             ],
             "intermediate": true
         })
+    }
+
+    #[test]
+    fn a_name_in_capitals_is_stated_as_one() {
+        let of = |id: &str, prefix: &str| json!({ "id": id, "base": format!("http://example.org/{prefix}_"), "so": "SO" });
+        let mut stated = vec![of("cl", "CL"), of("so", "SO"), of("fbbt", "FBbt")];
+        state(&mut stated, "id");
+        assert_eq!(
+            stated,
+            vec![
+                json!({ "each": ["cl", "so"], "as": of("{each:name}", "{each:NAME}") }),
+                of("fbbt", "FBbt"),
+            ]
+        );
+        let mut read_back = Value::Array(stated);
+        read(&mut read_back);
+        assert_eq!(read_back, json!([of("cl", "CL"), of("so", "SO"), of("fbbt", "FBbt")]));
+        // An element that holds the words is stated as it is.
+        let holds_it = vec![of("a", "{each:NAME}"), of("b", "{each:NAME}")];
+        let mut stated = holds_it.clone();
+        state(&mut stated, "id");
+        assert_eq!(stated, holds_it);
     }
 
     #[test]
