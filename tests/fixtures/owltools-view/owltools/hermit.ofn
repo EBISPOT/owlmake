@@ -1,0 +1,66 @@
+Prefix(:=<http://x.org/v.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/v.owl>
+
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000002-BFO-0000050>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000003-BFO-0000050>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000004-BFO-0000050>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000005-BFO-0000050>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000009-BFO-0000050>))
+Declaration(Class(<http://purl.obolibrary.org/obo/a_b-BFO-0000050>))
+Declaration(Class(<http://purl.obolibrary.org/obo/yy-BFO-0000050>))
+Declaration(Class(<http://purl.obolibrary.org/obo/9-BFO-0000050>))
+Declaration(Class(<http://purl.obolibrary.org/obo/http_//example.org/123-BFO-0000050>))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/X_0000002-BFO-0000050> (alimbb)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000002-BFO-0000050> "alimbb"^^xsd:string)
+EquivalentClasses(<http://purl.obolibrary.org/obo/X_0000002-BFO-0000050> <http://purl.obolibrary.org/obo/X_0000003-BFO-0000050>)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000002-BFO-0000050> <http://purl.obolibrary.org/obo/X_0000009-BFO-0000050>)
+
+# Class: <http://purl.obolibrary.org/obo/X_0000003-BFO-0000050> (agroupingb)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000003-BFO-0000050> "agroupingb"^^xsd:string)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000003-BFO-0000050> <http://purl.obolibrary.org/obo/X_0000009-BFO-0000050>)
+
+# Class: <http://purl.obolibrary.org/obo/X_0000004-BFO-0000050> (aX_0000004b)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000004-BFO-0000050> "aX_0000004b"^^xsd:string)
+
+# Class: <http://purl.obolibrary.org/obo/X_0000005-BFO-0000050> (awideb)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000005-BFO-0000050> "awideb"^^xsd:string)
+
+# Class: <http://purl.obolibrary.org/obo/X_0000009-BFO-0000050> (aX_0000009b)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000009-BFO-0000050> "aX_0000009b"^^xsd:string)
+
+# Class: <http://purl.obolibrary.org/obo/a_b-BFO-0000050> (aa_bb)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/a_b-BFO-0000050> "aa_bb"^^xsd:string)
+
+# Class: <http://purl.obolibrary.org/obo/yy-BFO-0000050> (ayyb)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/yy-BFO-0000050> "ayyb"^^xsd:string)
+
+# Class: <http://purl.obolibrary.org/obo/9-BFO-0000050> (ab)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/9-BFO-0000050> "ab"^^xsd:string)
+
+# Class: <http://purl.obolibrary.org/obo/http_//example.org/123-BFO-0000050> (aone two threeb)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/http_//example.org/123-BFO-0000050> "aone two threeb"^^xsd:string)
+
+
+)

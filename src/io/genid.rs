@@ -348,6 +348,10 @@ pub struct Genids {
     /// two must agree exactly, or an operand renders as a reference to a node the
     /// pass never shared (or inline where it did).
     pub reused: HashMap<String, std::collections::HashSet<String>>,
+    /// The node an axiom of an owner states with a predicate, by the owner, the predicate
+    /// and the expression's signature, where the source names that node from another place
+    /// too and the owner has another node of the same signature.
+    pub stated_with: HashMap<(String, &'static str, String), u64>,
     /// What the walk states of the ontology, where its graph is wanted and not
     /// only the numbers ([`crate::io::rdf_graph`]).
     recording: Option<Recording>,
@@ -442,8 +446,9 @@ pub struct Genids {
     atom_nodes: std::collections::HashMap<u64, u64>,
     /// Group of the re-link currently being translated, if any.
     span_pending: Option<u64>,
-    /// Cross-owner group whose member is currently being translated, if any.
-    cross_pending: Option<u64>,
+    /// Cross-owner group whose member is currently being translated, if any, and whether it
+    /// is a group of the owner's: else one axiom alone is known to hold the member.
+    cross_pending: Option<(u64, bool)>,
     /// group -> its allocated blank node, first member allocates.
     cross_intern: std::collections::HashMap<u64, u64>,
     /// The last graph each node of a group was stated in ([`Self::state_again`]).
@@ -1295,7 +1300,7 @@ impl Genids {
         // minted object shared across owners) takes the group's node ahead of
         // every per-owner reuse rule: the per-owner intern may hold a bare
         // twin's own inline node, and the reification must not point there.
-        if let Some(g) = self.cross_pending.take() {
+        if let Some((g, of_owner)) = self.cross_pending.take() {
             let id = match self.cross_intern.get(&g) {
                 Some(&id) => {
                     self.state_again(ce, id);
@@ -1312,7 +1317,7 @@ impl Genids {
                             self.state_again(ce, id);
                             id
                         }
-                        None => match self.intern.get(&ce_sig(ce)) {
+                        None => match self.intern.get(&ce_sig(ce)).filter(|_| of_owner) {
                             Some(&id) => id,
                             None => self.translate_ce_fresh(ce)?,
                         },
@@ -2967,6 +2972,7 @@ impl Genids {
                         // looks the id up in. Setting the gate without the entry
                         // leaves `reuse = true` finding nothing and allocating
                         // anyway.
+                        self.note_stated_with(owner, P_SUBCLASS, &ax.sup, id);
                         self.sub_sigs.insert(sup_sig.clone());
                         self.operand_minted.remove(&sup_sig);
                         self.intern.insert(sup_sig, id);
@@ -4115,6 +4121,7 @@ impl Genids {
                 };
                 if let Some(id) = id {
                     if !matches!(sorted[j], CE::Class(_)) {
+                        self.note_stated_with(owner, pred, sorted[j], id);
                         // As for a super, sharing on identity is recorded for the
                         // writer.
                         if self.source_shares(sorted[j]) {
@@ -4146,11 +4153,23 @@ impl Genids {
             return;
         }
         let Some(k) = shared_key::of(ce) else { return };
-        let group = self.cross_shared.get(&format!("{owner}\u{1}{k}")).copied();
+        let of_owner = self.cross_shared.get(&format!("{owner}\u{1}{k}")).copied();
+        // The nodes of an entity with several of one key are told by its axioms. Those of
+        // general axioms are found as each is numbered.
+        let of_axiom = || self.group_of_the_axiom(ce).filter(|_| owner != "__general__");
+        let group = of_owner.or_else(of_axiom);
         if annotated {
-            self.cross_pending = group;
+            self.cross_pending = group.map(|group| (group, of_owner.is_some()));
         } else {
             self.span_pending = group;
+        }
+    }
+
+    /// Tell the writer that `owner` states `ce` with `pred` by the node `id`, where it is
+    /// the axiom that says which node it is ([`Self::stated_with`]).
+    fn note_stated_with(&mut self, owner: &str, pred: &'static str, ce: &CE<RcStr>, id: u64) {
+        if self.group_of_the_axiom(ce).is_some() {
+            self.stated_with.insert((owner.to_string(), pred, ce_sig(ce)), id);
         }
     }
 
@@ -4186,7 +4205,7 @@ impl Genids {
 /// Annotations in the order they are numbered and stated: by property IRI, ties
 /// broken on the value.
 fn ordered_annotations(anns: &std::collections::BTreeSet<Annotation<RcStr>>) -> Vec<&Annotation<RcStr>> {
-    let mut sorted: Vec<&Annotation<RcStr>> = anns.iter().collect();
+    let mut sorted = crate::io::stated_order::annotations(anns);
     sorted.sort_by(|a, b| {
         a.ap.0
             .as_ref()
