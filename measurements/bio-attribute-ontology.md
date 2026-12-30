@@ -35,11 +35,12 @@ The files compared are those either side wrote or removed, and those `om make --
 | release with the row corrected | 182 | 131 | 5 | 7 | 31 | 4 | 1 | 3 |
 | CI, `test IMP=false PAT=false MIR=false` | 130 | 11 | 0 | 11 | 104 | 0 | 1 | 3 |
 | a pattern and its table added, both lines of `dosdp.yml` | 134 | 33 | 0 | 10 | 87 | 0 | 1 | 3 |
+| the same with terms the report refuses (stops on both sides) | 132 | 31 | 0 | 10 | 87 | 0 | 1 | 3 |
 
 - **Carried:** neither side wrote it and both hold the committed bytes. In the finished release these are
   `docs/metrics.md`, four `curation/protein-*-matches.tsv`, `reports/oak-metrics.yml` and `reports/robot-metrics.yml`.
 - **Absent on both:** in the release, the `oba*` files of `src/ontology` and two intermediates that OBA's `CLEANFILES`
-  removes, and files only its hand-run targets make. In the other two builds, whatever the switches turn off.
+  removes, and files only its hand-run targets make. In the other builds, whatever the switches turn off.
 - **ODK only:** `debug.log` and three plugin jars of ROBOT's. **owlmake only:** `owlmake.yaml`.
 
 | build | ODK | owlmake |
@@ -96,8 +97,8 @@ The plan keeps its bytes and `--list-targets` gains the new table's two files.
 - **A pattern with its table** (`disease_remission`, new): both lines of `dosdp.yml` pass on both sides, with the 33
   files they write identical.
 - **The table alone:** both sides exit 2, name the missing pattern and write nothing.
-- **A pattern whose terms are not below "biological attribute":** the first line gives 19 identical files. In the
-  second, owlmake exits 2 and names both terms. ODK's second line was not run for this one.
+- **A pattern whose terms are not below "biological attribute":** the first line passes on both sides. In the second
+  the report refuses the two terms by name on both sides and both exit 2. The 31 files they write are identical.
 
 ### The five targets of #1254
 
