@@ -3283,6 +3283,24 @@ impl Ctx {
             }
         }
         shorthands.extend(first_shorthands(model, &several));
+        // A shorthand is the id of an object or annotation property. One stated of anything
+        // else names nothing.
+        let mut properties: std::collections::HashSet<&str> = Default::default();
+        let mut others: std::collections::HashSet<&str> = Default::default();
+        if !shorthands.is_empty() {
+            for ac in model.ont.iter() {
+                match &ac.component {
+                    Component::DeclareObjectProperty(d) => properties.insert(d.0 .0.as_ref()),
+                    Component::DeclareAnnotationProperty(d) => properties.insert(d.0 .0.as_ref()),
+                    Component::DeclareClass(d) => others.insert(d.0 .0.as_ref()),
+                    Component::DeclareNamedIndividual(d) => others.insert(d.0 .0.as_ref()),
+                    Component::DeclareDataProperty(d) => others.insert(d.0 .0.as_ref()),
+                    Component::DeclareDatatype(d) => others.insert(d.0 .0.as_ref()),
+                    _ => false,
+                };
+            }
+            shorthands.retain(|iri, _| properties.contains(iri.as_str()) || !others.contains(iri.as_str()));
+        }
         // The ontology-level `oboInOwl:default-namespace` annotation, if present.
         let default_namespace = model.ont.iter().find_map(|ac| {
             if let Component::OntologyAnnotation(oa) = &ac.component {
@@ -3562,8 +3580,9 @@ struct SubjData {
     alt_ids: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
     replaced_by: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
     consider: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
-    created_by: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
-    creation_date: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
+    /// Each with the hash of its axiom.
+    created_by: Vec<(String, BTreeSet<Annotation<RcStr>>, i32)>,
+    creation_date: Vec<(String, BTreeSet<Annotation<RcStr>>, i32)>,
     disjoint_over: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
     /// The values of annotations whose property's tag relates the subject to
     /// another entity (`domain`, `inverse_of`, `is_a`, … — see [`RELATION_TAGS`]),
@@ -3960,6 +3979,36 @@ const RELATION_TAGS: &[&str] = &[
     "is_a", "intersection_of", "union_of", "equivalent_to", "disjoint_from", "relationship", "domain",
     "range", "inverse_of", "transitive_over", "holds_over_chain", "equivalent_to_chain",
 ];
+
+/// The tags with no place of their own in a frame, those of the header but for `date`
+/// among them. A plain text that a property with one of these tags gives a frame's
+/// subject is a clause of the tag, below every other clause, and reading the clause gives
+/// the statement back.
+const LAST_TAGS: &[&str] = &[
+    "format-version", "ontology", "data-version", "saved-by", "auto-generated-by", "import",
+    "subsetdef", "synonymtypedef", "default-namespace", "idspace", "treat-xrefs-as-equivalent",
+    "treat-xrefs-as-reverse-genus-differentia", "treat-xrefs-as-genus-differentia",
+    "treat-xrefs-as-relationship", "treat-xrefs-as-is_a", "treat-xrefs-as-has-subclass", "owl-axioms",
+    "remark", "namespace-id-rule", "logical-definition-view-relation", "scope", "has_synonym_type",
+];
+
+/// The tag of [`LAST_TAGS`] an annotation is a clause of. Its value is a text: an IRI and
+/// a literal of another datatype are a `property_value:`, which says what they are. So is
+/// a value of a property the tag is not read as.
+fn last_tag(ann: &Annotation<RcStr>) -> Option<&'static str> {
+    let text = match &ann.av {
+        AnnotationValue::Literal(Literal::Simple { .. } | Literal::Language { .. }) => true,
+        AnnotationValue::Literal(Literal::Datatype { datatype_iri, .. }) => {
+            datatype_iri.as_ref() == "http://www.w3.org/2001/XMLSchema#string"
+        }
+        _ => false,
+    };
+    let prop = ann.ap.0.as_ref();
+    annotation_tag(prop).filter(|tag| {
+        let read_as = annotation_vocabulary(tag).map_or_else(|| format!("{OIO}{tag}"), str::to_string);
+        text && LAST_TAGS.contains(tag) && read_as == prop
+    })
+}
 
 /// The OBO tag an annotation property is written as, when it has one: its entry
 /// in the tag map, else the local name of an `oboInOwl:` property that names a
@@ -4462,8 +4511,8 @@ fn check_frame_structure<'a>(
             ("is_transitive", characteristic("is_transitive")),
             ("is_functional", characteristic("is_functional")),
             ("is_inverse_functional", characteristic("is_inverse_functional")),
-            ("created_by", distinct(sd.created_by.iter())),
-            ("creation_date", distinct(sd.creation_date.iter())),
+            ("created_by", distinct(sd.created_by.iter().map(|(v, a, _)| (v, a)))),
+            ("creation_date", distinct(sd.creation_date.iter().map(|(v, a, _)| (v, a)))),
         ];
         if let Some((tag, _)) = counts.iter().find(|(_, n)| *n > 1) {
             anyhow::bail!(
@@ -4647,44 +4696,6 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
     // [Instance] frame, an object property's in its [Typedef].
     classes.extend(alt_targets.into_iter().filter(|t| !individuals.contains(t) && !obj_props.contains(t)));
 
-    // Two object properties can render to the SAME obo typedef id: RO:0002202 via
-    // its `oboInOwl:shorthand` "develops_from" and `bto#develops_from` via its local
-    // name. ONE merged `[Typedef]` is emitted. When the extra property carries
-    // nothing but a `name:` (bto#develops_from is only labelled "derives from/develops
-    // from"), fold that lone name into the content-bearing property and drop it, so a
-    // single stanza is written whose two `name:` lines sort together — instead of a
-    // second, near-empty duplicate-id stanza.
-    {
-        let mut by_id: HashMap<String, Vec<String>> = HashMap::new();
-        for prop in &obj_props {
-            if data.get(prop).map(has_content).unwrap_or(false) {
-                by_id.entry(ctx.id(prop)).or_default().push(prop.clone());
-            }
-        }
-        for group in by_id.into_values() {
-            if group.len() != 2 {
-                continue;
-            }
-            let a_only = data.get(&group[0]).map(is_name_only).unwrap_or(false);
-            let b_only = data.get(&group[1]).map(is_name_only).unwrap_or(false);
-            let (primary, secondary) = match (a_only, b_only) {
-                (false, true) => (group[0].clone(), group[1].clone()),
-                (true, false) => (group[1].clone(), group[0].clone()),
-                _ => continue,
-            };
-            if let Some(sec) = data.remove(&secondary) {
-                if let Some(pd) = data.get_mut(&primary) {
-                    if let Some(nm) = sec.name {
-                        pd.extra_names.push(nm);
-                    }
-                    pd.extra_names.extend(sec.extra_names);
-                    pd.label_axioms.extend(sec.label_axioms);
-                    pd.ann_count += sec.ann_count;
-                }
-            }
-        }
-    }
-
     // The label of every subject that has one, keyed by the *rendered* OBO id, so
     // referring clauses can carry the trailing `! label` comment. A property
     // written under its relation shorthand is included: it IS labelled in *value*
@@ -4698,8 +4709,17 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
     // while one whose value is a labelled class (CL's `RO:0002292 <ncbigene IRI>`,
     // "expresses LHX6") does. Keep only class/property labels here so
     // `label_comment` naturally omits the individual ones.
+    //
+    // Two entities can have one id: a relation with a shorthand, and one whose IRI ends in
+    // `#` and that name. The first of them names it, a class before an object property, an
+    // object property before an annotation property, and of one kind by IRI.
     let mut labels: HashMap<String, String> = HashMap::new();
-    for (iri, sd) in &data {
+    let mut named: Vec<(&String, &SubjData)> = data.iter().collect();
+    named.sort_by(|(a, _), (b, _)| {
+        let kind = |iri: &String| (!classes.contains(iri), !obj_props.contains(iri));
+        kind(a).cmp(&kind(b)).then_with(|| crate::owlapi_hash::iri_cmp(a, b))
+    });
+    for (iri, sd) in named {
         if sd.name.is_some()
             && (classes.contains(iri) || obj_props.contains(iri) || ann_props.contains(iri))
         {
@@ -4709,7 +4729,7 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
             // ("is specified input of"), PR:000003918 ("serum albumin"), part_of
             // and the GSSO multilingual labels.
             if let Some(name) = pick_comment_name(&ctx, iri, sd) {
-                labels.insert(ctx.id(iri), name);
+                labels.entry(ctx.id(iri)).or_insert(name);
             }
         }
     }
@@ -4758,19 +4778,18 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
         v.sort_by(|a, b| a.0.cmp(&b.0));
         v
     };
-    for (_, class) in by_rendered_id(&classes) {
-        if alt_classes.contains(&class) {
-            continue;
-        }
-        match data.get(&class) {
-            Some(sd) if has_content(sd) || sd.framed => {
-                writeln!(body, "[Term]")?;
-                let cap = owlapi_set_cap(aa_counts.get(&class).copied().unwrap_or(0));
-                write_stanza(&mut body, &ctx, &labels, &class, Some(sd), Stanza2::Term, cap, subclass_cap, &property_caps)?;
-                writeln!(body)?;
-            }
-            _ => {}
-        }
+    let stanza = |out: &mut Vec<u8>, iri: &str, kind: Stanza2| {
+        let cap = owlapi_set_cap(aa_counts.get(iri).copied().unwrap_or(0));
+        write_stanza(out, &ctx, &labels, iri, data.get(iri), kind, cap, subclass_cap, &property_caps)
+    };
+    let mut terms = by_rendered_id(&classes);
+    terms.retain(|(_, class)| {
+        !alt_classes.contains(class) && data.get(class).is_some_and(|sd| has_content(sd) || sd.framed)
+    });
+    for of_one_id in terms.chunk_by(|a, b| a.0 == b.0) {
+        writeln!(body, "[Term]")?;
+        write_frame(&mut body, of_one_id.iter().map(|(_, class)| (class.as_str(), Stanza2::Term)), &stanza)?;
+        writeln!(body)?;
     }
     // Every `[Typedef]` — an object property with content, and an annotation
     // property explicitly tagged `is_metadata_tag` — belongs to ONE id-sorted run,
@@ -4796,59 +4815,10 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
         }
     }
     typedefs.sort_by(|a, b| a.0.cmp(&b.0));
-    // One stanza per OBO ID, not per IRI. Properties from different namespaces can
-    // share a local name — the life-stage ontologies each define `end_dpb`,
-    // `has_end_time` and eighteen more — and an OBO id IS the identity, so their
-    // stanzas MERGE: the clauses are pooled and sorted within each tag (the
-    // reference's single `end_dpb` carries four `namespace:` lines). Every tag
-    // pools as a SET — two members with the same `namespace:`, `synonym:`, `xref:`
-    // or `alt_id:` yield one line — except `property_value:`, which keeps one line
-    // per member, duplicates and all.
-    // Rendering is per member and merged as text, so a stanza with no duplicate id
-    // is written exactly as before.
-    let mut i = 0usize;
-    while i < typedefs.len() {
-        let mut j = i + 1;
-        while j < typedefs.len() && typedefs[j].0 == typedefs[i].0 {
-            j += 1;
-        }
+    for of_one_id in typedefs.chunk_by(|a, b| a.0 == b.0) {
         writeln!(body, "[Typedef]")?;
-        if j - i == 1 {
-            let (_, prop, kind) = &typedefs[i];
-            let cap = owlapi_set_cap(aa_counts.get(prop).copied().unwrap_or(0));
-            write_stanza(&mut body, &ctx, &labels, prop, data.get(prop), *kind, cap, subclass_cap, &property_caps)?;
-        } else {
-            let mut tags: Vec<String> = Vec::new();
-            let mut by_tag: HashMap<String, Vec<String>> = HashMap::new();
-            for (_, prop, kind) in &typedefs[i..j] {
-                let mut buf: Vec<u8> = Vec::new();
-                let cap = owlapi_set_cap(aa_counts.get(prop).copied().unwrap_or(0));
-                write_stanza(&mut buf, &ctx, &labels, prop, data.get(prop), *kind, cap, subclass_cap, &property_caps)?;
-                for line in String::from_utf8_lossy(&buf).lines() {
-                    let tag = line.split_once(':').map(|(t, _)| t.to_string()).unwrap_or_default();
-                    if !by_tag.contains_key(&tag) {
-                        tags.push(tag.clone());
-                    }
-                    let repeats = tag == "property_value";
-                    let e = by_tag.entry(tag).or_default();
-                    if repeats || !e.iter().any(|x| x == line) {
-                        e.push(line.to_string());
-                    }
-                }
-            }
-            for tag in &tags {
-                let mut lines = by_tag.remove(tag).unwrap_or_default();
-                // Case-INSENSITIVELY, with a case-sensitive tie-break — the same
-                // law every other tag sorts by, so `dog_stages_ontology` precedes
-                // `Dpseudobscura_stages_ontology` and both precede `gorilla_…`.
-                lines.sort_by(|a, b| fold(a).cmp(&fold(b)).then_with(|| a.cmp(b)));
-                for line in lines {
-                    writeln!(body, "{line}")?;
-                }
-            }
-        }
+        write_frame(&mut body, of_one_id.iter().map(|(_, prop, kind)| (prop.as_str(), *kind)), &stanza)?;
         writeln!(body)?;
-        i = j;
     }
     // Every named individual with content is an `[Instance]` frame, after the
     // `[Typedef]` run and in the same rendered-id order. An individual that is also
@@ -4861,8 +4831,7 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
         match data.get(individual) {
             Some(sd) if instance_has_content(sd) => {
                 writeln!(body, "[Instance]")?;
-                let cap = owlapi_set_cap(aa_counts.get(individual).copied().unwrap_or(0));
-                write_stanza(&mut body, &ctx, &labels, individual, Some(sd), Stanza2::Instance, cap, subclass_cap, &property_caps)?;
+                stanza(&mut body, individual, Stanza2::Instance)?;
                 writeln!(body)?;
             }
             _ => {}
@@ -5395,50 +5364,6 @@ fn has_content(sd: &SubjData) -> bool {
         || !sd.expand_assertion_to.is_empty()
 }
 
-/// A subject whose ONLY obo content is one or more `name:` clauses — no id, def,
-/// xref, relationship, characteristic, or any other clause. Used to detect the
-/// `develops_from` case: two object properties (`RO:0002202` via its shorthand and
-/// `bto#develops_from` via its local name) render to the same typedef id, but the
-/// bto one carries nothing but a name, so that lone name folds into the single
-/// merged `[Typedef]` rather than becoming a second, near-empty stanza.
-fn is_name_only(sd: &SubjData) -> bool {
-    sd.name.is_some()
-        && sd.id.is_none()
-        && !sd.deprecated
-        && sd.def.is_none()
-        && sd.extra_defs.is_empty()
-        && sd.namespace.is_empty()
-        && sd.comments.is_empty()
-        && sd.synonyms.is_empty()
-        && sd.xrefs.is_empty()
-        && sd.subsets.is_empty()
-        && sd.alt_ids.is_empty()
-        && sd.replaced_by.is_empty()
-        && sd.consider.is_empty()
-        && sd.created_by.is_empty()
-        && sd.creation_date.is_empty()
-        && sd.property_values.is_empty()
-        && sd.rel_or_pv.is_empty()
-        && sd.is_a.is_empty()
-        && sd.relationships.is_empty()
-        && sd.intersection_of.is_empty()
-        && sd.union_of.is_empty()
-        && sd.equivalent_to.is_empty()
-        && sd.disjoint_from.is_empty()
-        && sd.sub_property_of.is_empty()
-        && sd.domain.is_empty()
-        && sd.range.is_empty()
-        && sd.inverse_of.is_empty()
-        && sd.chains.is_empty()
-        && sd.characteristics.is_empty()
-        && !sd.is_metadata_tag
-        && !sd.is_class_level
-        && sd.expand_expression_to.is_empty()
-        && sd.expand_assertion_to.is_empty()
-        && sd.instance_of.is_empty()
-        && sd.assertions.is_empty()
-}
-
 /// Whether a named individual warrants an [Instance] frame: any of the content a
 /// [Term] or [Typedef] frame could carry, or a class or property assertion of its
 /// own. An individual that is only declared has none.
@@ -5739,6 +5664,8 @@ fn record_ac(
                             let had_inter = !e.intersection_of.is_empty();
                             let mut untranslatable = false;
                             let mut lines: Vec<(Vec<String>, Vec<(String, String)>)> = Vec::new();
+                            let mut parts: Vec<&CE<_>> = parts.iter().collect();
+                            parts.sort_by(|a, b| crate::io::owlfunc::cmp_ce(a, b));
                             for p in parts {
                                 match ce_to_inter_tokens(ctx, p) {
                                     Some(toks) => lines.push(toks),
@@ -6175,6 +6102,10 @@ fn record_annotation(
     }
     let oio = prop.strip_prefix(OIO);
     let (val, is_iri, dt) = ann_value_ctx(ctx, &ann.av);
+    // `IAO_id` with the id the frame has says what its `id:` line does.
+    if oio.is_none() && annotation_tag(prop) == Some("id") && val == ctx.id(subj) {
+        return;
+    }
     let hash = || {
         crate::owlapi_hash::annotation_assertion_hash(subj, ann.ap.0.as_ref(), &ann.av, axanns, ctx.order)
     };
@@ -6184,6 +6115,13 @@ fn record_annotation(
         AnnotationValue::Literal(Literal::Language { lang, .. }) => Some(lang.clone()),
         _ => None,
     };
+    if let Some(tag) = last_tag(ann) {
+        if tag == "scope" && synonym_scope(&ann.av).is_some() {
+            e.synonym_scope = synonym_scope(&ann.av);
+        }
+        e.tag_values.push((tag.to_string(), val, axanns.clone()));
+        return;
+    }
     match prop {
         RDFS_LABEL => {
             // Track language-neutral labels for the `! <label>` comment resolution.
@@ -6237,8 +6175,8 @@ fn record_annotation(
             }
             Some("hasAlternativeId") => e.alt_ids.push((val, axanns.clone())),
             Some("consider") => e.consider.push((val, axanns.clone())),
-            Some("created_by") => e.created_by.push((val, axanns.clone())),
-            Some("creation_date") => e.creation_date.push((val, axanns.clone())),
+            Some("created_by") => e.created_by.push((val, axanns.clone(), hash())),
+            Some("creation_date") => e.creation_date.push((val, axanns.clone(), hash())),
             Some("disjoint_over") => e.disjoint_over.push((val, axanns.clone())),
             Some("shorthand") => e.shorthand = Some(val),
             Some("is_metadata_tag") => {
@@ -7339,10 +7277,9 @@ fn label_comment(labels: &HashMap<String, String>, toks: &[&str]) -> String {
 /// case-insensitively on the clause *value*, before the `{qualifier}` block and
 /// the `! label` comment are appended. The sort is stable, so equal keys keep the
 /// (deterministic) axiom order they were collected in.
-/// Like [`write_sorted`], but collapses clauses that render to the SAME line — two
-/// synonym axioms differing only by a language tag (`"X"` and `"X"@en`) are one
-/// OBO clause. Safe only where distinct clauses always render
-/// distinctly (synonyms); a general dedup would swallow other tags' rendering.
+/// Like [`write_sorted`], but collapses clauses that render to the SAME line: a frame
+/// holds a clause once, and two axioms that differ only by a language tag or a datatype
+/// (`"X"` and `"X"@en`) make one. A `property_value:` is the exception, one for each.
 fn write_sorted_dedup<W: Write>(writer: &mut W, tag: &str, mut lines: Vec<(String, String)>) -> Result<()> {
     lines.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
     let mut seen = std::collections::HashSet::new();
@@ -7491,7 +7428,7 @@ fn write_stanza<W: Write>(
     for (ns, anns) in nss {
         writeln!(writer, "namespace: {}{}", escape_name(ns), clause_quals(ctx, anns))?;
     }
-    write_sorted(writer, "alt_id", sd.alt_ids.iter().map(|(a, anns)| (fold(a), format!("{}{}", escape_name(a), clause_quals(ctx, anns)))).collect())?;
+    write_sorted_dedup(writer, "alt_id", sd.alt_ids.iter().map(|(a, anns)| (fold(a), format!("{}{}", escape_name(a), clause_quals(ctx, anns)))).collect())?;
     // One `def:` clause per distinct IAO:0000115 definition. A term
     // with several (e.g. EFO_0004253's two MeSH-sourced defs, or AfPO defs that share
     // text but differ in `def=` source) yields one line each, ordered by
@@ -7543,7 +7480,7 @@ fn write_stanza<W: Write>(
     let mut written = std::collections::HashSet::new();
     comments.retain(|(_, line)| written.insert(line.clone()));
     write_sorted(writer, "comment", comments)?;
-    write_sorted(writer, "subset", sd.subsets.iter().map(|(s, raw, is_iri, anns)| {
+    write_sorted_dedup(writer, "subset", sd.subsets.iter().map(|(s, raw, is_iri, anns)| {
         let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
         // Two `subset:` clauses naming the same subset tie on (tag, value), so
         // their order is the order the assertions were consumed — the
@@ -7774,9 +7711,13 @@ fn write_stanza<W: Write>(
         // axioms themselves live in a set, so one axiom can only ever contribute its
         // operands once.
         // The clauses of two axioms that state one operand come in the order of the
-        // axioms' set, by bucket.
+        // axioms' set, by bucket, and those of one axiom that differ in their
+        // qualifiers alone in the order of its operands.
         let cap = property_caps.get(EQUIVALENT_CLASSES).copied().unwrap_or(16);
+        let mut stated: HashMap<i32, usize> = HashMap::new();
         write_sorted(writer, "intersection_of", sd.intersection_of.iter().map(|(toks, extra, anns, hash)| {
+            let place = stated.entry(*hash).or_default();
+            *place += 1;
             let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
             // The clause's own qualifiers in the order they were added, then the
             // axiom's annotations.
@@ -7786,7 +7727,7 @@ fn write_stanza<W: Write>(
             let refs: Vec<&str> = toks.iter().map(|s| s.as_str()).collect();
             let value = toks.join(" ");
             (
-                format!("{}\u{0}{}\u{0}{value}\u{1}{:020}", toks.len(), fold(&value), owlapi_aa_bucket(*hash, cap)),
+                format!("{}\u{0}{}\u{0}{value}\u{1}{:020}\u{1}{place:06}", toks.len(), fold(&value), owlapi_aa_bucket(*hash, cap)),
                 format!("{}{}{}", escape_name(&value), render_quals(&quals), label_comment_pred(labels, &declared_prefixes, &refs)),
             )
         }).chain(tag_value_clauses(ctx, labels, sd, "intersection_of").into_iter().map(|(key, line)| (format!("1\u{0}{key}"), line))).collect())?;
@@ -7942,7 +7883,7 @@ fn write_stanza<W: Write>(
         writeln!(writer, "is_obsolete: true{}", render_quals(&quals))?;
     }
     for (tag, values) in [("replaced_by", &sd.replaced_by), ("consider", &sd.consider)] {
-        write_sorted(writer, tag, values.iter().map(|(v, anns)| {
+        write_sorted_dedup(writer, tag, values.iter().map(|(v, anns)| {
             let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
             // The `{source=…}` qualifiers of the two route through the annotation hash
             // set like xref/def/synonym (not the ascending property/value sort), so
@@ -7952,16 +7893,15 @@ fn write_stanza<W: Write>(
         }).collect())?;
     }
     // The clauses of a repeated tag sort by value, case-insensitively and then
-    // case-sensitively, and clauses of one value stay in the order they were
-    // added: a term with several `created_by:` annotations (EFO_0000001 has
+    // case-sensitively, and clauses of one value are in the order of the subject's
+    // assertions: a term with several `created_by:` annotations (EFO_0000001 has
     // three editors; EFO_0004017 two) emits them in string order, and ENVO's
     // ENVO:01001538 its two `creation_date:`s in time order.
     for (tag, values) in [("created_by", &sd.created_by), ("creation_date", &sd.creation_date)] {
-        let mut values: Vec<&(String, BTreeSet<Annotation<RcStr>>)> = values.iter().collect();
-        values.sort_by(|(a, _), (b, _)| clause_value_cmp(a, b));
-        for (value, anns) in values {
-            writeln!(writer, "{tag}: {}{}", escape_name(value), clause_quals(ctx, anns))?;
-        }
+        write_sorted_dedup(writer, tag, values.iter().map(|(value, anns, hash)| (
+            format!("{}\u{0}{value}\u{1}{:020}", fold(value), aa_set_key(*hash, aa_cap)),
+            format!("{}{}", escape_name(value), clause_quals(ctx, anns)),
+        )).collect())?;
     }
     if let Some(sh) = &sd.shorthand {
         let _ = sh; // shorthand is reconstructed from the id+xref; not re-emitted
@@ -7992,29 +7932,127 @@ fn write_stanza<W: Write>(
     } else if typedef && sd.bool_tags.get("is_class_level") == Some(&false) {
         writeln!(writer, "is_class_level: false")?;
     }
-    // A tag with no place in the frame's tag order comes last: `is_asymmetric`
-    // in a [Typedef], after even `expand_expression_to`, and in a [Term] the
-    // typedef tags, in the order a hash set of the frame's tag names iterates
-    // them.
-    if typedef {
-        write_sorted(writer, "is_asymmetric", characteristic_lines(ctx, sd, "is_asymmetric", property_caps))?;
+    // A tag with no place in the frame's tag order comes last, after even
+    // `expand_expression_to`: those of [`LAST_TAGS`], `is_asymmetric` in a [Typedef], and in
+    // a [Term] the typedef tags. They come in the order a hash set of the frame's tag names
+    // iterates them.
+    let mut last: Vec<(&str, Vec<(String, String)>)> = if typedef {
+        vec![("is_asymmetric", characteristic_lines(ctx, sd, "is_asymmetric", property_caps))]
     } else {
-        let mut last: Vec<(&str, Vec<(String, String)>)> = std::iter::once(("disjoint_over", disjoint_over_clauses(ctx, labels, sd)))
+        std::iter::once(("disjoint_over", disjoint_over_clauses(ctx, labels, sd)))
             .chain(
                 ["domain", "range", "inverse_of", "transitive_over", "equivalent_to_chain"]
                     .into_iter()
                     .map(|tag| (tag, tag_value_clauses(ctx, labels, sd, tag))),
             )
-            .filter(|(_, clauses)| !clauses.is_empty())
-            .collect();
-        let hashes: Vec<i32> = last.iter().map(|(tag, _)| crate::owlapi_hash::java_string_hash(tag)).collect();
-        let order = crate::owlapi_hash::hashset_order_of(&hashes, frame_tag_count(writer) + last.len());
-        for i in order {
-            let clauses = std::mem::take(&mut last[i].1);
-            write_sorted(writer, last[i].0, clauses)?;
-        }
+            .collect()
+    };
+    if !sd.tag_values.is_empty() {
+        last.extend(LAST_TAGS.iter().map(|tag| (*tag, tag_value_clauses(ctx, labels, sd, tag))));
+    }
+    last.retain(|(_, clauses)| !clauses.is_empty());
+    let hashes: Vec<i32> = last.iter().map(|(tag, _)| crate::owlapi_hash::java_string_hash(tag)).collect();
+    let order = crate::owlapi_hash::hashset_order_of(&hashes, frame_tag_count(writer) + last.len());
+    for i in order {
+        let clauses = std::mem::take(&mut last[i].1);
+        write_sorted_dedup(writer, last[i].0, clauses)?;
     }
     out.write_all(&frame)?;
+    Ok(())
+}
+
+/// The place of a tag in a frame of its kind. One with none comes after every tag that
+/// has one.
+fn frame_rank(kind: Stanza2, tag: &str) -> usize {
+    const TERM: &[&str] = &[
+        "id", "is_anonymous", "name", "namespace", "alt_id", "def", "comment", "subset", "synonym", "xref",
+        "builtin", "holds_over_chain", "is_a", "intersection_of", "union_of", "equivalent_to", "disjoint_from",
+        "relationship", "property_value", "is_obsolete", "replaced_by", "consider", "created_by", "creation_date",
+    ];
+    const TYPEDEF: &[&str] = &[
+        "id", "is_anonymous", "name", "namespace", "alt_id", "def", "comment", "subset", "synonym", "xref",
+        "property_value", "domain", "range", "builtin", "holds_over_chain", "is_anti_symmetric", "is_cyclic",
+        "is_reflexive", "is_symmetric", "is_transitive", "is_functional", "is_inverse_functional", "is_a",
+        "intersection_of", "union_of", "equivalent_to", "disjoint_from", "inverse_of", "transitive_over",
+        "equivalent_to_chain", "disjoint_over", "relationship", "is_obsolete", "replaced_by", "consider",
+        "created_by", "creation_date", "expand_assertion_to", "expand_expression_to", "is_metadata_tag",
+        "is_class_level",
+    ];
+    let places = if kind == Stanza2::Term { TERM } else { TYPEDEF };
+    places.iter().position(|t| *t == tag).unwrap_or(places.len())
+}
+
+/// The frame of the entities that have one id: `stanza` writes the clauses of each. An id
+/// says which frame it is, whatever the IRIs are, so classes that have one are one [Term]
+/// (`http://purl.obolibrary.org/PORO_1` and `http://purl.obolibrary.org/obo/PORO_1` are
+/// `PORO:1`), and so are properties: the life-stage ontologies each define an `end_dpb`.
+///
+/// The clauses of a tag that several have are pooled and sorted, each once but for
+/// `property_value:`, which keeps one for each entity.
+fn write_frame<'a>(
+    out: &mut Vec<u8>,
+    entities: impl Iterator<Item = (&'a str, Stanza2)>,
+    stanza: &dyn Fn(&mut Vec<u8>, &str, Stanza2) -> Result<()>,
+) -> Result<()> {
+    let entities: Vec<(&str, Stanza2)> = entities.collect();
+    if let [(iri, kind)] = entities[..] {
+        return stanza(out, iri, kind);
+    }
+    // The tags as they were met, each with the clauses each entity has of it.
+    let mut tags: Vec<(String, Vec<Vec<String>>)> = Vec::new();
+    for (iri, kind) in &entities {
+        let mut clauses: Vec<u8> = Vec::new();
+        stanza(&mut clauses, iri, *kind)?;
+        let mut met: Vec<(String, Vec<String>)> = Vec::new();
+        for line in String::from_utf8_lossy(&clauses).lines() {
+            let tag = line.split_once(':').map(|(t, _)| t).unwrap_or_default();
+            match met.last_mut() {
+                Some((last, lines)) if last == tag => lines.push(line.to_string()),
+                _ => met.push((tag.to_string(), vec![line.to_string()])),
+            }
+        }
+        for (tag, lines) in met {
+            match tags.iter_mut().find(|(t, _)| *t == tag) {
+                Some((_, held)) => held.push(lines),
+                None => tags.push((tag, vec![lines])),
+            }
+        }
+    }
+    let kind = entities[0].1;
+    let hashes: Vec<i32> = tags.iter().map(|(tag, _)| crate::owlapi_hash::java_string_hash(tag)).collect();
+    let mut order = crate::owlapi_hash::hashset_order(&hashes);
+    order.sort_by_key(|&i| frame_rank(kind, &tags[i].0));
+    for i in order {
+        let (tag, held) = &tags[i];
+        if let [lines] = &held[..] {
+            for line in lines {
+                writeln!(out, "{line}")?;
+            }
+            continue;
+        }
+        let mut lines: Vec<&String> = held.iter().flatten().collect();
+        // The id is commented with a name where the frame has no `name:`.
+        if tag == "id" {
+            lines.sort_by_key(|line| line.len());
+            writeln!(out, "{}", lines[0])?;
+            continue;
+        }
+        // Without regard to case, and then with it, as the clauses of one entity are; an
+        // `intersection_of:` of one value comes before those of two.
+        let values = |line: &str| match tag.as_str() {
+            "intersection_of" => line.split(" ! ").next().unwrap_or(line).split(" {").next().unwrap_or(line).split(' ').count(),
+            _ => 0,
+        };
+        lines.sort_by(|a, b| {
+            values(a).cmp(&values(b)).then_with(|| fold(a).cmp(&fold(b))).then_with(|| a.cmp(b))
+        });
+        if tag != "property_value" {
+            lines.dedup();
+        }
+        for line in lines {
+            writeln!(out, "{line}")?;
+        }
+    }
     Ok(())
 }
 
@@ -8030,13 +8068,14 @@ fn frame_tag_count(frame: &[u8]) -> usize {
 /// The clauses of `tag` a subject has from annotations of a property with that
 /// tag (see [`SubjData::tag_values`]), keyed by value as the tag's other clauses
 /// are. Each carries the label of the id it names, as the tag's other clauses
-/// do, except a `holds_over_chain:`.
+/// do, except a `holds_over_chain:` and those of [`LAST_TAGS`], whose value is a text.
 fn tag_value_clauses(ctx: &Ctx, labels: &HashMap<String, String>, sd: &SubjData, tag: &str) -> Vec<(String, String)> {
     sd.tag_values
         .iter()
         .filter(|(t, _, _)| *t == tag)
         .map(|(_, v, anns)| {
-            let comment = if tag == "holds_over_chain" { String::new() } else { label_comment(labels, &[v]) };
+            let names_an_id = tag != "holds_over_chain" && !LAST_TAGS.contains(&tag);
+            let comment = if names_an_id { label_comment(labels, &[v]) } else { String::new() };
             (format!("{}\u{0}{v}", fold(v)), format!("{}{}{comment}", escape_name(v), clause_quals(ctx, anns)))
         })
         .collect()

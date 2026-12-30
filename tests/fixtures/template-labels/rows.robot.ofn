@@ -1,0 +1,127 @@
+Prefix(:=<http://purl.obolibrary.org/obo/z.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/z.owl>
+
+Declaration(Class(<http://purl.obolibrary.org/obo/XX_0007499>))
+Declaration(Class(<http://purl.obolibrary.org/obo/XX_0008602>))
+Declaration(Class(<http://purl.obolibrary.org/obo/XX_0009108>))
+Declaration(Class(<http://purl.obolibrary.org/obo/XX_0010156>))
+Declaration(Class(<http://purl.obolibrary.org/obo/XX_0018455>))
+Declaration(Class(<http://purl.obolibrary.org/obo/XX_0043445>))
+Declaration(Class(<http://purl.obolibrary.org/obo/XX_0056642>))
+Declaration(Class(<http://purl.obolibrary.org/obo/XX_0071239>))
+Declaration(Class(<http://purl.obolibrary.org/obo/XX_0071868>))
+Declaration(Class(<http://purl.obolibrary.org/obo/YY_51631>))
+Declaration(Class(<http://purl.obolibrary.org/obo/YY_662259>))
+Declaration(Class(<http://purl.obolibrary.org/obo/YY_91122>))
+Declaration(Class(<http://purl.obolibrary.org/obo/ZZ_0000001>))
+Declaration(Class(<http://purl.obolibrary.org/obo/ZZ_0000002>))
+Declaration(Class(<http://purl.obolibrary.org/obo/ZZ_0000003>))
+Declaration(Class(<http://purl.obolibrary.org/obo/ZZ_0000004>))
+Declaration(Class(<http://purl.obolibrary.org/obo/ZZ_0000005>))
+Declaration(Class(<http://purl.obolibrary.org/obo/ZZ_0000006>))
+Declaration(Class(<http://purl.obolibrary.org/obo/ZZ_0000007>))
+Declaration(Class(<http://purl.obolibrary.org/obo/ZZ_0000008>))
+Declaration(Class(<http://purl.obolibrary.org/obo/ZZ_0000009>))
+Declaration(Class(<http://purl.obolibrary.org/obo/ZZ_0000010>))
+Declaration(Class(<http://purl.obolibrary.org/obo/ZZ_0000011>))
+Declaration(Class(<http://purl.obolibrary.org/obo/ZZ_0000012>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/XX_0007105>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/XX_0012889>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/XX_0055937>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/XX_0067510>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/XX_0075115>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/XX_0083238>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/YY_324466>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/YY_415002>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/YY_416949>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/YY_439485>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/YY_612097>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/YY_862168>))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/ZZ_0000001> (row 1)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/ZZ_0000001> "row 1")
+SubClassOf(<http://purl.obolibrary.org/obo/ZZ_0000001> <http://purl.obolibrary.org/obo/XX_0043445>)
+SubClassOf(<http://purl.obolibrary.org/obo/ZZ_0000001> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/YY_415002> <http://purl.obolibrary.org/obo/XX_0043445>))
+
+# Class: <http://purl.obolibrary.org/obo/ZZ_0000002> (row 2)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/ZZ_0000002> "row 2")
+SubClassOf(<http://purl.obolibrary.org/obo/ZZ_0000002> <http://purl.obolibrary.org/obo/YY_51631>)
+SubClassOf(<http://purl.obolibrary.org/obo/ZZ_0000002> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/YY_862168> <http://purl.obolibrary.org/obo/YY_51631>))
+
+# Class: <http://purl.obolibrary.org/obo/ZZ_0000003> (row 3)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/ZZ_0000003> "row 3")
+SubClassOf(<http://purl.obolibrary.org/obo/ZZ_0000003> <http://purl.obolibrary.org/obo/XX_0071239>)
+SubClassOf(<http://purl.obolibrary.org/obo/ZZ_0000003> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/YY_612097> <http://purl.obolibrary.org/obo/XX_0071239>))
+
+# Class: <http://purl.obolibrary.org/obo/ZZ_0000004> (row 4)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/ZZ_0000004> "row 4")
+SubClassOf(<http://purl.obolibrary.org/obo/ZZ_0000004> <http://purl.obolibrary.org/obo/XX_0008602>)
+SubClassOf(<http://purl.obolibrary.org/obo/ZZ_0000004> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/XX_0067510> <http://purl.obolibrary.org/obo/XX_0008602>))
+
+# Class: <http://purl.obolibrary.org/obo/ZZ_0000005> (row 5)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/ZZ_0000005> "row 5")
+SubClassOf(<http://purl.obolibrary.org/obo/ZZ_0000005> <http://purl.obolibrary.org/obo/YY_91122>)
+SubClassOf(<http://purl.obolibrary.org/obo/ZZ_0000005> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/YY_439485> <http://purl.obolibrary.org/obo/YY_91122>))
+
+# Class: <http://purl.obolibrary.org/obo/ZZ_0000006> (row 6)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/ZZ_0000006> "row 6")
+SubClassOf(<http://purl.obolibrary.org/obo/ZZ_0000006> <http://purl.obolibrary.org/obo/XX_0010156>)
+SubClassOf(<http://purl.obolibrary.org/obo/ZZ_0000006> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/XX_0012889> <http://purl.obolibrary.org/obo/XX_0010156>))
+
+# Class: <http://purl.obolibrary.org/obo/ZZ_0000007> (row 7)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/ZZ_0000007> "row 7")
+SubClassOf(<http://purl.obolibrary.org/obo/ZZ_0000007> <http://purl.obolibrary.org/obo/XX_0056642>)
+SubClassOf(<http://purl.obolibrary.org/obo/ZZ_0000007> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/XX_0075115> <http://purl.obolibrary.org/obo/XX_0056642>))
+
+# Class: <http://purl.obolibrary.org/obo/ZZ_0000008> (row 8)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/ZZ_0000008> "row 8")
+SubClassOf(<http://purl.obolibrary.org/obo/ZZ_0000008> <http://purl.obolibrary.org/obo/YY_662259>)
+SubClassOf(<http://purl.obolibrary.org/obo/ZZ_0000008> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/XX_0083238> <http://purl.obolibrary.org/obo/YY_662259>))
+
+# Class: <http://purl.obolibrary.org/obo/ZZ_0000009> (row 9)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/ZZ_0000009> "row 9")
+SubClassOf(<http://purl.obolibrary.org/obo/ZZ_0000009> <http://purl.obolibrary.org/obo/XX_0009108>)
+SubClassOf(<http://purl.obolibrary.org/obo/ZZ_0000009> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/YY_416949> <http://purl.obolibrary.org/obo/XX_0009108>))
+
+# Class: <http://purl.obolibrary.org/obo/ZZ_0000010> (row 10)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/ZZ_0000010> "row 10")
+SubClassOf(<http://purl.obolibrary.org/obo/ZZ_0000010> <http://purl.obolibrary.org/obo/XX_0007499>)
+SubClassOf(<http://purl.obolibrary.org/obo/ZZ_0000010> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/XX_0007105> <http://purl.obolibrary.org/obo/XX_0007499>))
+
+# Class: <http://purl.obolibrary.org/obo/ZZ_0000011> (row 11)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/ZZ_0000011> "row 11")
+SubClassOf(<http://purl.obolibrary.org/obo/ZZ_0000011> <http://purl.obolibrary.org/obo/XX_0018455>)
+SubClassOf(<http://purl.obolibrary.org/obo/ZZ_0000011> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/XX_0055937> <http://purl.obolibrary.org/obo/XX_0018455>))
+
+# Class: <http://purl.obolibrary.org/obo/ZZ_0000012> (row 12)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/ZZ_0000012> "row 12")
+SubClassOf(<http://purl.obolibrary.org/obo/ZZ_0000012> <http://purl.obolibrary.org/obo/XX_0071868>)
+SubClassOf(<http://purl.obolibrary.org/obo/ZZ_0000012> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/YY_324466> <http://purl.obolibrary.org/obo/XX_0071868>))
+
+
+)

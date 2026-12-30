@@ -6543,7 +6543,7 @@ fn assert_fixture_writes(dir: &str, cases: &[(&str, &str, &str)]) {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(dir);
     let mut wrong = Vec::new();
     for (command, input, expected) in cases {
-        let out = tmp(&format!("{}-{expected}", dir.file_name().unwrap().to_string_lossy()));
+        let out = tmp(&format!("{}-{}", dir.file_name().unwrap().to_string_lossy(), expected.replace('/', "-")));
         let run = bin().args(command.split(' ')).arg("-i").arg(dir.join(input)).arg("-o").arg(&out).output().unwrap();
         assert!(run.status.success(), "{command} {input}: {}", String::from_utf8_lossy(&run.stderr));
         let written = std::fs::read_to_string(&out).unwrap();
@@ -6554,6 +6554,136 @@ fn assert_fixture_writes(dir: &str, cases: &[(&str, &str, &str)]) {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// What `relax --include-subclass-of true` makes of a superclass holds the conjunct it was
+/// made of, or the filler of the cardinality it weakens, so the two axioms have one node for
+/// it. A superclass that is stated with an annotation is another axiom than the one made of
+/// it, and one that is a named class is left as it is. As ROBOT 1.9.11 writes both documents
+/// (`scripts/gen_relaxed_superclasses_fixture.sh`).
+#[test]
+fn a_relaxed_superclass_is_one_node_with_the_conjunct_it_is_made_of() {
+    assert_fixture_writes(
+        "relaxed-superclasses",
+        &[
+            ("relax --include-subclass-of true", "superclasses.ofn", "relaxed.robot.ofn"),
+            ("relax --include-subclass-of true", "superclasses.ofn", "relaxed.robot.owl"),
+        ],
+    );
+}
+
+/// An OBO document has an `idspace:` line for a prefix whose namespace goes on from that
+/// of OWL, RDF, RDFS, XSD or XML, and none for those five, nor for the OBO PURL space, one
+/// in it or one around it. As ROBOT 1.9.11 writes the document
+/// (`scripts/gen_obo_idspaces_fixture.sh`).
+#[test]
+fn a_namespace_that_goes_on_from_a_vocabulary_has_an_idspace() {
+    assert_fixture_writes("obo-idspaces", &[("convert", "prefixes.ofn", "prefixes.robot.obo")]);
+}
+
+/// Six things of an OBO frame, as ROBOT 1.9.11 writes them
+/// (`scripts/gen_obo_frame_clauses_fixture.sh`): a text whose property has a tag no frame
+/// has a place for (`oboInOwl:hasSynonymType`) is a clause of that tag below every other; a
+/// shorthand is the id of a property and of nothing else; classes or properties with one id
+/// are one frame, and the first of them by IRI gives the name in a comment; an `IAO_id` with
+/// the frame's id is no clause; the clauses of an intersection that differ in their
+/// qualifiers alone come in the order of its operands; and two texts that differ only by a
+/// language or a datatype are one clause, but for a `property_value:`.
+#[test]
+fn a_frame_has_the_clauses_of_every_tag_in_order() {
+    assert_fixture_writes(
+        "obo-frame-clauses",
+        &[
+            ("convert --check false", "tags.ofn", "tags.robot.obo"),
+            ("convert --check false", "shorthands.ofn", "shorthands.robot.obo"),
+            ("convert --check false", "two-properties-of-one-id.ofn", "two-properties-of-one-id.robot.obo"),
+            ("convert --check false", "classes-of-one-id.ofn", "classes-of-one-id.robot.obo"),
+            ("convert --check false", "operands-of-one-value.ofn", "operands-of-one-value.robot.obo"),
+            ("convert --check false", "equal-clauses.ofn", "equal-clauses.robot.obo"),
+        ],
+    );
+}
+
+/// Where a class has several names, definitions or comments, a cleaned OBO document has the
+/// one without a language if there is one such, and otherwise the first in the natural
+/// order, which depends on whether the format the document was read from gives an untagged
+/// literal a datatype. Comments that are joined come in that order. As ROBOT writes both
+/// (`scripts/gen_clean_obo_fixture.sh`).
+#[test]
+fn a_cleaned_document_keeps_the_first_text_in_the_natural_order() {
+    assert_fixture_writes(
+        "clean-obo",
+        &[
+            ("convert --check false --clean-obo strict", "several-texts.ofn", "several-texts.ofn.strict.obo"),
+            ("convert --check false --clean-obo strict", "several-texts.owl", "several-texts.owl.strict.obo"),
+            ("convert --check false --clean-obo merge-comments", "several-texts.ofn", "several-texts.ofn.merge-comments.obo"),
+            ("convert --check false --clean-obo merge-comments", "several-texts.owl", "several-texts.owl.merge-comments.obo"),
+        ],
+    );
+}
+
+/// A definition that `flybase:rewrite-def` writes has the annotations of the placeholder it
+/// stands for, and one that is copied from another term those of the copied one too. Terms
+/// are looked up in the imports as well. As release 0.2.2 of the plugin writes them
+/// (`scripts/gen_rewrite_def_fixture.sh`).
+#[test]
+fn a_rewritten_definition_keeps_the_annotations_it_had() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rewrite-def");
+    let rewrite = "flybase:rewrite-def --dot-definitions --sub-definitions";
+    for (options, expected) in [
+        (vec!["--filter-prefix", "X"], "rewritten.robot.ofn"),
+        (
+            vec!["--null-definitions", "--no-ids", "--add-annotation", "oboInOwl:hasDbXref FBC:Autogenerated"],
+            "annotated.robot.ofn",
+        ),
+    ] {
+        let out = tmp(&format!("rewrite-def-{expected}"));
+        let run = bin()
+            .arg("--catalog")
+            .arg(dir.join("catalog-v001.xml"))
+            .args(rewrite.split(' '))
+            .arg("-i")
+            .arg(dir.join("edit.ofn"))
+            .args(options)
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            std::fs::read_to_string(dir.join(expected)).unwrap(),
+            "{expected}"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
+/// A label that two classes have, or two properties, one of the ontology and one of its
+/// import, names the one that comes last in the order a hash set holds the entities of both.
+/// As ROBOT 1.9.10 builds `template-labels` (`scripts/gen_template_labels_fixture.sh`).
+#[test]
+fn a_label_of_two_entities_names_the_last_of_them_in_a_template() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/template-labels");
+    let out = tmp("template-labels.ofn");
+    let run = bin()
+        .arg("--catalog")
+        .arg(dir.join("catalog-v001.xml"))
+        .args(["template", "--ontology-iri", "http://purl.obolibrary.org/obo/z.owl"])
+        .arg("-i")
+        .arg(dir.join("edit.ofn"))
+        .arg("--template")
+        .arg(dir.join("rows.tsv"))
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        std::fs::read_to_string(dir.join("rows.robot.ofn")).unwrap()
+    );
+    let _ = std::fs::remove_file(&out);
 }
 
 /// An id that holds a brace is written with the brace escaped in every
@@ -7360,6 +7490,16 @@ fn a_list_whose_cells_have_iris_is_read() {
 fn a_list_of_several_things_and_an_axiom_its_annotation_states_are_read() {
     assert_rdf_nodes_as_robot("shared-lists.ttl");
     assert_rdf_nodes_as_robot("equal-lists.ttl");
+}
+
+/// Two axioms that differ in their annotations alone are one statement of one node, one
+/// structure standing twice inside it or not.
+#[test]
+fn twin_axioms_with_a_repeated_structure_have_one_node() {
+    assert_fixture_writes(
+        "rdf-nodes",
+        &[("convert", "twins-with-a-repeated-structure.ofn", "robot/twins-with-a-repeated-structure.owl")],
+    );
 }
 
 /// Two uses of one list whose cells have IRIs have all of it, both of them.
