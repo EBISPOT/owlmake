@@ -14277,15 +14277,25 @@ fn reduce_reads_its_switches_as_robot_does() {
 /// unsatisfiable superclass hides more under the reasoners that read them.
 /// Between named classes only, an axiom is kept where its subclass's node
 /// lies directly below its superclass's: under `whelk` one class stands for
-/// each node, under `jfact` the walk from the top reaches only the bottom
-/// node, and under `structural` every told parent is direct. As ROBOT 1.9.11
-/// reduces `reduce-reasoners.ofn` with each reasoner.
+/// each node, and under `structural` every told parent is direct. As ROBOT 1.9.11
+/// reduces `reduce-reasoners.ofn` with each reasoner, but that `jfact` leaves
+/// between named classes what `hermit` does, but where a release is emulated.
 #[test]
 fn reduce_removes_what_its_reasoner_finds_redundant() {
     let out = tmp("reduce-reasoners.ofn");
-    for reasoner in ["elk", "hermit", "jfact", "whelk", "structural"] {
+    let robot = &["__emulate-robot-version=1.9.11", "__emulate-odk-version=1.7.0"][..];
+    let cases = [
+        ("elk", &[][..], "elk"),
+        ("hermit", &[], "hermit"),
+        ("jfact", &[], "hermit"),
+        ("jfact", robot, "jfact"),
+        ("whelk", &[], "whelk"),
+        ("structural", &[], "structural"),
+    ];
+    for (reasoner, emulated, leaves) in cases {
         for (tag, args) in [("plain", &[][..]), ("named", &["--named-classes-only", "true"][..])] {
             let run = bin()
+                .args(emulated)
                 .args(["reduce", "-i"])
                 .arg(robot_fixture("reduce-reasoners.ofn"))
                 .args(["--reasoner", reasoner])
@@ -14297,7 +14307,7 @@ fn reduce_removes_what_its_reasoner_finds_redundant() {
             assert!(run.status.success(), "{reasoner} {tag}: {}", String::from_utf8_lossy(&run.stderr));
             assert_eq!(
                 std::fs::read_to_string(&out).unwrap(),
-                fixture_text(&format!("reduce-reasoners.{reasoner}.{tag}.robot.ofn")),
+                fixture_text(&format!("reduce-reasoners.{leaves}.{tag}.robot.ofn")),
                 "{reasoner} {tag}"
             );
         }

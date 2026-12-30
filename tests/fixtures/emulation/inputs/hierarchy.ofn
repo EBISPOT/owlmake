@@ -1,0 +1,13 @@
+Prefix(:=<http://example.org/reduce#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Ontology(<http://example.org/reduce>
+Declaration(Class(:P))
+Declaration(Class(:Q))
+Declaration(Class(:R))
+Declaration(Class(:S))
+SubClassOf(:P owl:Thing)
+SubClassOf(:Q owl:Thing)
+SubClassOf(:R :Q)
+SubClassOf(:S :R)
+SubClassOf(:S :Q)
+)

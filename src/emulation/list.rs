@@ -78,6 +78,9 @@ behaviours! {
     UnnamedPairsAreLost("Two expressions that are disjoint or equivalent, in Manchester syntax"): Fault(Loses), Robot, EVERY;
         "Leaves the axiom out where neither of the two is a named class.";
         "Writes it in a `DisjointClasses:` or an `EquivalentClasses:` section of its own.";
+    JfactLosesTheHierarchy("`reduce --named-classes-only true` with the `jfact` reasoner"): Fault(Loses), Robot, EVERY;
+        "Removes every `SubClassOf` between two named classes, except between two that nothing can be in.";
+        "Removes those another way through the hierarchy says too, as it does with `hermit`.";
     UpdateDropsPrefixes("Prefixes after `query --update`"): Convention, Robot, &[V1_6];
         "Writes only the prefixes a name of the updated ontology uses.";
         "Keeps the prefixes of the document.";

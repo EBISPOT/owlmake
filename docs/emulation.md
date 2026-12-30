@@ -17,7 +17,7 @@ is not valid for its format, or refuses a valid input. A **convention** is where
 the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.6 has ROBOT 1.9.8, 1.6.1 has
 1.9.10 and 1.7 has 1.9.11. A file that states a release before 1.6 has what is listed for 1.6 as well.
 
-The list has 60 entries, 34 faults and 26 conventions.
+The list has 61 entries, 35 faults and 26 conventions.
 
 ## ROBOT
 
@@ -76,6 +76,13 @@ The list has 60 entries, 34 faults and 26 conventions.
 
 - The tool: Leaves the axiom out where neither of the two is a named class.
 - owlmake: Writes it in a `DisjointClasses:` or an `EquivalentClasses:` section of its own.
+
+### `reduce --named-classes-only true` with the `jfact` reasoner
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Removes every `SubClassOf` between two named classes, except between two that nothing can be in.
+- owlmake: Removes those another way through the hierarchy says too, as it does with `hermit`.
 
 ### Prefixes after `query --update`
 

@@ -25,3 +25,4 @@
 1.6 1.6.1 1.7|unnamed-pairs.omn|robot convert -i unnamed-pairs.ofn -o unnamed-pairs.omn
 1.6 1.6.1 1.7|different.owl|owltools different.ofn -o -f owl different.owl
 1.6 1.6.1 1.7|different.ttl|owltools different.ofn -o -f ttl different.ttl
+1.6 1.6.1 1.7|jfact.ofn|robot reduce -i hierarchy.ofn --reasoner jfact --named-classes-only true -o jfact.ofn
