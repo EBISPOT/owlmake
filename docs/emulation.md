@@ -14,10 +14,12 @@ states neither, do nothing of what is listed here under what the tool does.
 
 A **fault** is where the tool is wrong: it loses a statement, changes what the ontology says, writes a file that
 is not valid for its format, or refuses a valid input. A **convention** is where neither is: an order, a layout,
-the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.6 has ROBOT 1.9.8, 1.6.1 has
-1.9.10 and 1.7 has 1.9.11. A file that states a release before 1.6 has what is listed for 1.6 as well.
+the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.5 has ROBOT 1.9.5, 1.5.1 and
+1.5.2 have 1.9.6, 1.5.4 has 1.9.7, 1.6 has 1.9.8, 1.6.1 has 1.9.10 and 1.7 has 1.9.11. A file that states a
+release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
+release before 1.5 has what 1.5 has.
 
-The list has 59 entries, 31 faults and 28 conventions.
+The list has 71 entries, 40 faults and 31 conventions.
 
 ## ROBOT
 
@@ -63,6 +65,34 @@ The list has 59 entries, 31 faults and 28 conventions.
 - The tool: Writes a control character of a text as it is, and no XML reader takes the file.
 - owlmake: Fails and names the character and where it stands, since no XML document can hold it.
 
+### `IRI()` of a text that is no IRI, in a query
+
+*fault: writes an invalid file; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Makes an IRI of any text, such as `http://ex/a b`, which no reader of the answer takes.
+- owlmake: Makes none, so the variable stays unbound, as SPARQL has it.
+
+### `STRLANG()` with a text that is no language tag, in a query
+
+*fault: writes an invalid file; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes the text as the tag, `"a"@x y`, which no reader of the answer takes.
+- owlmake: Gives nothing.
+
+### Values a query of ROBOT gets wrong
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: `ROUND()` gives 9.2E18 for infinity and for any greater number, and 0 for `NaN`; `YEAR()` gives 44 for the year -44; `xsd:long(true)` is an `xsd:integer`; `SUBSTR("abc", 0)` leaves the last character out.
+- owlmake: Gives the number rounded, the year with its sign, a value of the datatype that is asked for, and the text to its end.
+
+### The flag `x` of `REGEX()` and `REPLACE()` in a query
+
+*fault: refuses a valid input; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Refuses the query.
+- owlmake: Leaves the blanks of the pattern out.
+
 ### Prefixes after `query --update`
 
 *convention; ODK 1.6*
@@ -72,14 +102,28 @@ The list has 59 entries, 31 faults and 28 conventions.
 
 ### The layout of a Markdown or an HTML diff
 
-*convention; ODK before 1.6*
+*convention; ODK 1.5, 1.5.1 to 1.5.4*
 
 - The tool: Lists the changes of a frame by the kind of their axioms alone.
 - owlmake: Lists them by the axioms as they are written.
 
+### The built-in prefix map of ROBOT 1.9.5
+
+*convention; ODK 1.5*
+
+- The tool: Shortens and expands CURIEs by the map ROBOT 1.9.5 has, without `AfPO`, `GALLONT`, `OCCO` and `SLSO`.
+- owlmake: Uses the map of ROBOT 1.9.11.
+
+### The built-in prefix map of ROBOT 1.9.6 and 1.9.7
+
+*convention; ODK 1.5.1 to 1.5.4*
+
+- The tool: Shortens and expands CURIEs by the map ROBOT 1.9.6 and 1.9.7 have, without `BMONT`.
+- owlmake: Uses the map of ROBOT 1.9.11.
+
 ### The built-in prefix map of ROBOT 1.9.8
 
-*convention; ODK 1.6*
+*convention; ODK 1.6 alone*
 
 - The tool: Shortens and expands CURIEs by the map ROBOT 1.9.8 has.
 - owlmake: Uses the map of ROBOT 1.9.11.
@@ -419,18 +463,53 @@ The list has 59 entries, 31 faults and 28 conventions.
 
 ## Jena's `arq`
 
+### Values `arq` makes that are none
+
+*fault: writes an invalid file; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: `STRLANG()` writes any text as a language tag; a year and a duration give `"2021"^^xsd:dateTime`; `xsd:positiveInteger(false)` is `"0"^^xsd:positiveInteger`.
+- owlmake: Gives nothing.
+
+### Values `arq` gets wrong
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: `xsd:boolean()` of `NaN` is true, `ROUND(1e300)` is 9.2E18, the greatest integer of 64 bits, and `SUBSTR("abc", 0)` leaves the last character out.
+- owlmake: `NaN` is false, a number is rounded whatever its size, and a text goes to its end.
+
+### `ROUND()` of infinity in `arq`
+
+*fault: changes what is said; ODK 1.6, 1.6.1*
+
+- The tool: Gives 9.2E18, and 0 for `NaN`.
+- owlmake: Gives infinity, and `NaN`.
+
+### The flag `x` of `REGEX()` and `REPLACE()` in `arq`
+
+*fault: refuses a valid input; ODK 1.6, 1.6.1*
+
+- The tool: Refuses the query.
+- owlmake: Leaves the blanks of the pattern out.
+
+### A `#` under the flag `x` in `arq`
+
+*fault: changes what is said; ODK 1.7*
+
+- The tool: Takes a `#` in the pattern, and all that follows it, for a comment, and a blank between `[` and `]` for nothing.
+- owlmake: Looks for the `#`, and for the blank.
+
 ### The answers of `arq`
 
 *convention; ODK 1.6, 1.6.1*
 
-- The tool: Orders rows that nothing sorts, and the subjects of a graph, by the hashes of Jena 4.9.0, and a token or a name as a string. A graph opens with `@prefix`, a count is `Count = 4` and an `ASK` answers `Ask => Yes`.
-- owlmake: Orders them by those of Jena 6.2.0, which ODK 1.7 has. A graph opens with `PREFIX`, a count is `4` and an `ASK` answers `yes`.
+- The tool: Orders rows that nothing sorts, and the subjects of a graph, by the hashes of Jena 4.9.0, and a token or a name as a string. A graph opens with `@prefix`, a count is `Count = 4` and an `ASK` answers `Ask => Yes`. A duration is not divided, and a date is added to a duration as a duration is to a date. `IRI()` gives nothing for `http:` without a host, and `STRLANG()` keeps a tag as it is written.
+- owlmake: Does as Jena 6.2.0, which ODK 1.7 has: it orders them by its hashes, a graph opens with `PREFIX`, a count is `4` and an `ASK` answers `yes`. A duration is divided, and is added to a date from the right alone. `IRI()` gives `http:`, and a tag is spelled as it usually is.
 
 ## tsvalid
 
 ### Where `tsvalid` writes what it finds
 
-*convention; ODK before 1.6*
+*convention; ODK 1.5, 1.5.1 to 1.5.4*
 
 - The tool: Writes it to standard output.
 - owlmake: Writes it to standard error.
@@ -457,3 +536,10 @@ The list has 59 entries, 31 faults and 28 conventions.
 
 - The tool: Leaves it out.
 - owlmake: Has it there.
+
+### A file on the way to others that was there before the run
+
+*convention; ODK 1.7*
+
+- The tool: Keeps it where the run did not make it.
+- owlmake: Removes it where the run came to it behind another file on the way.

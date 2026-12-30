@@ -1,0 +1,8 @@
+without a value
+with one
+noted
+noted.end
+no-rule.end
+and no file
+no-rule.end
+nothing makes no-rule

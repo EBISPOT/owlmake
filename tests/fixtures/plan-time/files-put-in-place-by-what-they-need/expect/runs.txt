@@ -1,0 +1,10 @@
+first
+writes a
+writes b
+writes file
+writes there
+new.txt
+second
+module
+b.txt
+c.txt

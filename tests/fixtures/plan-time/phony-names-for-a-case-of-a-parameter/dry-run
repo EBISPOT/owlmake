@@ -1,0 +1,9 @@
+exit 2
+touch -d 2020-01-01 a.txt
+touch -d 2020-01-02 noted no-rule
+touch -d 2020-01-03 noted.end no-rule.end
+echo "without a value" >> runs.txt
+make noted.end no-rule.end
+echo noted >> runs.txt
+echo noted.end >> runs.txt
+cp a.txt noted.end

@@ -1152,6 +1152,12 @@ impl PatternMade {
         self.made.get(target).map(|(at, _)| *at)
     }
 
+    /// Whether the build spells `name` out, as what a target with a rule of its own needs, or
+    /// the run was asked for it.
+    pub fn is_named(&self, name: &str) -> bool {
+        self.named.contains(name)
+    }
+
     /// The other targets the recipe that makes `target` makes, where a pattern target of
     /// `patterns` does ([`ArtefactPlan::made_with`]).
     pub fn made_with(&self, target: &str, patterns: &[ArtefactPlan]) -> Vec<String> {

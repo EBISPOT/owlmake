@@ -1,0 +1,24 @@
+id: dirs
+use_mappings: true
+use_translations: true
+components:
+  directory: parts
+  products:
+    - filename: own.owl
+    - filename: tables.owl
+      use_template: true
+    - filename: links.owl
+      use_mappings: true
+      sssom_tool_options: --output-format owl
+      mappings:
+        - links.sssom.tsv
+sssom_mappingset_group:
+  directory: ../links
+  release_mappings: true
+  products:
+    - id: links
+babelon_translation_group:
+  directory: ../languages
+  products:
+    - id: dirs-fr
+      language: fr

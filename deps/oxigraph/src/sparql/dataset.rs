@@ -82,6 +82,15 @@ impl<'a> QueryableDataset<'a> for DatasetView<'a> {
             })
     }
 
+    fn at_most(
+        &self,
+        subject: Option<&EncodedTerm>,
+        predicate: Option<&EncodedTerm>,
+        object: Option<&EncodedTerm>,
+    ) -> Option<usize> {
+        self.reader.at_most(subject, predicate, object)
+    }
+
     fn internal_named_graphs(
         &self,
     ) -> impl Iterator<Item = Result<EncodedTerm, StorageError>> + use<'a> {

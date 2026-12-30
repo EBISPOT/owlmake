@@ -1,0 +1,26 @@
+exit 2
+touch -d 2020-01-01 a.txt
+touch -d 2020-01-02 when-on when-off no-rule ordered
+touch -d 2020-01-03 when-on.end when-off.end no-rule.end ordered.end
+echo "on" >> runs.txt
+make when-on.end when-off.end no-rule.end ordered.end
+echo when-on >> runs.txt
+echo when-on.end >> runs.txt
+cp a.txt when-on.end
+echo when-off >> runs.txt
+echo when-off.end >> runs.txt
+cp a.txt when-off.end
+echo no-rule.end >> runs.txt
+cp a.txt no-rule.end
+echo ordered >> runs.txt
+echo ordered.end >> runs.txt
+cp a.txt ordered.end
+touch -d 2020-01-03 when-on.end when-off.end no-rule.end ordered.end
+echo "off" >> runs.txt
+make when-on.end when-off.end no-rule.end ordered.end X=false
+echo when-on >> runs.txt
+echo when-on.end >> runs.txt
+cp a.txt when-on.end
+echo when-off >> runs.txt
+echo when-off.end >> runs.txt
+cp a.txt when-off.end

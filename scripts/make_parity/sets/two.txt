@@ -1,0 +1,159 @@
+=== both
+--- Makefile
+x: f.g f.h
+	echo x >> log
+y: f.h f.g
+	echo y >> log
+%.g %.h: %.a
+	echo "run $@" >> log
+	echo g > $*.g; echo h > $*.h
+--- f.a
+a
+--- runs
+x
+y
+-j4 x
+-j4 y
+-B x
+-B -j4 x
+f.g f.h
+-j4 f.h f.g
+x ;; x
+x ;; sh rm f.h ;; x
+x ;; sh rm f.g ;; x
+x ;; sh rm f.h ;; f.g
+x ;; sh rm f.g ;; f.h
+x ;; sh rm f.h ;; -j4 y
+=== own
+--- Makefile
+x: f.g f.h
+	echo x >> log
+y: f.h f.g
+	echo y >> log
+%.g %.h: %.a
+	echo "run $@" >> log
+	echo $@ > $@
+--- f.a
+a
+--- runs
+x
+y
+-j4 x
+-j4 y
+-B x
+x ;; x
+x ;; x ;; x
+x ;; f.h
+=== three
+--- Makefile
+all: p q
+p: f.g f.k
+	echo p >> log
+q: f.h f.k
+	echo q >> log
+%.g %.h %.k: %.a
+	echo "run $@" >> log
+	sleep 0.2
+	echo g > $*.g; echo h > $*.h; echo k > $*.k
+--- f.a
+a
+--- runs
+all
+-j4 all
+-j4 q p
+all ;; sh rm f.k ;; all
+all ;; sh rm f.k ;; -j4 all
+=== fails
+--- Makefile
+x: f.g f.h
+	echo x >> log
+%.g %.h: %.a
+	echo "run $@" >> log
+	false
+--- f.a
+a
+--- runs
+x
+-k x
+-k -j4 x
+-i x
+=== grp
+--- Makefile
+x: a.txt b.txt
+	echo x >> log
+a.txt b.txt &: c.txt
+	echo "run $@" >> log
+	echo a > a.txt; echo b > b.txt
+--- c.txt
+c
+--- runs
+x
+-j4 x
+b.txt a.txt
+x ;; sh rm b.txt ;; a.txt
+x ;; sh rm a.txt ;; b.txt
+x ;; sh rm b.txt ;; b.txt
+x ;; sh rm b.txt ;; x
+x ;; sh rm a.txt ;; x
+x ;; sh rm a.txt ;; a.txt
+x ;; sh rm a.txt b.txt ;; b.txt
+x ;; sh rm b.txt ;; a.txt b.txt
+x ;; sh rm b.txt ;; a.txt ;; b.txt
+=== grp2
+--- Makefile
+x: a.txt b.txt
+	echo x >> log
+a.txt b.txt &: c.txt
+	echo "run" >> log
+	echo a > a.txt; echo b > b.txt
+--- c.txt
+c
+--- runs
+x
+-j4 x
+b.txt a.txt
+x ;; sh rm b.txt ;; a.txt
+x ;; sh rm a.txt ;; b.txt
+x ;; sh rm b.txt ;; b.txt
+x ;; sh rm b.txt ;; x
+x ;; sh rm a.txt ;; x
+x ;; sh rm a.txt ;; a.txt
+x ;; sh rm b.txt ;; a.txt b.txt
+x ;; sh rm b.txt ;; a.txt ;; b.txt
+x ;; sh rm b.txt; touch -d '1 minute' c.txt ;; a.txt
+=== grpold
+--- Makefile
+x: a.txt b.txt
+	echo x >> log
+a.txt b.txt &: c.txt
+	echo "run $@" >> log
+	echo a > a.txt; echo b > b.txt
+--- c.txt age=500
+c
+--- a.txt age=100
+a
+--- b.txt age=900
+b
+--- runs
+a.txt
+b.txt
+x
+a.txt b.txt
+b.txt a.txt
+=== grpneed
+--- Makefile
+x: a.txt b.txt
+	echo x >> log
+a.txt b.txt &: c.txt
+	echo "run $^" >> log
+	echo a > a.txt; echo b > b.txt
+b.txt: d.txt
+d.txt:
+	echo d > $@
+--- c.txt
+c
+--- runs
+x
+b.txt
+a.txt
+b.txt ;; sh touch d.txt; sleep 0.02; touch -d '+1 minute' d.txt ;; a.txt ;; b.txt
