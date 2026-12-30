@@ -1,0 +1,78 @@
+Prefix(:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/>
+
+Declaration(Class(<http://purl.obolibrary.org/obo/9-http-//example.org/unlabelled>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000001-http-//example.org/unlabelled>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000002-http-//example.org/unlabelled>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000003-http-//example.org/unlabelled>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000004-http-//example.org/unlabelled>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000005-http-//example.org/unlabelled>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000009-http-//example.org/unlabelled>))
+Declaration(Class(<http://purl.obolibrary.org/obo/a_b-http-//example.org/unlabelled>))
+Declaration(Class(<http://purl.obolibrary.org/obo/http_//example.org/123-http-//example.org/unlabelled>))
+Declaration(Class(<http://purl.obolibrary.org/obo/yy-http-//example.org/unlabelled>))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/9-http-//example.org/unlabelled> ( part)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/9-http-//example.org/unlabelled> " part"^^xsd:string)
+SubClassOf(<http://purl.obolibrary.org/obo/9-http-//example.org/unlabelled> <http://purl.obolibrary.org/obo/X_0000001-http-//example.org/unlabelled>)
+
+# Class: <http://purl.obolibrary.org/obo/X_0000001-http-//example.org/unlabelled> (body part)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000001-http-//example.org/unlabelled> "body part"^^xsd:string)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000001-http-//example.org/unlabelled> <http://purl.obolibrary.org/obo/X_0000005-http-//example.org/unlabelled>)
+
+# Class: <http://purl.obolibrary.org/obo/X_0000002-http-//example.org/unlabelled> (limb part)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000002-http-//example.org/unlabelled> "limb part"^^xsd:string)
+EquivalentClasses(<http://purl.obolibrary.org/obo/X_0000002-http-//example.org/unlabelled> <http://purl.obolibrary.org/obo/X_0000003-http-//example.org/unlabelled>)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000002-http-//example.org/unlabelled> <http://purl.obolibrary.org/obo/X_0000001-http-//example.org/unlabelled>)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000002-http-//example.org/unlabelled> <http://purl.obolibrary.org/obo/X_0000009-http-//example.org/unlabelled>)
+
+# Class: <http://purl.obolibrary.org/obo/X_0000003-http-//example.org/unlabelled> (grouping part)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000003-http-//example.org/unlabelled> "grouping part"^^xsd:string)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000003-http-//example.org/unlabelled> <http://purl.obolibrary.org/obo/X_0000001-http-//example.org/unlabelled>)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000003-http-//example.org/unlabelled> <http://purl.obolibrary.org/obo/X_0000009-http-//example.org/unlabelled>)
+
+# Class: <http://purl.obolibrary.org/obo/X_0000004-http-//example.org/unlabelled> (X_0000004 part)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000004-http-//example.org/unlabelled> "X_0000004 part"^^xsd:string)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000004-http-//example.org/unlabelled> <http://purl.obolibrary.org/obo/X_0000001-http-//example.org/unlabelled>)
+
+# Class: <http://purl.obolibrary.org/obo/X_0000005-http-//example.org/unlabelled> (wide part)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000005-http-//example.org/unlabelled> "wide part"^^xsd:string)
+
+# Class: <http://purl.obolibrary.org/obo/X_0000009-http-//example.org/unlabelled> (X_0000009 part)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000009-http-//example.org/unlabelled> "X_0000009 part"^^xsd:string)
+
+# Class: <http://purl.obolibrary.org/obo/a_b-http-//example.org/unlabelled> (a_b part)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/a_b-http-//example.org/unlabelled> "a_b part"^^xsd:string)
+SubClassOf(<http://purl.obolibrary.org/obo/a_b-http-//example.org/unlabelled> <http://purl.obolibrary.org/obo/X_0000001-http-//example.org/unlabelled>)
+
+# Class: <http://purl.obolibrary.org/obo/http_//example.org/123-http-//example.org/unlabelled> (one two three part)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/http_//example.org/123-http-//example.org/unlabelled> "one two three part"^^xsd:string)
+
+# Class: <http://purl.obolibrary.org/obo/yy-http-//example.org/unlabelled> (yy part)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/yy-http-//example.org/unlabelled> "yy part"^^xsd:string)
+SubClassOf(<http://purl.obolibrary.org/obo/yy-http-//example.org/unlabelled> <http://purl.obolibrary.org/obo/X_0000001-http-//example.org/unlabelled>)
+
+
+)

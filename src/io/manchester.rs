@@ -23,6 +23,7 @@ use horned_owl::ontology::set::SetOntology;
 use crate::io::entities::Kind;
 use crate::io::natural_order::{iri_cmp, NaturalOrder};
 use crate::io::prefix_names::StandIns;
+use crate::io::stated_order::{Annotations, InOrder};
 use crate::model::{Model, Onto};
 
 // === Reader ==============================================================
@@ -89,6 +90,7 @@ fn load_named(text: &str, cfg: ParserConfiguration<RcStr>) -> Result<Model> {
     let (ont, stated_order) = ont.into_parts();
     let mut ont = give_bare_classes(ont, &prefixes)?;
     undeclare(&mut ont, &framed, &text, &prefixes);
+    let stated_order = stated_order.with_annotations(&ont, || annotations_of(&text));
     let mut model = Model::from_parts(normalise(ont), prefixes);
     model.stated_order = stated_order;
     // The document's `Prefix:` declarations are its format prefixes, which a
@@ -525,6 +527,58 @@ const KEYWORDS: [&str; 35] = [
     "Individuals:", "SuperClassOf:", "SuperPropertyOf:",
 ];
 
+/// The end of the list of annotations that an `Annotations:` at `i` opens, or `i` where none
+/// is there. `word` gives each word of the document, and `list` takes where each annotation
+/// of a list begins and ends: of this one, and before it of those within.
+fn end_of_annotations<'t>(i: usize, word: &dyn Fn(usize) -> &'t str, list: &mut dyn FnMut(Vec<(usize, usize)>)) -> usize {
+    if !word(i).eq_ignore_ascii_case("Annotations:") {
+        return i;
+    }
+    let mut held = Vec::new();
+    let mut at = i + 1;
+    loop {
+        let from = at;
+        at = end_of_annotations(at, word, list) + 1;
+        at += match (word(at).starts_with('"'), word(at + 1)) {
+            (true, "@") => 3,
+            (true, "^") => 4,
+            _ => 1,
+        };
+        held.push((from, at));
+        if word(at) != "," {
+            list(held);
+            return at;
+        }
+        at += 1;
+    }
+}
+
+/// The order the document `text` states annotations in.
+fn annotations_of(text: &str) -> Option<Annotations> {
+    let tokens = tokens(text);
+    let word = |i: usize| tokens.get(i).map_or("", |&(_, s, e)| &text[s..e]);
+    let mut lists: Vec<Vec<&str>> = Vec::new();
+    let mut take = |held: Vec<(usize, usize)>| {
+        let annotated = held.iter().any(|(from, _)| word(*from).eq_ignore_ascii_case("Annotations:"));
+        if held.len() > 1 && annotated && held.iter().all(|(_, to)| *to <= tokens.len()) {
+            lists.push(held.iter().map(|(from, to)| &text[tokens[*from].1..tokens[to - 1].2]).collect());
+        }
+    };
+    let mut i = 0;
+    while i < tokens.len() {
+        i = end_of_annotations(i, &word, &mut take).max(i + 1);
+    }
+    let opens = tokens.iter().position(|&(_, s, e)| text[s..e].eq_ignore_ascii_case("Ontology:"))?;
+    let prefixes = &text[..tokens[opens].1];
+    Annotations::of(&lists, |stated| {
+        let axioms: String = stated.map(|a| format!("\nClass: Annotations: {a} <urn:a>\n")).collect();
+        let document = format!("{prefixes}Ontology:\n{axioms}");
+        let read: (InOrder, horned_owl::curie::PrefixMapping) =
+            horned_owl::io::omn::read(document.as_bytes(), ParserConfiguration::default()).ok()?;
+        Some(read.0)
+    })
+}
+
 /// A frame's section that states axioms of its items, which are about the subject of
 /// the frame: the frame's keyword, the section's, and the frame and the section that
 /// state the same of one item.
@@ -549,26 +603,7 @@ fn with_statements_of_the_other_side(text: &str) -> (String, Vec<(&'static str, 
     let keyword = |i: usize| {
         matches!(tokens.get(i), None | Some((Token::Word, ..))) && (i >= tokens.len() || KEYWORDS.iter().any(|k| is(i, k)))
     };
-    // The end of the list of annotations that an `Annotations:` at `i` opens, or `i`.
-    fn annotations(i: usize, word: &dyn Fn(usize) -> String) -> usize {
-        if !word(i).eq_ignore_ascii_case("Annotations:") {
-            return i;
-        }
-        let mut at = i + 1;
-        loop {
-            at = annotations(at, word) + 1;
-            at += match (word(at).starts_with('"'), word(at + 1).as_str()) {
-                (true, "@") => 3,
-                (true, "^") => 4,
-                _ => 1,
-            };
-            if word(at) != "," {
-                return at;
-            }
-            at += 1;
-        }
-    }
-    let annotations = |i: usize| annotations(i, &|i| word(i).to_string());
+    let annotations = |i: usize| end_of_annotations(i, &word, &mut |_| {});
     // The end of the expression at `i`: the next comma, or the next keyword.
     let expression = |i: usize| {
         let mut depth = 0i32;

@@ -1,0 +1,149 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/"
+     xml:base="http://example.org/"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_0000001-BFO-0000050 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_0000001-BFO-0000050">
+        <rdfs:label rdf:datatype="http://www.w3.org/2001/XMLSchema#string">abodyb</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_0000002-BFO-0000050 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_0000002-BFO-0000050">
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/X_0000006-BFO-0000050"/>
+        <rdfs:label rdf:datatype="http://www.w3.org/2001/XMLSchema#string">alimbb</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_0000003-BFO-0000050 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_0000003-BFO-0000050">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/X_0000008-BFO-0000050"/>
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/X_0000002-BFO-0000050"/>
+        <rdfs:label rdf:datatype="http://www.w3.org/2001/XMLSchema#string">aforelimbb</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_0000004-BFO-0000050 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_0000004-BFO-0000050">
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/X_0000003-BFO-0000050"/>
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/X_0000008-BFO-0000050"/>
+        <rdfs:label rdf:datatype="http://www.w3.org/2001/XMLSchema#string">ahandb</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_0000005-BFO-0000050 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_0000005-BFO-0000050">
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/X_0000001-BFO-0000050"/>
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/X_0000007-BFO-0000050"/>
+        <rdfs:label rdf:datatype="http://www.w3.org/2001/XMLSchema#string">aorganb</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_0000006-BFO-0000050 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_0000006-BFO-0000050">
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/X_0000005-BFO-0000050"/>
+        <rdfs:label rdf:datatype="http://www.w3.org/2001/XMLSchema#string">agrouping oneb</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_0000007-BFO-0000050 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_0000007-BFO-0000050">
+        <rdfs:label rdf:datatype="http://www.w3.org/2001/XMLSchema#string">agrouping twob</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_0000008-BFO-0000050 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_0000008-BFO-0000050">
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/X_0000002-BFO-0000050"/>
+        <rdfs:label rdf:datatype="http://www.w3.org/2001/XMLSchema#string">aarmb</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_0000009-BFO-0000050 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_0000009-BFO-0000050">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/X_0000010-BFO-0000050"/>
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/X_0000004-BFO-0000050"/>
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/X_0000011-BFO-0000050"/>
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/thing-BFO-0000050"/>
+        <rdfs:label rdf:datatype="http://www.w3.org/2001/XMLSchema#string">aimpossibleb</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_0000010-BFO-0000050 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_0000010-BFO-0000050">
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/X_0000004-BFO-0000050"/>
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/X_0000011-BFO-0000050"/>
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/thing-BFO-0000050"/>
+        <rdfs:label rdf:datatype="http://www.w3.org/2001/XMLSchema#string">aalso impossibleb</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_0000011-BFO-0000050 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_0000011-BFO-0000050">
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/X_0000012-BFO-0000050"/>
+        <rdfs:label rdf:datatype="http://www.w3.org/2001/XMLSchema#string">asecond labelb</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_0000012-BFO-0000050 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_0000012-BFO-0000050">
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/X_0000006-BFO-0000050"/>
+        <rdfs:label rdf:datatype="http://www.w3.org/2001/XMLSchema#string">aX_0000012b</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/thing-BFO-0000050 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/thing-BFO-0000050">
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/X_0000001-BFO-0000050"/>
+        <rdfs:label rdf:datatype="http://www.w3.org/2001/XMLSchema#string">aother thingb</rdfs:label>
+    </owl:Class>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.6) https://github.com/owlcs/owlapi -->
+

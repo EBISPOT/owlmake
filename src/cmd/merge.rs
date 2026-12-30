@@ -802,7 +802,7 @@ pub(crate) fn carry_shared_anon(merged: &mut Model, other: &Model) {
     for (owner, keys) in &other.shared_anon {
         merged.shared_anon.entry(owner.clone()).or_default().extend(keys.iter().cloned());
     }
-    merged.stated_order.then(&other.stated_order);
+    merged.stated_order.then(&other.stated_order, &other.ont);
     // Cross-owner groups (one blank node serving several classes' axioms) are
     // evidence of the same kind and die the same way without this. Group ids
     // are per-DOCUMENT numbers, so a secondary's groups are remapped past the

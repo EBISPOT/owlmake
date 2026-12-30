@@ -1506,7 +1506,7 @@ impl<'m> Renderer<'m> {
                 if self.model.owlapi_456 {
                     continue;
                 }
-                for a in d.ann.iter() {
+                for a in crate::io::stated_order::annotations(d.ann.iter()) {
                     if !anns.contains(&a) {
                         anns.push(a);
                     }

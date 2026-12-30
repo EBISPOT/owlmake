@@ -1,0 +1,121 @@
+Prefix(:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/>
+
+Declaration(Class(<http://purl.obolibrary.org/obo/G_1>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000001-BFO-0000050>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000002-BFO-0000050>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000003-BFO-0000050>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000004-BFO-0000050>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000005-BFO-0000050>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000006-BFO-0000050>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000007-BFO-0000050>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000008-BFO-0000050>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000009-BFO-0000050>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000010-BFO-0000050>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000011-BFO-0000050>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000012-BFO-0000050>))
+Declaration(Class(<http://purl.obolibrary.org/obo/thing-BFO-0000050>))
+Declaration(NamedIndividual(<http://purl.obolibrary.org/obo/i1>))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/G_1> (gene one)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/G_1> "gene one"^^xsd:string)
+SubClassOf(<http://purl.obolibrary.org/obo/G_1> <http://purl.obolibrary.org/obo/X_0000003-BFO-0000050>)
+SubClassOf(<http://purl.obolibrary.org/obo/G_1> <http://purl.obolibrary.org/obo/X_0000008-BFO-0000050>)
+
+# Class: <http://purl.obolibrary.org/obo/X_0000001-BFO-0000050> (abodyb)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000001-BFO-0000050> "abodyb"^^xsd:string)
+
+# Class: <http://purl.obolibrary.org/obo/X_0000002-BFO-0000050> (alimbb)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000002-BFO-0000050> "alimbb"^^xsd:string)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000002-BFO-0000050> <http://purl.obolibrary.org/obo/X_0000006-BFO-0000050>)
+
+# Class: <http://purl.obolibrary.org/obo/X_0000003-BFO-0000050> (aforelimbb)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000003-BFO-0000050> "aforelimbb"^^xsd:string)
+EquivalentClasses(<http://purl.obolibrary.org/obo/X_0000003-BFO-0000050> <http://purl.obolibrary.org/obo/X_0000008-BFO-0000050>)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000003-BFO-0000050> <http://purl.obolibrary.org/obo/X_0000002-BFO-0000050>)
+
+# Class: <http://purl.obolibrary.org/obo/X_0000004-BFO-0000050> (ahandb)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000004-BFO-0000050> "ahandb"^^xsd:string)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000004-BFO-0000050> <http://purl.obolibrary.org/obo/X_0000003-BFO-0000050>)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000004-BFO-0000050> <http://purl.obolibrary.org/obo/X_0000008-BFO-0000050>)
+
+# Class: <http://purl.obolibrary.org/obo/X_0000005-BFO-0000050> (aorganb)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000005-BFO-0000050> "aorganb"^^xsd:string)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000005-BFO-0000050> <http://purl.obolibrary.org/obo/X_0000001-BFO-0000050>)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000005-BFO-0000050> <http://purl.obolibrary.org/obo/X_0000007-BFO-0000050>)
+
+# Class: <http://purl.obolibrary.org/obo/X_0000006-BFO-0000050> (agrouping oneb)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000006-BFO-0000050> "agrouping oneb"^^xsd:string)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000006-BFO-0000050> <http://purl.obolibrary.org/obo/X_0000005-BFO-0000050>)
+
+# Class: <http://purl.obolibrary.org/obo/X_0000007-BFO-0000050> (agrouping twob)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000007-BFO-0000050> "agrouping twob"^^xsd:string)
+
+# Class: <http://purl.obolibrary.org/obo/X_0000008-BFO-0000050> (aarmb)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000008-BFO-0000050> "aarmb"^^xsd:string)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000008-BFO-0000050> <http://purl.obolibrary.org/obo/X_0000002-BFO-0000050>)
+
+# Class: <http://purl.obolibrary.org/obo/X_0000009-BFO-0000050> (aimpossibleb)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000009-BFO-0000050> "aimpossibleb"^^xsd:string)
+EquivalentClasses(<http://purl.obolibrary.org/obo/X_0000009-BFO-0000050> <http://purl.obolibrary.org/obo/X_0000010-BFO-0000050>)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000009-BFO-0000050> <http://purl.obolibrary.org/obo/G_1>)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000009-BFO-0000050> <http://purl.obolibrary.org/obo/X_0000004-BFO-0000050>)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000009-BFO-0000050> <http://purl.obolibrary.org/obo/X_0000011-BFO-0000050>)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000009-BFO-0000050> <http://purl.obolibrary.org/obo/thing-BFO-0000050>)
+
+# Class: <http://purl.obolibrary.org/obo/X_0000010-BFO-0000050> (aalso impossibleb)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000010-BFO-0000050> "aalso impossibleb"^^xsd:string)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000010-BFO-0000050> <http://purl.obolibrary.org/obo/G_1>)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000010-BFO-0000050> <http://purl.obolibrary.org/obo/X_0000004-BFO-0000050>)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000010-BFO-0000050> <http://purl.obolibrary.org/obo/X_0000011-BFO-0000050>)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000010-BFO-0000050> <http://purl.obolibrary.org/obo/thing-BFO-0000050>)
+
+# Class: <http://purl.obolibrary.org/obo/X_0000011-BFO-0000050> (asecond labelb)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000011-BFO-0000050> "asecond labelb"^^xsd:string)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000011-BFO-0000050> <http://purl.obolibrary.org/obo/X_0000012-BFO-0000050>)
+
+# Class: <http://purl.obolibrary.org/obo/X_0000012-BFO-0000050> (aX_0000012b)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000012-BFO-0000050> "aX_0000012b"^^xsd:string)
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000012-BFO-0000050> <http://purl.obolibrary.org/obo/X_0000006-BFO-0000050>)
+
+# Class: <http://purl.obolibrary.org/obo/thing-BFO-0000050> (aother thingb)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/thing-BFO-0000050> "aother thingb"^^xsd:string)
+SubClassOf(<http://purl.obolibrary.org/obo/thing-BFO-0000050> <http://purl.obolibrary.org/obo/X_0000001-BFO-0000050>)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://purl.obolibrary.org/obo/i1> (individual one)
+
+ClassAssertion(<http://purl.obolibrary.org/obo/X_0000004-BFO-0000050> <http://purl.obolibrary.org/obo/i1>)
+
+
+)
