@@ -1,0 +1,28 @@
+format-version: 1.2
+subsetdef: a "a"
+subsetdef: b "b"
+ontology: x/subsets/a
+
+[Term]
+id: X:1
+name: one
+subset: a
+is_a: X:2 ! two
+is_a: X:3 ! three
+
+[Term]
+id: X:2
+name: two
+subset: a
+is_a: X:3 ! three
+
+[Term]
+id: X:3
+name: three
+subset: a
+is_a: X:2 ! two
+
+[Typedef]
+id: R
+name: r
+

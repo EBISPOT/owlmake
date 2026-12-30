@@ -1,0 +1,44 @@
+Prefix(:=<http://purl.obolibrary.org/obo/ex.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/ex.owl>
+
+Declaration(Class(<http://purl.obolibrary.org/obo/EX_0000001>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/EX_0000002>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/EX_0000003>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/IAO_0100001>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasDbXref>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasExactSynonym>))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: <http://purl.obolibrary.org/obo/EX_0000002> (obsolete p)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/EX_0000002> "EX_0000003")
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/EX_0000002> "obsolete p")
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/EX_0000002> "true"^^xsd:boolean)
+
+# Annotation Property: <http://purl.obolibrary.org/obo/EX_0000003> (q)
+
+AnnotationAssertion(Annotation(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> "EX_0000002") <http://www.geneontology.org/formats/oboInOwl#hasExactSynonym> <http://purl.obolibrary.org/obo/EX_0000003> "p")
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/EX_0000003> "q")
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/EX_0000001> (<http://purl.obolibrary.org/obo/EX_0000001>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/EX_0000002> <http://purl.obolibrary.org/obo/EX_0000001> "x")
+AnnotationAssertion(rdfs:comment <http://purl.obolibrary.org/obo/EX_0000001> <http://purl.obolibrary.org/obo/EX_0000002>)
+
+
+)

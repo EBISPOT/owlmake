@@ -23,6 +23,7 @@ use horned_owl::model::{
     ObjectPropertyAssertion, ObjectPropertyExpression as OPE, RcStr,
 };
 
+use crate::emulation::Behaviour;
 use crate::io::entities::Kind;
 use crate::io::natural_order::length_then_text;
 use crate::io::obo::ncname_suffix_index;
@@ -1516,6 +1517,13 @@ fn is_ncname(name: &str) -> bool {
     name.starts_with(is_ncname_start) && name.chars().all(is_ncname_char)
 }
 
+/// Whether an XML document can declare `prefix` for `namespace`, or the namespace its
+/// default. `xml` is for the namespace XML has it for, and that one has no other name.
+fn is_bindable(prefix: &str, namespace: &str) -> bool {
+    prefix.is_empty()
+        || is_ncname(prefix) && prefix != "xmlns" && !namespace.is_empty() && (prefix == "xml") == (namespace == XML_NS)
+}
+
 impl DocumentPrefixes {
     fn of(declared: Vec<(String, String)>) -> Self {
         let layout = |ns: &str| STRUCTURAL.iter().find(|(_, n)| [OWL_NS, RDF_NS, RDFS_NS].contains(n) && *n == ns);
@@ -1648,12 +1656,18 @@ fn document_prefixes(model: &Model) -> DocumentPrefixes {
     // namespace -> prefix.
     let mut bound: BTreeMap<String, String> =
         STRUCTURAL.iter().map(|(p, ns)| (ns.to_string(), p.to_string())).collect();
+    let declares_any = for_turtle() || Behaviour::XmlDeclaresAnyPrefix.is_reproduced();
     for (p, ns) in format_prefixes(model) {
+        // A prefix no XML document can declare is left out, and a property in its namespace
+        // has one made for it.
+        if !declares_any && !is_bindable(&p, &ns) {
+            continue;
+        }
         // `xml` is the namespace the source gives it, as any other prefix is, also
         // where that is not the one XML reserves it for: EFO's `preserve_hp_axioms.sparql`
         // has `PREFIX xml: <https://www.w3.org/TR/xml#>`, and what it constructs is
-        // written with that. No XML parser reads such a document, this one included
-        // (`rdfxml::parse`).
+        // written with that where any prefix is declared. No XML parser reads such a
+        // document, this one included (`rdfxml::parse`).
         if p == "xml" && ns != XML_NS && bound.get(XML_NS).is_some_and(|name| name == "xml") {
             bound.remove(XML_NS);
         }

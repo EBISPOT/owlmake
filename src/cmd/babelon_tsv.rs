@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use unicode_width::UnicodeWidthStr;
 
-use crate::sssom::release::Release;
+use crate::emulation::Behaviour;
 
 /// The columns a babelon translation defines, in declaration order.
 /// `--drop-unknown-columns` is a membership test against this list, not a
@@ -258,8 +258,7 @@ pub(crate) fn quote_field(s: &str) -> String {
 }
 
 /// Merge babelon tables: concatenate the inputs, (by default) sort, and keep the
-/// first of each set of identical rows, where the release this process writes as does
-/// ([`Release::merges_identical_rows`]).
+/// first of each set of identical rows.
 ///
 /// Rows are compared last, so two that differ only in a column `--drop-unknown-columns`
 /// leaves out are one.
@@ -299,7 +298,7 @@ pub fn merge(
     if drop_unknown {
         df.drop_unknown_columns();
     }
-    if Release::current().merges_identical_rows() {
+    if !Behaviour::IdenticalRowsStay.is_reproduced() {
         df.drop_duplicates();
     }
     Ok(df)

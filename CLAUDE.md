@@ -846,6 +846,30 @@ does not state; of two pattern rules that fit a name alike the first is used, so
 the order the function adds them in is part of the build, and 1.7's is another; and
 ODK ignores a key it does not know, where a committed `owlmake.yaml` refuses one.
 
+## What a tool gets wrong
+
+**owlmake gives the correct result. It gives a tool's wrong one only in a build
+whose plan emulates an ODK release whose tool has that fault**
+(`emulate_odk_version`, `emulate_robot_version`)**, and every fault it reproduces
+is in one list**, `src/emulation/list.rs`.
+
+A tool is wrong where it loses a statement, changes what the ontology says, writes
+a file that is not valid for its format, refuses a valid input, or answers at
+random. The order of lines, the numbering of unnamed things and the layout of a
+file are conventions and no faults: owlmake has the tool's.
+
+- **Code asks the list and never a release.** What reproduces a fault stands under
+  `Behaviour::NAME.is_reproduced()`, and the entry of that name says which tool has
+  it, in which releases, what the tool does and what owlmake does without
+  emulation. So the list cannot fall behind the code. A person reads it as
+  `docs/emulation.md`, which is made from it.
+- **A release is entered for a fault once its tool was run and seen to have it.**
+- **A difference where the tool is wrong is no question for the owner.** owlmake's
+  result stays and nothing is done, or a repository that emulates a release needs
+  the tool's bytes and it becomes an entry in the list.
+- A test that holds owlmake to a tool's bytes on an input the tool spoils states
+  the release it emulates.
+
 ## owlmake ships nothing
 
 A repo built with owlmake has no ROBOT, no ODK, no Java, no `dicer-cli`, no
@@ -1043,8 +1067,8 @@ than it saves. When a better shape presents itself:
 - **rename, restructure and delete plan fields freely.** No aliases, no
   migration shims, no "accept both spellings for now". A compatibility path
   carried forward is permanent confusion bought with nothing.
-- **change command behaviour to match ROBOT** without staging it. If owlmake
-  currently does the wrong thing, the fix is the whole fix.
+- **change command behaviour to match ROBOT**, where ROBOT is right, without staging
+  it. If owlmake currently does the wrong thing, the fix is the whole fix.
 - **do not add a deprecation cycle.** Delete the thing.
 
 Two pieces of machinery survive this, for reasons that are not compatibility:

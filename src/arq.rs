@@ -30,9 +30,9 @@ use oxigraph::io::{RdfFormat, RdfParser};
 use oxigraph::model::{BlankNode, Literal, NamedOrBlankNode, Quad, Term};
 use oxigraph::store::Store;
 
+use crate::emulation::Behaviour;
 use crate::io::jena_ttl::{write_pretty, Dialect};
 use crate::sparql::{QueryForm, QueryTable, Queryable};
-use crate::sssom::release::Release;
 
 /// Entry point for `owlmake arq …`. Like the other bundled CLIs it takes the
 /// arguments after the command word and returns a process exit code: 0 on
@@ -113,7 +113,7 @@ fn run(args: &[String]) -> Result<()> {
     };
 
     let results = Results::named(results_format.as_deref().unwrap_or("text"))?;
-    let early = Release::current().answers_as_the_early_arq();
+    let early = Behaviour::ArqOfJena4_9.is_reproduced();
     let (store, prefixes) = load(&data)?;
     let q = Queryable::of_tables(store, &sparql, prefixes, usual_tag, early)?;
 

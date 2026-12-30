@@ -651,14 +651,14 @@ struct EmulatingOdk;
 
 impl EmulatingOdk {
     fn start() -> EmulatingOdk {
-        owlmake::io::obo::set_instance_frames(false);
+        owlmake::emulation::set(Some(owlmake::emulation::Emulation::of(Some((1, 7, 0)), None)));
         EmulatingOdk
     }
 }
 
 impl Drop for EmulatingOdk {
     fn drop(&mut self) {
-        owlmake::io::obo::set_instance_frames(true);
+        owlmake::emulation::set(None);
     }
 }
 

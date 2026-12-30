@@ -682,7 +682,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         makeflags(flags, &reporting, &options, &make_vars.written),
         &make_vars.written,
         make_vars.level(),
-        full_plan.follows_odk_1_7(),
+        full_plan.emulation().reproduces(crate::emulation::Behaviour::OverridesAreNotExported),
     );
     make_vars.env.extend(of_this_make);
 
