@@ -1329,6 +1329,14 @@ pub struct MirrorBranch {
     pub mirror_tests_its_switch: bool,
 }
 
+impl MirrorBranch {
+    /// Whether nothing makes the mirror: no rule, or one that does nothing.
+    pub fn has_no_rule(&self) -> bool {
+        let needs_nothing = self.mirror_inputs.is_empty() && self.mirror_order_only.is_empty();
+        self.source == "<custom mirror script>" && self.mirror_steps.is_empty() && needs_nothing
+    }
+}
+
 impl ImportPlan {
     /// Make the mirror as `branch` says, in place of what the import says itself.
     pub fn take_mirror(&mut self, branch: MirrorBranch) {
@@ -1375,7 +1383,20 @@ impl ImportPlan {
     /// file like any other the repository holds: a build reads it as it stands,
     /// never fetches it, and has no target of its name.
     pub fn has_no_mirror_rule(&self) -> bool {
-        self.source == "<custom mirror script>" && self.mirror_steps.is_empty()
+        self.source == "<custom mirror script>" && self.mirror_steps.is_empty() && !self.mirror_has_no_recipe()
+    }
+
+    /// Whether the rule of this import's mirror says what the mirror needs and has no recipe
+    /// (`mirror/ro.owl: fetch`). What it needs is made then, and the mirror is as it stands.
+    pub fn mirror_has_no_recipe(&self) -> bool {
+        let needs_something = !(self.mirror_inputs.is_empty() && self.mirror_order_only.is_empty());
+        self.source == "<custom mirror script>" && self.mirror_steps.is_empty() && needs_something
+    }
+
+    /// Whether the plan states a rule for this import's mirror, as against an address to
+    /// fetch it from.
+    pub fn states_a_mirror_rule(&self) -> bool {
+        !self.mirror_steps.is_empty() || self.mirror_has_no_recipe()
     }
 
     /// The file the first command of the module's pipeline opens, where that is not

@@ -262,21 +262,8 @@ impl<'a> Repo<'a> {
     /// targets that one makes, and of what owlmake's own engines make under such a name;
     /// a target of that shape with a rule of its own is another.
     fn is_precious(&self, target: &str) -> Result<bool> {
-        use crate::plan::stems::{holds_stem, Stem, STEM};
-        for name in &self.plan.precious {
-            let is_it = match holds_stem(name) {
-                false => names_one_file(self, name, target),
-                true if Stem::of(name, STEM, target).is_none() => false,
-                true => {
-                    let maker = self.pattern_made()?.maker(target).map(|at| &self.plan.pattern_targets[at].target);
-                    maker.map_or(self.target(target).is_none(), |maker| maker == name)
-                }
-            };
-            if is_it {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        let made = || self.pattern_made().map(|made| made.maker(target));
+        is_precious(self.plan, target, &|name| names_one_file(self, name, target), made)
     }
 
     /// Run `make`, which makes `target` at `file`, and the files the plan says it makes
@@ -1370,7 +1357,7 @@ fn has_no_mirror_rule(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
 fn merged_import_follows_its_rule(repo: &Repo, target: &str) -> bool {
     repo.plan.merged_import.as_deref().is_some_and(|merged| names_one_file(repo, merged, target))
         && repo.target(target).is_some()
-        && repo.plan.imports.iter().all(|imp| !imp.mirror_steps.is_empty() || has_no_mirror_rule(repo, imp))
+        && repo.plan.imports.iter().all(|imp| imp.states_a_mirror_rule() || has_no_mirror_rule(repo, imp))
 }
 
 /// Whether `a` is made from a mirror the build makes by a rule of its own: the
@@ -1378,7 +1365,7 @@ fn merged_import_follows_its_rule(repo: &Repo, target: &str) -> bool {
 /// `mirror/mondo.owl: mondo_mirror_version.txt`), or a target of the plan.
 fn made_from_a_mirror_with_a_rule(repo: &Repo, a: &ArtefactPlan) -> bool {
     a.needs.iter().any(|n| {
-        mirror_import_for(repo, n).is_some_and(|imp| !imp.mirror_steps.is_empty())
+        mirror_import_for(repo, n).is_some_and(|imp| imp.states_a_mirror_rule())
             || (is_mirror_target(repo, n) && repo.target(n).is_some())
     })
 }
@@ -2162,7 +2149,8 @@ impl<'r> Release<'r> {
     /// and what each waits for. The artefacts are those of `buildable`, which wait for one
     /// another as `graph` has it. Each module stands once, ahead of the first artefact that
     /// comes to it, and every one that does waits for it: what needs no module starts beside
-    /// it, and so does what else such an artefact needs, if no module is on the way to that.
+    /// it. What else an artefact needs stands once ahead of it as well, if no module is on the
+    /// way to that.
     /// `stands` says of a target that the run takes its file as it is.
     ///
     /// An ontology command that opens the edit file reads the modules that file imports, and
@@ -2187,8 +2175,7 @@ impl<'r> Release<'r> {
             let mut its_own = artefacts.clone();
             // What each of several rules needs is made between them.
             let beside = a.rules().is_none();
-            let needs: &[String] = if ways.comes_to_a_module(&a.target) { &a.needs } else { &[] };
-            for need in needs {
+            for need in &a.needs {
                 if !can_be_had(repo, need) {
                     break;
                 }
@@ -2204,7 +2191,7 @@ impl<'r> Release<'r> {
                     }
                     its_own.push(placed);
                 }
-                if beside && !ways.comes_to_a_module(need) && self.is_made_beside_a_module(need, stands) {
+                if beside && !ways.comes_to_a_module(need) && self.is_made_ahead(need, stands) {
                     let placed = *at.entry(need).or_insert_with(|| {
                         order.push(ReleaseStage::Need { need, by: &a.target });
                         order.len() - 1
@@ -2234,7 +2221,7 @@ impl<'r> Release<'r> {
 
     /// Whether `need`, to which no module is on the way, is something a run makes whenever it
     /// comes to what needs it, and no artefact makes.
-    fn is_made_beside_a_module(&self, need: &str, stands: &dyn Fn(&str) -> bool) -> bool {
+    fn is_made_ahead(&self, need: &str, stands: &dyn Fn(&str) -> bool) -> bool {
         if stands(need) || !self.makers(need).is_empty() {
             return false;
         }
@@ -3211,7 +3198,7 @@ fn mirror_nothing_makes(repo: &Repo, needs: &[String]) -> Option<String> {
     needs
         .iter()
         .find(|n| {
-            mirror_import_for(repo, n).is_some_and(|imp| imp.mirror_steps.is_empty())
+            mirror_import_for(repo, n).is_some_and(|imp| !imp.states_a_mirror_rule())
                 && repo.target(n).is_none()
                 && !repo.there(&repo.dir.join(n))
         })
@@ -3397,7 +3384,7 @@ fn visit_import_module(
     let refresh = repo.refresh_imports && pin.is_none();
     let follows_its_rule = !refresh
         && pin.is_none()
-        && (!imp.mirror_steps.is_empty() || has_no_mirror_rule(repo, imp));
+        && (imp.states_a_mirror_rule() || has_no_mirror_rule(repo, imp));
     // A module the run takes as new is newer than what it is made from, and is left
     // as it is, there or not. What its rule makes it from is brought up to date, as
     // it is for any file. A missing mirror that is an intermediate is left unmade
@@ -3451,7 +3438,7 @@ fn visit_import_module(
     // from the mirror there was.
     let looked_at = refresh || follows_its_rule || (!present && pin.is_none());
     if looked_at {
-        let has_one = (repo.refresh_mirrors || !imp.mirror_steps.is_empty()) && !mirror_pinned(repo, imp);
+        let has_one = (repo.refresh_mirrors || imp.states_a_mirror_rule()) && !mirror_pinned(repo, imp);
         let mirror = match has_one {
             true => ensure_mirror_for(repo, imp, name).with_context(|| format!("building import module `{}`", imp.id)),
             false => Ok(()),
@@ -4863,8 +4850,33 @@ fn remove_transient(repo: &Repo, path: &str) {
     let _ = std::fs::remove_file(file);
 }
 
+/// Whether `target` is among the names and patterns of `plan` that are precious
+/// ([`Plan::precious`]): `is_it` tells its own name, and `maker` the place of the pattern
+/// target that makes it.
+fn is_precious(
+    plan: &Plan,
+    target: &str,
+    is_it: &dyn Fn(&str) -> bool,
+    maker: impl Fn() -> Result<Option<usize>>,
+) -> Result<bool> {
+    use crate::plan::stems::{holds_stem, Stem, STEM};
+    let has_a_target = || plan.artefacts.iter().chain(&plan.prerequisites).any(|a| a.target == target);
+    for name in &plan.precious {
+        let is_one = match holds_stem(name) {
+            false => is_it(name),
+            true if Stem::of(name, STEM, target).is_none() => false,
+            true => maker()?.map_or(!has_a_target(), |at| plan.pattern_targets[at].target == *name),
+        };
+        if is_one {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Remove the transient targets this run BUILT, once every target that needed
-/// them is done.
+/// them is done. One that a line names among others of a listing and that is precious
+/// ([`Plan::precious`]) stays.
 ///
 /// A file of that name that was there before the run (`there_before`) stays,
 /// whether the run made it again or left it as it was: the build removes what it
@@ -4909,9 +4921,15 @@ pub fn sweep_transients(
         if goals.iter().any(|g| same_path(g, target)) || stays(target) {
             continue;
         }
+        let maker = || Ok(crate::plan::stems::PatternMade::of(plan, Default::default(), goals)?.maker(target));
+        if is_precious(plan, target, &|name| same_path(name, target), maker).unwrap_or(false) {
+            continue;
+        }
         let p = repo.dir.join(target);
         if dry_run {
-            removed.extend(repo.pretended.made(&p).map(|_| target));
+            // A file may be named by itself and among those of a listing.
+            let is_said = removed.iter().any(|said| same_path(said, target));
+            removed.extend(repo.pretended.made(&p).filter(|_| !is_said).map(|_| target));
         } else if p.is_file() {
             let _ = std::fs::remove_file(&p);
         }
@@ -6728,6 +6746,15 @@ fn mirror_as_made(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> 
     if held.is_some() && pin.is_none() {
         update_mirror_inputs(repo, imp)?;
     }
+    if pin.is_none() && imp.mirror_has_no_recipe() {
+        if let Some(mut held) = held {
+            if !repo.there(&dest) {
+                status!("mirror: the rule for {mirror} has no recipe, and the file is not there");
+            }
+            held.succeed();
+        }
+        return Ok(dest);
+    }
     // A mirror the run takes as new is newer than what it is made from, and is left
     // as it is. One that a phony rule fetches and stages is made from no file, so a
     // run that refreshes the mirrors makes it again all the same.
@@ -6957,7 +6984,7 @@ fn fetched_by_its_name(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
 /// or not the mirror is made again, as has what the rule needs besides
 /// (`mirror_order_only`), which is made after the files where a rule makes it.
 fn update_mirror_inputs(repo: &Repo, imp: &crate::plan::ImportPlan) -> Result<()> {
-    if imp.mirror_steps.is_empty() {
+    if !imp.states_a_mirror_rule() {
         return Ok(());
     }
     let mut held = std::collections::BTreeSet::new();

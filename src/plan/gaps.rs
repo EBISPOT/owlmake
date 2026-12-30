@@ -440,7 +440,11 @@ mod tests {
         let (cached, absent) = import_state(Path::new("/nonexistent"), "mirror", &imp, false);
         assert!(!cached);
         assert!(absent.is_none(), "{absent:?}");
+        // One whose rule says what it needs and has no recipe may be made by what that does.
         imp.mirror_steps.clear();
+        let (_, absent) = import_state(Path::new("/nonexistent"), "mirror", &imp, false);
+        assert!(absent.is_none(), "{absent:?}");
+        imp.mirror_inputs.clear();
         let (_, absent) = import_state(Path::new("/nonexistent"), "mirror", &imp, false);
         assert!(absent.is_some());
         assert!(absent.as_deref().unwrap_or_default().contains("`mirror/mondo.owl` is absent and has no rule to build"), "{absent:?}");

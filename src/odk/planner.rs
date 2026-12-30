@@ -2273,7 +2273,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let left = LeftBehind::said(&Lines::of(&statements), make, None);
     let mut transient_target_cases = transient_cases(repo, (&statements, &left), &halves, &made, &of_the_lines, &imports);
     let precious = of_the_lines.names(&Lines::of(&statements));
-    let left_of_a_listing = left_of_a_listing(make, &left, &halves, &made);
+    let left_of_a_listing = left.intermediates_of_a_listing(make, made.iter());
     // The targets whose rule stands under a switch in its other half, with the
     // switch.
     let undescribed: Vec<String> = under_other_values
@@ -7439,7 +7439,9 @@ fn bound_for(repo: &OdkRepo, rule: &super::makefile::Rule, stem: Option<&Stem>, 
 /// none of the mirror's.
 fn mirror_rules(repo: &OdkRepo, id: &str) -> Vec<String> {
     let (name, file) = (format!("mirror-{id}"), format!("{}/{id}.owl", mirror_dir(&repo.make)));
-    match is_a_target_of_its_own(&repo.make, &name) {
+    // A name that the rule of the mirror does not need fetches nothing for it.
+    let is_apart = || repo.make.rule_for(&file).is_some() && !fetched_by_name(repo, id);
+    match is_a_target_of_its_own(&repo.make, &name) || is_apart() {
         true => vec![file],
         false => vec![name, file],
     }
@@ -7813,7 +7815,7 @@ fn attach_mirror_branches(
         let of = || crate::plan::BranchOf::Switches(values.clone());
         // Whether such a run makes a mirror by the rule that `b` is of.
         let in_play = |b: &MirrorBranch| {
-            !(b.source == "<custom mirror script>" && b.mirror_steps.is_empty())
+            !b.has_no_rule()
                 && (on("MIR") || !reads_mir || b.mirror_outside_its_switch)
                 && (on("IMP") || !b.mirror_tests_imports)
         };
@@ -7958,6 +7960,11 @@ fn mirror_there(half: &OtherHalf, import: &ImportPlan, obobase: &str) -> ImportP
         Some((rule, _)) => !rule.recipe.is_empty() || made_from_its_name(there, id) || there.make.stated.contains(&file),
         None => names_it_alone && there.make.rule_for(&format!("mirror-{id}")).is_some(),
     };
+    // A rule may say what the mirror needs and have no recipe.
+    let needs_alone = there.make.rule_for(&file).is_some_and(|(rule, _)| rule.recipe.is_empty()) && !fetched_by_name(there, id);
+    if needs_alone && !has_a_rule {
+        return mirror_only(there, id, "<custom mirror script>".to_string(), Vec::new());
+    }
     let steps = mirror_steps(there, id);
     let by_a_pattern = there.make.rule_for(&file).is_some_and(|(_, stem)| stem.is_some());
     let is_told_by_the_pattern = Step::say_alone(&steps)
@@ -7979,7 +7986,8 @@ fn mirror_there(half: &OtherHalf, import: &ImportPlan, obobase: &str) -> ImportP
 
 /// The mirror of `id` where nothing makes it: no rule, or one that does nothing.
 fn made_by_nothing(repo: &OdkRepo, id: &str) -> ImportPlan {
-    mirror_only(repo, id, "<custom mirror script>".to_string(), Vec::new())
+    let nothing = mirror_only(repo, id, "<custom mirror script>".to_string(), Vec::new());
+    ImportPlan { mirror_inputs: Vec::new(), mirror_order_only: Vec::new(), ..nothing }
 }
 
 /// The mirrors a repository keeps for its own targets, beyond the import
@@ -8877,11 +8885,15 @@ impl LeftBehind {
     /// The names of `.INTERMEDIATE` made from those of a pattern
     /// (`$(patsubst %.x,%.y,$(wildcard *.x))`) that may be the name of one of the paths
     /// `made`, which a rule names. Which it is of, a build finds out. One that may be of a
-    /// path another line keeps is none of these: that path stays.
+    /// path that `.SECONDARY` names is none of these: that path stays.
     fn intermediates_of_a_listing<'n>(&self, make: &MakeModel, made: impl Iterator<Item = &'n String> + Clone) -> Vec<String> {
         use crate::plan::listing::{could_name_one, holds_stand_in};
+        if !self.intermediate.iter().any(|name| holds_stand_in(name)) {
+            return Vec::new();
+        }
         let unlisted = LeftBehind { intermediate: Vec::new(), ..self.clone() };
-        let by_itself = LeftBehind { named: Default::default(), ..unlisted.clone() };
+        // One that is precious stays though a line names it so ([`Plan::precious`]).
+        let by_itself = LeftBehind { secondary: self.secondary.clone(), ..Default::default() };
         let is_one = |name: &&String| {
             let mut may_be = made.clone().filter(|path| !path.contains(crate::plan::stems::STEM) && could_name_one(name, path)).peekable();
             holds_stand_in(name) && may_be.peek().is_some() && {
@@ -8997,23 +9009,6 @@ fn transient_targets(
     made.iter().filter(|name| !left.keeps(make, name) && !kept_there(name)).cloned().chain(of_a_listing).collect()
 }
 
-/// What an `.INTERMEDIATE` line names by a listing of files, of the paths `made`, as the
-/// plan states it. One that a run under other values does not have, or has a line beside that
-/// keeps the file, is stated for none: the file stays.
-fn left_of_a_listing(
-    make: &MakeModel,
-    left: &LeftBehind,
-    halves: &[&OtherHalf],
-    made: &std::collections::BTreeSet<String>,
-) -> Vec<String> {
-    let mut listed = left.intermediates_of_a_listing(make, made.iter());
-    listed.retain(|name| {
-        let in_one = |half: &&OtherHalf| half.left().intermediates_of_a_listing(&half.repo.make, made.iter()).contains(name);
-        halves.iter().all(in_one)
-    });
-    listed
-}
-
 /// Every path the build writes that may be on the way to something else: what it makes of
 /// the targets `named`, the stage files of an import pipeline, and the mirrors a rule makes.
 fn paths_made<'a>(
@@ -9024,7 +9019,9 @@ fn paths_made<'a>(
     let mut out: std::collections::BTreeSet<String> = named.map(|a| a.target.clone()).collect();
     for imp in imports {
         let mirror = format!("{}/{}.owl", mirror_dir(make), imp.id);
-        out.extend(make.rule_for(&mirror).map(|_| mirror));
+        // A pattern target of a plan file may have a rule in some runs only.
+        let is_made = |rule: &super::makefile::Rule| rule.stated.as_ref().is_none_or(|stated| stated.has_a_rule);
+        out.extend(make.rule_for(&mirror).filter(|(rule, _)| is_made(rule)).map(|_| mirror));
         out.extend(imp.steps.iter().filter_map(|step| match step {
             Step::Op(Op::Write { path }) if !crate::build::same_path(path, &imp.output) => Some(path.clone()),
             _ => None,
@@ -9085,7 +9082,8 @@ fn transient_cases(
     // What a run under more values does is said over what one under fewer of them does.
     together.sort_by_key(|set| values_of(set.iter().map(|at| read[*at].0)).len());
     let mut cases: Vec<TransientCase> = Vec::new();
-    let here: Vec<String> = made.iter().filter(|name| !left.keeps(make, name)).cloned().collect();
+    let mut here: Vec<String> = made.iter().filter(|name| !left.keeps(make, name)).cloned().collect();
+    here.extend(left.intermediates_of_a_listing(make, made.iter()));
     let precious_here = precious.names(&Lines::of(statements));
     for set in together {
         let of: Vec<&OtherHalf> = set.iter().map(|at| read[*at].0).collect();
@@ -9095,7 +9093,8 @@ fn transient_cases(
         crate::plan::take_transient_cases(&mut said, &cases, &on);
         let mut said_precious = precious_here.clone();
         crate::plan::take_precious_cases(&mut said_precious, &cases, &on);
-        let run = OfTheFiles { said: said.into_iter().collect(), said_precious, made, mentioned: &of_the_files, imports, on: &on };
+        let kept = cases.iter().filter(|case| case.of.answers(&on)).flat_map(|case| case.kept.clone()).collect();
+        let run = OfTheFiles { said: said.into_iter().collect(), kept, said_precious, made, mentioned: &of_the_files, imports, on: &on };
         let makes: Vec<&MakeModel> = of.iter().map(|half| &half.repo.make).collect();
         // How often each thing is said there of each name of which it is said more or less.
         let mut there: std::collections::HashMap<&(SaidOf, String), i64> = Default::default();
@@ -9126,6 +9125,8 @@ fn transient_cases(
 struct OfTheFiles<'a> {
     /// Those it does not keep.
     said: std::collections::HashSet<String>,
+    /// Those a case for fewer of the switches says that it keeps.
+    kept: std::collections::HashSet<String>,
     said_precious: Vec<String>,
     made: &'a std::collections::BTreeSet<String>,
     /// Those of `made`, to ask after a name.
@@ -9192,7 +9193,7 @@ impl<'a> OfTheFiles<'a> {
             let is_other = leaves(name) == said.contains(*name);
             is_other && makes.iter().all(|make| self.rule_of(name, make).is_some()) && comes_to(name)
         };
-        let (targets, mut kept): (Vec<&String>, Vec<&String>) =
+        let (mut targets, mut kept): (Vec<&String>, Vec<&String>) =
             asked.iter().copied().filter(differs).partition(|name| !said.contains(*name));
         // A file may be made by its own name and for being one a pattern names. One the run
         // keeps by either stays, so what may be another name of one it does not is said too.
@@ -9205,6 +9206,18 @@ impl<'a> OfTheFiles<'a> {
         if !targets.is_empty() {
             kept.extend(made.iter().filter(may_be_one_of));
         }
+        // What a line of the run names by a listing of files goes, and what one names that the
+        // run does not have stays where a rule names it.
+        let listed = left.intermediates_of_a_listing(makes[0], made.iter());
+        let names_one = |listed: &[&String], name: &String| listed.iter().any(|one| could_name_one(one, name));
+        let there: Vec<&String> = listed.iter().collect();
+        let gone: Vec<&String> = said.iter().filter(|name| holds_stand_in(name) && !made.contains(*name) && !there.contains(name)).collect();
+        let stays = |name: &&String| {
+            !name.contains(crate::plan::stems::STEM) && names_one(&gone, name) && !names_one(&there, name) && !said.contains(*name) && leaves(name)
+        };
+        let of_none: Vec<&String> = made.iter().filter(stays).filter(|name| !kept.contains(name) && !self.kept.contains(*name)).collect();
+        kept.extend(of_none);
+        targets.extend(there.into_iter().filter(|name| !said.contains(*name)));
         let mut not_precious = without(&self.said_precious, &precious_there);
         not_precious.retain(|name| makes.iter().all(|make| self.makes_as_none_of(&precious_there, name, make)));
         let owned = |names: Vec<&String>| names.into_iter().cloned().collect();
@@ -9307,6 +9320,8 @@ struct Mentioned {
     names: std::collections::HashSet<String>,
     /// What follows a `/` in one of those.
     ends: std::collections::HashSet<String>,
+    /// Those made from the names of a listing.
+    listed: Vec<String>,
     patterns: Vec<String>,
     /// They are of every file.
     all: bool,
@@ -9322,6 +9337,7 @@ impl Mentioned {
         let (patterns, names): (Vec<&String>, Vec<&String>) = names.partition(|name| crate::plan::is_pattern(name));
         Mentioned {
             ends: names.iter().flat_map(|name| after_each_slash(name)).map(str::to_string).collect(),
+            listed: names.iter().filter(|name| crate::plan::listing::holds_stand_in(name)).map(|name| name.to_string()).collect(),
             names: names.into_iter().cloned().collect(),
             patterns: patterns.into_iter().cloned().collect(),
             all: false,
@@ -9335,7 +9351,12 @@ impl Mentioned {
         let fits = |kept: &String| {
             *kept == pattern || [path, base].into_iter().any(|path| super::makefile::match_pattern(kept, path).is_some())
         };
-        self.all || self.names.contains(path) || self.names_by_another_folder(path) || self.patterns.iter().any(fits)
+        let is_of = |listed: &String| crate::plan::listing::could_name_one(listed, path);
+        self.all
+            || self.names.contains(path)
+            || self.names_by_another_folder(path)
+            || self.patterns.iter().any(fits)
+            || self.listed.iter().any(is_of)
     }
 
     /// Whether one of them is `path` as another folder has it.

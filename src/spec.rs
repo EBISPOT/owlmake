@@ -565,7 +565,8 @@ pub struct ImportSpec {
 /// The mirror of an import as a run under other values of the switches makes it. Everything
 /// but what selects it is as [`ImportSpec`] has it: a run it is for takes nothing of the
 /// entry's own mirror. One without `mirror_steps` and with no address to fetch from is a
-/// mirror nothing makes there. See [`crate::plan::MirrorBranch`].
+/// mirror nothing makes there, or, where it says what the mirror needs, one whose rule has no
+/// recipe: that is made, and the mirror is as it stands. See [`crate::plan::MirrorBranch`].
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MirrorBranchSpec {
@@ -8971,7 +8972,11 @@ mod format_floor_tests {
         // not that one, which an older build refuses by name. So the floor stays.
         //
         // And how its mirror is made under other values of the switches (`mirror_branches`),
-        // where another rule makes it there. An older build refuses the key too.
+        // where another rule makes it there. An older build refuses the key too. A case that
+        // says what the mirror needs and gives no steps is of a rule without a recipe. An older
+        // build that knows the key takes it for no rule, and does not make what the mirror
+        // needs. As for `netrc`, the floor stays, and the release that ships it is the version
+        // to raise it to.
         //
         // A case of the files a run does not keep says which targets are precious to it and
         // which are not (`precious`, `not_precious`). An older build refuses either key.
@@ -9017,7 +9022,7 @@ mod format_floor_tests {
         // name it. An older build takes it for one from the file's own directory, and finds
         // no file where the build runs in `src/ontology`. As for `netrc`, the floor stays,
         // and the release that ships it is the version to raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "3e95cc298907c452";
+        const PLAN_SCHEMA_DIGEST: &str = "f7ebf154844ff426";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
