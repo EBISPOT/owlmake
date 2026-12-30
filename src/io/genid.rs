@@ -1276,6 +1276,10 @@ impl Genids {
                         // of them resolves to it.
                         self.rewalk_children(ce, id);
                         self.subtree_nodes.insert(group, (id, self.graph_seq));
+                    } else {
+                        // Two axioms of one entity have the node: where an annotated one
+                        // gives it a name, the other refers to it by that.
+                        self.reused.entry(self.cur_owner.clone()).or_default().insert(ce_sig(ce));
                     }
                     return Some(id);
                 }
