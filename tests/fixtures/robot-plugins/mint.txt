@@ -1,0 +1,49 @@
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70 --max-id 71
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70 --max-id 70
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70 --pad-width 3
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70 --pad-width 0
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 1
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 1 --max-id 3
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id many
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id -5
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 80 --temp-id-prefix http://purl.obolibrary.org/obo/EX_99
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70 --temp-id-prefix http://purl.obolibrary.org/obo/EX_99
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70 --keep-deprecated
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70 --minted-from-property http://purl.obolibrary.org/obo/IAO_0000233
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70 --minted-from-property http://purl.obolibrary.org/obo/IAO_0000233 --keep-deprecated
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70 --minted-from-property rdfs:seeAlso
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70 --temp-id-prefix http://purl.obolibrary.org/obo/EX_99 --keep-deprecated
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70 --temp-id-prefix http://example.org/tmp/ --keep-deprecated --minted-from-property http://purl.obolibrary.org/obo/IAO_0000233
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70 --temp-id-prefix http://example.org/punned/
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70 --temp-id-prefix http://example.org/punned/ --keep-deprecated
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70 --temp-id-prefix http://example.org/mention/ --keep-deprecated
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70 --temp-id-prefix http://example.org/bare/ --keep-deprecated
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70 --temp-id-prefix http://example.org/two/ --keep-deprecated
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70 --temp-id-prefix http://example.org/gone/ --keep-deprecated
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70 --temp-id-prefix http://example.org/noted/ --keep-deprecated
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70 --temp-id-prefix http://example.org/none/ --keep-deprecated
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --temp-id-prefix http://example.org/none/
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70 --temp-id-prefix http://example.org/many/
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70 --temp-id-prefix http://example.org/many/ --keep-deprecated
+-i temporary.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70 --max-id 72 --temp-id-prefix http://example.org/many/
+-i temporary.ofn --id-range-file ex-idranges.owl --id-range-name One
+-i temporary.ofn --id-range-file ex-idranges.owl
+-i temporary.ofn --id-range-file ex-idranges.owl --id-range-name Nobody
+-i temporary.ofn --id-range-file nowhere.owl --id-range-name One
+-i temporary.ofn --id-range-file minter-ranges.owl
+-i temporary.ofn --id-range-file minter-ranges.owl --keep-deprecated --temp-id-prefix http://purl.obolibrary.org/obo/EX_99
+-i temporary.ofn --id-range-file unprefixed-ranges.owl
+-i temporary.ofn --id-range-file undigited-ranges.owl
+-i temporary.ofn --id-range-name One
+-i temporary.ofn
+-i temporary.ofn --temp-id-prefix http://example.org/none/
+-i temporary.ofn --id-range-file ex-idranges.owl --id-range-name One --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70
+-i temporary.ofn --id-range-file ex-idranges.owl --id-range-name One --minted-id-prefix http://purl.obolibrary.org/obo/EX_
+-i temporary.ofn --id-range-name Ontobot --temp-id-prefix http://example.org/many/
+-i temporary-importing.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 20
+-i temporary-importing.ofn --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70 --keep-deprecated
+--minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70
+-i temporary-importing.ofn --minted-id-prefix http://purl.obolibrary.org/obo/IM_ --min-id 1
+-i temporary-importing.ofn --minted-id-prefix http://purl.obolibrary.org/obo/IM_ --min-id 3 --max-id 4

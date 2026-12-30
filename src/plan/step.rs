@@ -196,13 +196,22 @@ pub enum Op {
         root_files: Vec<String>,
     },
     /// `mint` (KGCL `kgcl:mint`) — replace temporary IDs with definitive ones
-    /// drawn from a named ID range, as an `allocate-definitive-ids` target does.
+    /// drawn from a range, as an `allocate-definitive-ids` target does.
     Mint {
         temp_id_prefix: String,
-        id_range_name: String,
+        /// The range, where the command states it: what its IRIs begin with, its
+        /// first number, the one above its last, and how many digits an ID has.
+        minted_id_prefix: Option<String>,
+        min_id: Option<String>,
+        max_id: Option<String>,
+        pad_width: Option<String>,
+        /// Whose range of an ID policy it is otherwise.
+        id_range_name: Option<String>,
         /// The ID-range files there are to draw from. The command draws from
         /// one: none, or more than one, fails it.
         id_ranges: Vec<String>,
+        minted_from_property: Option<String>,
+        keep_deprecated: bool,
     },
     /// `collapse` — remove intermediate classes with fewer than `threshold`
     /// named subclasses, bridging the hierarchy across them. `threshold` is the
@@ -680,6 +689,13 @@ pub struct Capture {
     /// in every run where there is none here. Of a plan's own captures alone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub given: Vec<Vec<crate::plan::Given>>,
+    /// The variables that are otherwise in the environment of the command than in that of a
+    /// recipe ([`crate::plan::Plan::exported`]), each with its value there, `null` where only
+    /// the run gives it one. A command that a line of the configuration has run as the build
+    /// starts has nothing of what the lines below it export, and one that makes the value of
+    /// an exported variable has the run's value of that one.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub environment: std::collections::BTreeMap<String, Option<crate::plan::Exported>>,
 }
 
 /// What a build says as it starts (`$(info …)`). The text may refer to what the captures
@@ -905,6 +921,7 @@ impl Capture {
             message: None,
             under: Default::default(),
             given: Vec::new(),
+            environment: Default::default(),
         }
     }
 
@@ -957,6 +974,7 @@ impl Capture {
             message: Some(message),
             under: Default::default(),
             given: Vec::new(),
+            environment: Default::default(),
         }
     }
 
@@ -969,10 +987,11 @@ impl Capture {
     }
 
     /// The texts of the capture that may refer to what a run gives and to the captures
-    /// before it: its command, and those of its choice.
-    pub fn texts(&self) -> impl Iterator<Item = &String> {
+    /// before it: its command, those of its choice, and the values in its environment.
+    pub fn texts(&self) -> Box<dyn Iterator<Item = &String> + '_> {
         let chosen = self.choice().into_iter().flat_map(|choice| [&choice.r#if, &choice.then, &choice.r#else]);
-        std::iter::once(&self.command).chain(chosen).chain(self.message.iter().map(Message::text))
+        let environment = self.environment.values().flatten().flat_map(crate::plan::Exported::texts);
+        Box::new(std::iter::once(&self.command).chain(chosen).chain(self.message.iter().map(Message::text)).chain(environment))
     }
 
     /// The capture with each of its [`Capture::texts`] as `write` gives it.
@@ -984,7 +1003,10 @@ impl Capture {
             None => self.words.clone(),
         };
         let message = self.message.as_ref().map(|message| Ok::<_, anyhow::Error>(message.saying(write(message.text())?)));
-        Ok(Capture { command: write(&self.command)?, words, message: message.transpose()?, ..self.clone() })
+        let value = |value: &Option<crate::plan::Exported>| value.as_ref().map(|value| value.rewritten(write)).transpose();
+        let environment = self.environment.iter().map(|(name, there)| Ok((name.clone(), value(there)?)));
+        let environment = environment.collect::<anyhow::Result<_>>()?;
+        Ok(Capture { command: write(&self.command)?, words, message: message.transpose()?, environment, ..self.clone() })
     }
 
     /// The capture as a message names it.
@@ -1348,12 +1370,14 @@ impl Step {
     }
 
     /// Whether the step runs an ontology command, by itself or in a line a shell runs, or
-    /// holds one that does.
+    /// holds one that does. A line may run one where it names a command only as it runs
+    /// (`$R merge -i a.owl`).
     pub(crate) fn runs_an_ontology_command(&self) -> bool {
         let any = |steps: &[Step]| steps.iter().any(Step::runs_an_ontology_command);
         let in_line = |line: &str| {
             let words = line.split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-' | '.')));
             words.into_iter().any(|word| matches!(word, "robot" | "robot.jar" | "owltools"))
+                || crate::build::recipe::names_a_command_as_it_runs(line)
         };
         match self {
             Step::Op(_) | Step::Partial { .. } | Step::Boundary { .. } => true,
@@ -1638,7 +1662,9 @@ fn op_label(op: &Op) -> String {
         Op::Collapse { threshold, precious, .. } => {
             format!("collapse[t={}, {} precious]", threshold.as_deref().unwrap_or("2"), precious.len())
         }
-        Op::Mint { id_range_name, .. } => format!("mint[{id_range_name}]"),
+        Op::Mint { minted_id_prefix, id_range_name, .. } => {
+            format!("mint[{}]", minted_id_prefix.as_ref().or(id_range_name.as_ref()).map_or("", String::as_str))
+        }
         Op::ExtractUphenoRelations { relations, roots, .. } => {
             format!("extract-upheno-relations[{} rel, {} roots]", relations.len(), roots.len())
         }

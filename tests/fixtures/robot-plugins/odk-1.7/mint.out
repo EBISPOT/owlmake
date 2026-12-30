@@ -1,0 +1,720 @@
+==> 1 <==
+--- temporary.ofn
+24a25
+> Declaration(Class(obo:EX_0000070))
+26d26
+< Declaration(Class(<http://purl.obolibrary.org/temp#0001>))
+89a90,96
+> # Class: obo:EX_0000070 (foie)
+> 
+> AnnotationAssertion(Annotation(rdfs:seeAlso obo:EX_0000070) obo:IAO_0000115 obo:EX_0000070 "A gland.")
+> AnnotationAssertion(rdfs:label obo:EX_0000070 "foie"@fr)
+> AnnotationAssertion(rdfs:label obo:EX_0000070 "liver"@en)
+> SubClassOf(obo:EX_0000070 obo:EX_0000002)
+> 
+94,100d100
+< 
+< # Class: <http://purl.obolibrary.org/temp#0001> (liver)
+< 
+< AnnotationAssertion(Annotation(rdfs:seeAlso <http://purl.obolibrary.org/temp#0001>) obo:IAO_0000115 <http://purl.obolibrary.org/temp#0001> "A gland.")
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "foie"@fr)
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "liver"@en)
+< SubClassOf(<http://purl.obolibrary.org/temp#0001> obo:EX_0000002)
+==> 2 <==
+--- temporary.ofn
+24a25
+> Declaration(Class(obo:EX_0000070))
+26d26
+< Declaration(Class(<http://purl.obolibrary.org/temp#0001>))
+89a90,96
+> # Class: obo:EX_0000070 (foie)
+> 
+> AnnotationAssertion(Annotation(rdfs:seeAlso obo:EX_0000070) obo:IAO_0000115 obo:EX_0000070 "A gland.")
+> AnnotationAssertion(rdfs:label obo:EX_0000070 "foie"@fr)
+> AnnotationAssertion(rdfs:label obo:EX_0000070 "liver"@en)
+> SubClassOf(obo:EX_0000070 obo:EX_0000002)
+> 
+94,100d100
+< 
+< # Class: <http://purl.obolibrary.org/temp#0001> (liver)
+< 
+< AnnotationAssertion(Annotation(rdfs:seeAlso <http://purl.obolibrary.org/temp#0001>) obo:IAO_0000115 <http://purl.obolibrary.org/temp#0001> "A gland.")
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "foie"@fr)
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "liver"@en)
+< SubClassOf(<http://purl.obolibrary.org/temp#0001> obo:EX_0000002)
+==> 3 <==
+failed
+==> 4 <==
+--- temporary.ofn
+24a25
+> Declaration(Class(obo:EX_070))
+26d26
+< Declaration(Class(<http://purl.obolibrary.org/temp#0001>))
+89a90,96
+> # Class: obo:EX_070 (foie)
+> 
+> AnnotationAssertion(Annotation(rdfs:seeAlso obo:EX_070) obo:IAO_0000115 obo:EX_070 "A gland.")
+> AnnotationAssertion(rdfs:label obo:EX_070 "foie"@fr)
+> AnnotationAssertion(rdfs:label obo:EX_070 "liver"@en)
+> SubClassOf(obo:EX_070 obo:EX_0000002)
+> 
+94,100d100
+< 
+< # Class: <http://purl.obolibrary.org/temp#0001> (liver)
+< 
+< AnnotationAssertion(Annotation(rdfs:seeAlso <http://purl.obolibrary.org/temp#0001>) obo:IAO_0000115 <http://purl.obolibrary.org/temp#0001> "A gland.")
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "foie"@fr)
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "liver"@en)
+< SubClassOf(<http://purl.obolibrary.org/temp#0001> obo:EX_0000002)
+==> 5 <==
+failed
+==> 6 <==
+failed
+==> 7 <==
+--- temporary.ofn
+23a24
+> Declaration(Class(obo:EX_0000003))
+26d26
+< Declaration(Class(<http://purl.obolibrary.org/temp#0001>))
+85a86,92
+> # Class: obo:EX_0000003 (liver)
+> 
+> AnnotationAssertion(Annotation(rdfs:seeAlso obo:EX_0000003) obo:IAO_0000115 obo:EX_0000003 "A gland.")
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "foie"@fr)
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "liver"@en)
+> SubClassOf(obo:EX_0000003 obo:EX_0000002)
+> 
+94,100d100
+< 
+< # Class: <http://purl.obolibrary.org/temp#0001> (liver)
+< 
+< AnnotationAssertion(Annotation(rdfs:seeAlso <http://purl.obolibrary.org/temp#0001>) obo:IAO_0000115 <http://purl.obolibrary.org/temp#0001> "A gland.")
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "foie"@fr)
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "liver"@en)
+< SubClassOf(<http://purl.obolibrary.org/temp#0001> obo:EX_0000002)
+==> 8 <==
+failed
+==> 9 <==
+failed
+==> 10 <==
+failed
+==> 11 <==
+--- temporary.ofn
+25c25
+< Declaration(Class(obo:EX_9900001))
+---
+> Declaration(Class(obo:EX_0000080))
+90c90
+< # Class: obo:EX_9900001 (new part)
+---
+> # Class: obo:EX_0000080 (new part)
+92,93c92,93
+< AnnotationAssertion(rdfs:label obo:EX_9900001 "new part")
+< SubClassOf(obo:EX_9900001 ObjectSomeValuesFrom(<http://example.org/tmp/x1> obo:EX_0000001))
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000080 "new part")
+> SubClassOf(obo:EX_0000080 ObjectSomeValuesFrom(<http://example.org/tmp/x1> obo:EX_0000001))
+==> 12 <==
+--- temporary.ofn
+25c25
+< Declaration(Class(obo:EX_9900001))
+---
+> Declaration(Class(obo:EX_0000070))
+90c90
+< # Class: obo:EX_9900001 (new part)
+---
+> # Class: obo:EX_0000070 (new part)
+92,93c92,93
+< AnnotationAssertion(rdfs:label obo:EX_9900001 "new part")
+< SubClassOf(obo:EX_9900001 ObjectSomeValuesFrom(<http://example.org/tmp/x1> obo:EX_0000001))
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000070 "new part")
+> SubClassOf(obo:EX_0000070 ObjectSomeValuesFrom(<http://example.org/tmp/x1> obo:EX_0000001))
+==> 13 <==
+--- temporary.ofn
+24a25
+> Declaration(Class(obo:EX_0000070))
+31a33
+> Declaration(AnnotationProperty(obo:IAO_0100001))
+89a92,98
+> # Class: obo:EX_0000070 (foie)
+> 
+> AnnotationAssertion(Annotation(rdfs:seeAlso obo:EX_0000070) obo:IAO_0000115 obo:EX_0000070 "A gland.")
+> AnnotationAssertion(rdfs:label obo:EX_0000070 "foie"@fr)
+> AnnotationAssertion(rdfs:label obo:EX_0000070 "liver"@en)
+> SubClassOf(obo:EX_0000070 obo:EX_0000002)
+> 
+95c104
+< # Class: <http://purl.obolibrary.org/temp#0001> (liver)
+---
+> # Class: <http://purl.obolibrary.org/temp#0001> (foie)
+97c106
+< AnnotationAssertion(Annotation(rdfs:seeAlso <http://purl.obolibrary.org/temp#0001>) obo:IAO_0000115 <http://purl.obolibrary.org/temp#0001> "A gland.")
+---
+> AnnotationAssertion(obo:IAO_0100001 <http://purl.obolibrary.org/temp#0001> obo:EX_0000070)
+99,100c108
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "liver"@en)
+< SubClassOf(<http://purl.obolibrary.org/temp#0001> obo:EX_0000002)
+---
+> AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/temp#0001> "true"^^xsd:boolean)
+==> 14 <==
+--- temporary.ofn
+24a25
+> Declaration(Class(obo:EX_0000070))
+26d26
+< Declaration(Class(<http://purl.obolibrary.org/temp#0001>))
+89a90,97
+> # Class: obo:EX_0000070 (foie)
+> 
+> AnnotationAssertion(Annotation(rdfs:seeAlso obo:EX_0000070) obo:IAO_0000115 obo:EX_0000070 "A gland.")
+> AnnotationAssertion(obo:IAO_0000233 obo:EX_0000070 <http://purl.obolibrary.org/temp#0001>)
+> AnnotationAssertion(rdfs:label obo:EX_0000070 "foie"@fr)
+> AnnotationAssertion(rdfs:label obo:EX_0000070 "liver"@en)
+> SubClassOf(obo:EX_0000070 obo:EX_0000002)
+> 
+94,100d101
+< 
+< # Class: <http://purl.obolibrary.org/temp#0001> (liver)
+< 
+< AnnotationAssertion(Annotation(rdfs:seeAlso <http://purl.obolibrary.org/temp#0001>) obo:IAO_0000115 <http://purl.obolibrary.org/temp#0001> "A gland.")
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "foie"@fr)
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "liver"@en)
+< SubClassOf(<http://purl.obolibrary.org/temp#0001> obo:EX_0000002)
+==> 15 <==
+--- temporary.ofn
+24a25
+> Declaration(Class(obo:EX_0000070))
+31a33
+> Declaration(AnnotationProperty(obo:IAO_0100001))
+89a92,99
+> # Class: obo:EX_0000070 (foie)
+> 
+> AnnotationAssertion(Annotation(rdfs:seeAlso obo:EX_0000070) obo:IAO_0000115 obo:EX_0000070 "A gland.")
+> AnnotationAssertion(obo:IAO_0000233 obo:EX_0000070 <http://purl.obolibrary.org/temp#0001>)
+> AnnotationAssertion(rdfs:label obo:EX_0000070 "foie"@fr)
+> AnnotationAssertion(rdfs:label obo:EX_0000070 "liver"@en)
+> SubClassOf(obo:EX_0000070 obo:EX_0000002)
+> 
+95c105
+< # Class: <http://purl.obolibrary.org/temp#0001> (liver)
+---
+> # Class: <http://purl.obolibrary.org/temp#0001> (foie)
+97c107
+< AnnotationAssertion(Annotation(rdfs:seeAlso <http://purl.obolibrary.org/temp#0001>) obo:IAO_0000115 <http://purl.obolibrary.org/temp#0001> "A gland.")
+---
+> AnnotationAssertion(obo:IAO_0100001 <http://purl.obolibrary.org/temp#0001> obo:EX_0000070)
+99,100c109
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "liver"@en)
+< SubClassOf(<http://purl.obolibrary.org/temp#0001> obo:EX_0000002)
+---
+> AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/temp#0001> "true"^^xsd:boolean)
+==> 16 <==
+--- temporary.ofn
+24a25
+> Declaration(Class(obo:EX_0000070))
+26d26
+< Declaration(Class(<http://purl.obolibrary.org/temp#0001>))
+31a32
+> Declaration(AnnotationProperty(<rdfs:seeAlso>))
+89a91,98
+> # Class: obo:EX_0000070 (foie)
+> 
+> AnnotationAssertion(Annotation(rdfs:seeAlso obo:EX_0000070) obo:IAO_0000115 obo:EX_0000070 "A gland.")
+> AnnotationAssertion(rdfs:label obo:EX_0000070 "foie"@fr)
+> AnnotationAssertion(rdfs:label obo:EX_0000070 "liver"@en)
+> AnnotationAssertion(<rdfs:seeAlso> obo:EX_0000070 <http://purl.obolibrary.org/temp#0001>)
+> SubClassOf(obo:EX_0000070 obo:EX_0000002)
+> 
+94,100d102
+< 
+< # Class: <http://purl.obolibrary.org/temp#0001> (liver)
+< 
+< AnnotationAssertion(Annotation(rdfs:seeAlso <http://purl.obolibrary.org/temp#0001>) obo:IAO_0000115 <http://purl.obolibrary.org/temp#0001> "A gland.")
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "foie"@fr)
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "liver"@en)
+< SubClassOf(<http://purl.obolibrary.org/temp#0001> obo:EX_0000002)
+==> 17 <==
+--- temporary.ofn
+24a25
+> Declaration(Class(obo:EX_0000070))
+31a33
+> Declaration(AnnotationProperty(obo:IAO_0100001))
+90c92
+< # Class: obo:EX_9900001 (new part)
+---
+> # Class: obo:EX_0000070 (new part)
+92,93c94,101
+< AnnotationAssertion(rdfs:label obo:EX_9900001 "new part")
+< SubClassOf(obo:EX_9900001 ObjectSomeValuesFrom(<http://example.org/tmp/x1> obo:EX_0000001))
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000070 "new part")
+> SubClassOf(obo:EX_0000070 ObjectSomeValuesFrom(<http://example.org/tmp/x1> obo:EX_0000001))
+> 
+> # Class: obo:EX_9900001 (obsolete new part)
+> 
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_9900001 obo:EX_0000070)
+> AnnotationAssertion(rdfs:label obo:EX_9900001 "obsolete new part")
+> AnnotationAssertion(owl:deprecated obo:EX_9900001 "true"^^xsd:boolean)
+==> 18 <==
+--- temporary.ofn
+27a28
+> Declaration(Annotation(rdfs:comment "to be named") ObjectProperty(obo:EX_0000070))
+31a33
+> Declaration(AnnotationProperty(obo:IAO_0100001))
+38a41
+> AnnotationAssertion(obo:IAO_0100001 <http://example.org/tmp/x1> obo:EX_0000070)
+39a43,48
+> AnnotationAssertion(owl:deprecated <http://example.org/tmp/x1> "true"^^xsd:boolean)
+> 
+> # Object Property: obo:EX_0000070 (partie de)
+> 
+> AnnotationAssertion(obo:IAO_0000233 obo:EX_0000070 <http://example.org/tmp/x1>)
+> AnnotationAssertion(rdfs:label obo:EX_0000070 "partie de"@fr)
+93c102
+< SubClassOf(obo:EX_9900001 ObjectSomeValuesFrom(<http://example.org/tmp/x1> obo:EX_0000001))
+---
+> SubClassOf(obo:EX_9900001 ObjectSomeValuesFrom(obo:EX_0000070 obo:EX_0000001))
+==> 19 <==
+--- temporary.ofn
+20d19
+< Declaration(Class(<http://example.org/punned/a>))
+24a24
+> Declaration(Class(obo:EX_0000071))
+28c28
+< Declaration(NamedIndividual(<http://example.org/punned/a>))
+---
+> Declaration(NamedIndividual(obo:EX_0000071))
+66,69d65
+< # Class: <http://example.org/punned/a> (punned)
+< 
+< AnnotationAssertion(rdfs:label <http://example.org/punned/a> "punned")
+< 
+89a86,89
+> # Class: obo:EX_0000071 (punned)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_0000071 "punned")
+> 
+107c107
+< # Individual: <http://example.org/punned/a> (punned)
+---
+> # Individual: obo:EX_0000071 (punned)
+109c109
+< ClassAssertion(obo:EX_0000001 <http://example.org/punned/a>)
+---
+> ClassAssertion(obo:EX_0000001 obo:EX_0000071)
+==> 20 <==
+--- temporary.ofn
+24a25
+> Declaration(Class(obo:EX_0000071))
+28a30
+> Declaration(NamedIndividual(obo:EX_0000071))
+31a34
+> Declaration(AnnotationProperty(obo:IAO_0100001))
+66c69
+< # Class: <http://example.org/punned/a> (punned)
+---
+> # Class: <http://example.org/punned/a> (obsolete punned)
+68c71,73
+< AnnotationAssertion(rdfs:label <http://example.org/punned/a> "punned")
+---
+> AnnotationAssertion(obo:IAO_0100001 <http://example.org/punned/a> obo:EX_0000071)
+> AnnotationAssertion(rdfs:label <http://example.org/punned/a> "obsolete punned")
+> AnnotationAssertion(owl:deprecated <http://example.org/punned/a> "true"^^xsd:boolean)
+89a95,98
+> # Class: obo:EX_0000071 (punned)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_0000071 "punned")
+> 
+107c116
+< # Individual: <http://example.org/punned/a> (punned)
+---
+> # Individual: obo:EX_0000071 (punned)
+109c118
+< ClassAssertion(obo:EX_0000001 <http://example.org/punned/a>)
+---
+> ClassAssertion(obo:EX_0000001 obo:EX_0000071)
+==> 21 <==
+--- temporary.ofn
+==> 22 <==
+--- temporary.ofn
+15d14
+< Declaration(Class(<http://example.org/bare/a>))
+24a24
+> Declaration(Class(obo:EX_0000070))
+31a32
+> Declaration(AnnotationProperty(obo:IAO_0100001))
+88c89
+< SubClassOf(obo:EX_0000004 <http://example.org/bare/a>)
+---
+> SubClassOf(obo:EX_0000004 obo:EX_0000070)
+111a113,114
+> AnnotationAssertion(obo:IAO_0100001 <http://example.org/bare/a> obo:EX_0000070)
+> AnnotationAssertion(owl:deprecated <http://example.org/bare/a> "true"^^xsd:boolean)
+==> 23 <==
+--- temporary.ofn
+24a25
+> Declaration(Class(obo:EX_0000070))
+31a33
+> Declaration(AnnotationProperty(obo:IAO_0100001))
+70c72
+< # Class: <http://example.org/two/a> (twice)
+---
+> # Class: <http://example.org/two/a> (obsolete twice)
+72c74,76
+< AnnotationAssertion(Annotation(rdfs:comment "said twice") rdfs:label <http://example.org/two/a> "twice"@en)
+---
+> AnnotationAssertion(obo:IAO_0100001 <http://example.org/two/a> obo:EX_0000070)
+> AnnotationAssertion(rdfs:label <http://example.org/two/a> "obsolete twice"@en)
+> AnnotationAssertion(owl:deprecated <http://example.org/two/a> "true"^^xsd:boolean)
+88a93,96
+> 
+> # Class: obo:EX_0000070 (twice)
+> 
+> AnnotationAssertion(Annotation(rdfs:comment "said twice") rdfs:label obo:EX_0000070 "twice"@en)
+==> 24 <==
+--- temporary.ofn
+24a25
+> Declaration(Class(obo:EX_0000070))
+31a33
+> Declaration(AnnotationProperty(obo:IAO_0100001))
+47c49
+< # Class: <http://example.org/gone/a> (obsolete gone)
+---
+> # Class: <http://example.org/gone/a> (obsolete obsolete gone)
+49c51,52
+< AnnotationAssertion(rdfs:label <http://example.org/gone/a> "obsolete gone")
+---
+> AnnotationAssertion(obo:IAO_0100001 <http://example.org/gone/a> obo:EX_0000070)
+> AnnotationAssertion(rdfs:label <http://example.org/gone/a> "obsolete obsolete gone")
+88a92,96
+> 
+> # Class: obo:EX_0000070 (obsolete gone)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_0000070 "obsolete gone")
+> AnnotationAssertion(owl:deprecated obo:EX_0000070 "true"^^xsd:boolean)
+==> 25 <==
+--- temporary.ofn
+29a30
+> Declaration(AnnotationProperty(obo:EX_0000070))
+31a33,42
+> Declaration(AnnotationProperty(obo:IAO_0100001))
+> ############################
+> #   Annotation Properties
+> ############################
+> 
+> # Annotation Property: <http://example.org/noted/p> (<http://example.org/noted/p>)
+> 
+> AnnotationAssertion(obo:IAO_0100001 <http://example.org/noted/p> obo:EX_0000070)
+> AnnotationAssertion(owl:deprecated <http://example.org/noted/p> "true"^^xsd:boolean)
+> 
+80c91
+< AnnotationAssertion(<http://example.org/noted/p> obo:EX_0000002 "noted")
+---
+> AnnotationAssertion(obo:EX_0000070 obo:EX_0000002 "noted")
+==> 26 <==
+--- temporary.ofn
+==> 27 <==
+failed
+==> 28 <==
+--- temporary.ofn
+17,19d16
+< Declaration(Class(<http://example.org/many/100>))
+< Declaration(Class(<http://example.org/many/20>))
+< Declaration(Class(<http://example.org/many/3>))
+24a22,24
+> Declaration(Class(obo:EX_0000070))
+> Declaration(Class(obo:EX_0000071))
+> Declaration(Class(obo:EX_0000072))
+52,65d51
+< # Class: <http://example.org/many/100> (a hundred)
+< 
+< AnnotationAssertion(rdfs:label <http://example.org/many/100> "a hundred")
+< 
+< # Class: <http://example.org/many/20> (twenty)
+< 
+< AnnotationAssertion(rdfs:label <http://example.org/many/20> "twenty")
+< SubClassOf(<http://example.org/many/20> <http://example.org/many/100>)
+< 
+< # Class: <http://example.org/many/3> (three)
+< 
+< AnnotationAssertion(rdfs:label <http://example.org/many/3> "three")
+< SubClassOf(<http://example.org/many/3> <http://example.org/many/20>)
+< 
+88a75,88
+> 
+> # Class: obo:EX_0000070 (a hundred)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_0000070 "a hundred")
+> 
+> # Class: obo:EX_0000071 (twenty)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_0000071 "twenty")
+> SubClassOf(obo:EX_0000071 obo:EX_0000070)
+> 
+> # Class: obo:EX_0000072 (three)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_0000072 "three")
+> SubClassOf(obo:EX_0000072 obo:EX_0000071)
+==> 29 <==
+--- temporary.ofn
+24a25,27
+> Declaration(Class(obo:EX_0000070))
+> Declaration(Class(obo:EX_0000071))
+> Declaration(Class(obo:EX_0000072))
+31a35
+> Declaration(AnnotationProperty(obo:IAO_0100001))
+52c56
+< # Class: <http://example.org/many/100> (a hundred)
+---
+> # Class: <http://example.org/many/100> (obsolete a hundred)
+54c58,60
+< AnnotationAssertion(rdfs:label <http://example.org/many/100> "a hundred")
+---
+> AnnotationAssertion(obo:IAO_0100001 <http://example.org/many/100> obo:EX_0000070)
+> AnnotationAssertion(rdfs:label <http://example.org/many/100> "obsolete a hundred")
+> AnnotationAssertion(owl:deprecated <http://example.org/many/100> "true"^^xsd:boolean)
+56c62
+< # Class: <http://example.org/many/20> (twenty)
+---
+> # Class: <http://example.org/many/20> (obsolete twenty)
+58,59c64,66
+< AnnotationAssertion(rdfs:label <http://example.org/many/20> "twenty")
+< SubClassOf(<http://example.org/many/20> <http://example.org/many/100>)
+---
+> AnnotationAssertion(obo:IAO_0100001 <http://example.org/many/20> obo:EX_0000071)
+> AnnotationAssertion(rdfs:label <http://example.org/many/20> "obsolete twenty")
+> AnnotationAssertion(owl:deprecated <http://example.org/many/20> "true"^^xsd:boolean)
+61c68
+< # Class: <http://example.org/many/3> (three)
+---
+> # Class: <http://example.org/many/3> (obsolete three)
+63,64c70,72
+< AnnotationAssertion(rdfs:label <http://example.org/many/3> "three")
+< SubClassOf(<http://example.org/many/3> <http://example.org/many/20>)
+---
+> AnnotationAssertion(obo:IAO_0100001 <http://example.org/many/3> obo:EX_0000072)
+> AnnotationAssertion(rdfs:label <http://example.org/many/3> "obsolete three")
+> AnnotationAssertion(owl:deprecated <http://example.org/many/3> "true"^^xsd:boolean)
+88a97,110
+> 
+> # Class: obo:EX_0000070 (a hundred)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_0000070 "a hundred")
+> 
+> # Class: obo:EX_0000071 (twenty)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_0000071 "twenty")
+> SubClassOf(obo:EX_0000071 obo:EX_0000070)
+> 
+> # Class: obo:EX_0000072 (three)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_0000072 "three")
+> SubClassOf(obo:EX_0000072 obo:EX_0000071)
+==> 30 <==
+failed
+==> 31 <==
+--- temporary.ofn
+24a25
+> Declaration(Class(obo:EX_0000070))
+26d26
+< Declaration(Class(<http://purl.obolibrary.org/temp#0001>))
+89a90,96
+> # Class: obo:EX_0000070 (foie)
+> 
+> AnnotationAssertion(Annotation(rdfs:seeAlso obo:EX_0000070) obo:IAO_0000115 obo:EX_0000070 "A gland.")
+> AnnotationAssertion(rdfs:label obo:EX_0000070 "foie"@fr)
+> AnnotationAssertion(rdfs:label obo:EX_0000070 "liver"@en)
+> SubClassOf(obo:EX_0000070 obo:EX_0000002)
+> 
+94,100d100
+< 
+< # Class: <http://purl.obolibrary.org/temp#0001> (liver)
+< 
+< AnnotationAssertion(Annotation(rdfs:seeAlso <http://purl.obolibrary.org/temp#0001>) obo:IAO_0000115 <http://purl.obolibrary.org/temp#0001> "A gland.")
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "foie"@fr)
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "liver"@en)
+< SubClassOf(<http://purl.obolibrary.org/temp#0001> obo:EX_0000002)
+==> 32 <==
+failed
+==> 33 <==
+failed
+==> 34 <==
+failed
+==> 35 <==
+--- temporary.ofn
+24a25
+> Declaration(Class(obo:EX_00400))
+26d26
+< Declaration(Class(<http://purl.obolibrary.org/temp#0001>))
+89a90,96
+> # Class: obo:EX_00400 (liver)
+> 
+> AnnotationAssertion(Annotation(rdfs:seeAlso obo:EX_00400) obo:IAO_0000115 obo:EX_00400 "A gland.")
+> AnnotationAssertion(rdfs:label obo:EX_00400 "foie"@fr)
+> AnnotationAssertion(rdfs:label obo:EX_00400 "liver"@en)
+> SubClassOf(obo:EX_00400 obo:EX_0000002)
+> 
+94,100d100
+< 
+< # Class: <http://purl.obolibrary.org/temp#0001> (liver)
+< 
+< AnnotationAssertion(Annotation(rdfs:seeAlso <http://purl.obolibrary.org/temp#0001>) obo:IAO_0000115 <http://purl.obolibrary.org/temp#0001> "A gland.")
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "foie"@fr)
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "liver"@en)
+< SubClassOf(<http://purl.obolibrary.org/temp#0001> obo:EX_0000002)
+==> 36 <==
+--- temporary.ofn
+24a25
+> Declaration(Class(obo:EX_00400))
+31a33
+> Declaration(AnnotationProperty(obo:IAO_0100001))
+90c92
+< # Class: obo:EX_9900001 (new part)
+---
+> # Class: obo:EX_00400 (new part)
+92,93c94,101
+< AnnotationAssertion(rdfs:label obo:EX_9900001 "new part")
+< SubClassOf(obo:EX_9900001 ObjectSomeValuesFrom(<http://example.org/tmp/x1> obo:EX_0000001))
+---
+> AnnotationAssertion(rdfs:label obo:EX_00400 "new part")
+> SubClassOf(obo:EX_00400 ObjectSomeValuesFrom(<http://example.org/tmp/x1> obo:EX_0000001))
+> 
+> # Class: obo:EX_9900001 (obsolete new part)
+> 
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_9900001 obo:EX_00400)
+> AnnotationAssertion(rdfs:label obo:EX_9900001 "obsolete new part")
+> AnnotationAssertion(owl:deprecated obo:EX_9900001 "true"^^xsd:boolean)
+==> 37 <==
+failed
+==> 38 <==
+--- temporary.ofn
+24a25
+> Declaration(Class(obo:EX_0000400))
+26d26
+< Declaration(Class(<http://purl.obolibrary.org/temp#0001>))
+89a90,96
+> # Class: obo:EX_0000400 (liver)
+> 
+> AnnotationAssertion(Annotation(rdfs:seeAlso obo:EX_0000400) obo:IAO_0000115 obo:EX_0000400 "A gland.")
+> AnnotationAssertion(rdfs:label obo:EX_0000400 "foie"@fr)
+> AnnotationAssertion(rdfs:label obo:EX_0000400 "liver"@en)
+> SubClassOf(obo:EX_0000400 obo:EX_0000002)
+> 
+94,100d100
+< 
+< # Class: <http://purl.obolibrary.org/temp#0001> (liver)
+< 
+< AnnotationAssertion(Annotation(rdfs:seeAlso <http://purl.obolibrary.org/temp#0001>) obo:IAO_0000115 <http://purl.obolibrary.org/temp#0001> "A gland.")
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "foie"@fr)
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "liver"@en)
+< SubClassOf(<http://purl.obolibrary.org/temp#0001> obo:EX_0000002)
+==> 39 <==
+--- temporary.ofn
+24a25
+> Declaration(Class(obo:EX_0000070))
+26d26
+< Declaration(Class(<http://purl.obolibrary.org/temp#0001>))
+89a90,96
+> # Class: obo:EX_0000070 (foie)
+> 
+> AnnotationAssertion(Annotation(rdfs:seeAlso obo:EX_0000070) obo:IAO_0000115 obo:EX_0000070 "A gland.")
+> AnnotationAssertion(rdfs:label obo:EX_0000070 "foie"@fr)
+> AnnotationAssertion(rdfs:label obo:EX_0000070 "liver"@en)
+> SubClassOf(obo:EX_0000070 obo:EX_0000002)
+> 
+94,100d100
+< 
+< # Class: <http://purl.obolibrary.org/temp#0001> (liver)
+< 
+< AnnotationAssertion(Annotation(rdfs:seeAlso <http://purl.obolibrary.org/temp#0001>) obo:IAO_0000115 <http://purl.obolibrary.org/temp#0001> "A gland.")
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "foie"@fr)
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "liver"@en)
+< SubClassOf(<http://purl.obolibrary.org/temp#0001> obo:EX_0000002)
+==> 40 <==
+failed
+==> 41 <==
+failed
+==> 42 <==
+--- temporary.ofn
+24a25
+> Declaration(Class(obo:EX_0000070))
+26d26
+< Declaration(Class(<http://purl.obolibrary.org/temp#0001>))
+89a90,96
+> # Class: obo:EX_0000070 (foie)
+> 
+> AnnotationAssertion(Annotation(rdfs:seeAlso obo:EX_0000070) obo:IAO_0000115 obo:EX_0000070 "A gland.")
+> AnnotationAssertion(rdfs:label obo:EX_0000070 "foie"@fr)
+> AnnotationAssertion(rdfs:label obo:EX_0000070 "liver"@en)
+> SubClassOf(obo:EX_0000070 obo:EX_0000002)
+> 
+94,100d100
+< 
+< # Class: <http://purl.obolibrary.org/temp#0001> (liver)
+< 
+< AnnotationAssertion(Annotation(rdfs:seeAlso <http://purl.obolibrary.org/temp#0001>) obo:IAO_0000115 <http://purl.obolibrary.org/temp#0001> "A gland.")
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "foie"@fr)
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "liver"@en)
+< SubClassOf(<http://purl.obolibrary.org/temp#0001> obo:EX_0000002)
+==> 43 <==
+failed
+==> 44 <==
+failed
+==> 45 <==
+--- temporary-importing.ofn
+17c17
+< Declaration(Class(<http://purl.obolibrary.org/temp#0001>))
+---
+> Declaration(Class(obo:EX_0000021))
+24c24
+< # Class: <http://purl.obolibrary.org/temp#0001> (liver)
+---
+> # Class: obo:EX_0000021 (liver)
+26,27c26,27
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "liver"@en)
+< SubClassOf(<http://purl.obolibrary.org/temp#0001> obo:EX_0000020)
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000021 "liver"@en)
+> SubClassOf(obo:EX_0000021 obo:EX_0000020)
+==> 46 <==
+--- temporary-importing.ofn
+16a17
+> Declaration(Class(obo:EX_0000070))
+17a19
+> Declaration(AnnotationProperty(obo:IAO_0100001))
+24c26
+< # Class: <http://purl.obolibrary.org/temp#0001> (liver)
+---
+> # Class: obo:EX_0000070 (liver)
+26,27c28,35
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "liver"@en)
+< SubClassOf(<http://purl.obolibrary.org/temp#0001> obo:EX_0000020)
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000070 "liver"@en)
+> SubClassOf(obo:EX_0000070 obo:EX_0000020)
+> 
+> # Class: <http://purl.obolibrary.org/temp#0001> (obsolete liver)
+> 
+> AnnotationAssertion(obo:IAO_0100001 <http://purl.obolibrary.org/temp#0001> obo:EX_0000070)
+> AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "obsolete liver"@en)
+> AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/temp#0001> "true"^^xsd:boolean)
+==> 47 <==
+failed
+==> 48 <==
+--- temporary-importing.ofn
+17c17
+< Declaration(Class(<http://purl.obolibrary.org/temp#0001>))
+---
+> Declaration(Class(obo:IM_0000004))
+24c24
+< # Class: <http://purl.obolibrary.org/temp#0001> (liver)
+---
+> # Class: obo:IM_0000004 (liver)
+26,27c26,27
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/temp#0001> "liver"@en)
+< SubClassOf(<http://purl.obolibrary.org/temp#0001> obo:EX_0000020)
+---
+> AnnotationAssertion(rdfs:label obo:IM_0000004 "liver"@en)
+> SubClassOf(obo:IM_0000004 obo:EX_0000020)
+==> 49 <==
+failed

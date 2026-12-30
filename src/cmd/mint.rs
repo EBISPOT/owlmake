@@ -1,27 +1,48 @@
-//! `mint` — allocate definitive IDs for temporary ones (KGCL `kgcl:mint`, the
-//! `allocate-definitive-ids` target).
+//! `kgcl:mint` — give the entities with temporary IDs definitive ones (the
+//! `allocate-definitive-ids` target of an edit file).
 //!
 //! CL's release process lets editors add terms with *temporary* IDs under a
 //! reserved prefix (`…/CL_99xxxxx`). A CI job then rewrites each temporary IRI to
-//! the next free *definitive* ID drawn from a named block in the repo's
-//! `*-idranges.owl` file (for CL, the `Automation` range `[20000, 120000)`), and
-//! reserializes: `mint` rewrites the IRIs, then passes the model on to a chained
-//! `convert` that writes the OFN back over the edit file.
+//! the next free *definitive* ID and reserializes: `mint` rewrites the IRIs, then
+//! passes the model on to a chained `convert` that writes the OFN back over the
+//! edit file.
+//!
+//! The definitive IDs are those of the range that `--minted-id-prefix` and
+//! `--min-id` state, or of one that an ID policy (`*-idranges.owl`) allocates: for
+//! CL, `Automation`, `[20000, 120000)`. With `--keep-deprecated` a temporary term
+//! stays, as a deprecated one that its replacement stands for, and with
+//! `--minted-from-property` the replacement says which it was.
 //!
 //! Allocation is deterministic: temporary IRIs are taken in ascending numeric
-//! order and assigned the lowest free IDs in the range (skipping any already used
-//! anywhere in the ontology). Which definitive ID a given temporary IRI receives
-//! is owlmake's own choice — the target runs only in CI and commits its own
-//! output, so determinism and non-collision are what the repo depends on, not one
-//! particular pairing.
+//! order and assigned the lowest free IDs in the range (skipping any an entity of
+//! the ontology has, and in a build as ODK 1.7 one of its imports). Which
+//! definitive ID a given temporary IRI receives is owlmake's own choice — the
+//! target runs only in CI and commits its own output, so determinism and
+//! non-collision are what the repo depends on, not one particular pairing. One
+//! that is several entities, a class and an individual, is given an ID for each
+//! and has the last.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Result};
 use clap::Args as ClapArgs;
+use horned_owl::model::{AnnotatedComponent, AnnotationSubject, AnnotationValue, Component, Literal, RcStr};
 
+use crate::changes::Change;
+use crate::io::entities;
+use crate::kgcl::{apply, ids};
 use crate::model::Model;
+use crate::sssom::release::Release;
+
+/// What a temporary IRI begins with where nothing else is said.
+pub(crate) const TEMPORARY: &str = "http://purl.obolibrary.org/temp#";
+/// Whose range is taken where none is named.
+const OWNER: &str = "auto-minter";
+const LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
+const DEPRECATED: &str = "http://www.w3.org/2002/07/owl#deprecated";
+const REPLACED_BY: &str = "http://purl.obolibrary.org/obo/IAO_0100001";
+const BOOLEAN: &str = "http://www.w3.org/2001/XMLSchema#boolean";
 
 #[derive(ClapArgs)]
 pub struct Args {
@@ -31,19 +52,39 @@ pub struct Args {
     pub output: Option<PathBuf>,
     #[arg(short, long)]
     pub format: Option<String>,
-    /// IRI prefix that marks a temporary ID (KGCL `--temp-id-prefix`), e.g.
+    /// IRI prefix that marks a temporary ID, e.g.
     /// `http://purl.obolibrary.org/obo/CL_99`. Every entity whose IRI starts with
-    /// this prefix is reassigned a definitive ID.
-    #[arg(long = "temp-id-prefix", value_name = "IRI")]
+    /// this prefix is given a definitive ID.
+    #[arg(long, value_name = "IRI", default_value = TEMPORARY)]
     pub temp_id_prefix: String,
-    /// Name (the `allocatedto` owner) of the ID range to draw definitive IDs from,
-    /// e.g. `Automation` (KGCL `--id-range-name`).
-    #[arg(long = "id-range-name", value_name = "NAME")]
-    pub id_range_name: String,
-    /// The `*-idranges.owl` file. Defaults to the single `*-idranges.owl` sitting
-    /// next to the input file (or in the current directory when piped).
-    #[arg(long = "id-ranges", value_name = "FILE")]
-    pub id_ranges: Option<PathBuf>,
+    /// What the IRI of a definitive ID begins with, for a range that no ID policy
+    /// states. Needs `--min-id`.
+    #[arg(long, value_name = "IRI")]
+    pub minted_id_prefix: Option<String>,
+    /// The first number of the range that `--minted-id-prefix` is for.
+    #[arg(long, value_name = "NUMBER", allow_negative_numbers = true)]
+    pub min_id: Option<i64>,
+    /// The number above the last one of that range (default: 1000 numbers).
+    #[arg(long, value_name = "NUMBER", allow_negative_numbers = true)]
+    pub max_id: Option<i64>,
+    /// How many digits an ID of that range has (default: 7).
+    #[arg(long, value_name = "DIGITS")]
+    pub pad_width: Option<usize>,
+    /// The ID policy to draw definitive IDs from. Defaults to the one
+    /// `*-idranges.owl` in the folder the command runs in.
+    #[arg(long, value_name = "FILE")]
+    pub id_range_file: Option<PathBuf>,
+    /// Name (the `allocatedto` owner) of the ID range of that policy, e.g.
+    /// `Automation` (default: `auto-minter`).
+    #[arg(long, value_name = "NAME")]
+    pub id_range_name: Option<String>,
+    /// The annotation property that links a definitive ID to the temporary one it
+    /// replaces, as an IRI.
+    #[arg(long, value_name = "IRI")]
+    pub minted_from_property: Option<String>,
+    /// Keep the temporary terms, as deprecated ones.
+    #[arg(long)]
+    pub keep_deprecated: bool,
 
     #[command(flatten)]
     pub common: crate::cmd::CommonArgs,
@@ -70,76 +111,125 @@ pub fn step(piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     // the executor has already supplied it.
     let mut model = crate::cmd::take_or_load_no_imports(piped, args.input.as_deref(), &args.common)?;
     args.common.apply(&mut model)?;
-
-    let used_iris = all_iris(&model);
-
-    // The temporary entities to reallocate, ascending by their numeric suffix so
-    // the assignment is deterministic.
-    let mut temp: Vec<String> =
-        used_iris.iter().filter(|i| i.starts_with(&args.temp_id_prefix)).cloned().collect();
-    temp.sort_by(|a, b| suffix_num(a).cmp(&suffix_num(b)).then_with(|| a.cmp(b)));
+    let range = range(args)?;
 
     // The in-memory ontology is an unordered set, so recover the source file's
     // `Import(...)` order from its text and preserve it on output — reserialising
     // the edit file must not reshuffle its imports.
     let import_order = source_import_order(args.input.as_deref());
 
-    if temp.is_empty() {
-        status!("mint: no IRIs under `{}` — nothing to allocate", args.temp_id_prefix);
-        model.import_order = import_order;
-        crate::cmd::maybe_save(&mut model, args.output.as_deref(), args.format.as_deref())?;
-        return Ok(Some(model));
+    let mut taken = apply::names(&model);
+    if Release::current() >= Release::V1_7 {
+        taken.extend(entities::of_the_imports(&model).map(|(_, iri)| iri));
     }
+    let entities = entities::signature(&model).into_iter().map(|(_, iri)| iri);
+    let mut temporary: Vec<String> = entities.filter(|iri| iri.starts_with(&args.temp_id_prefix)).collect();
+    temporary.sort_by(|a, b| suffix_num(a).cmp(&suffix_num(b)).then_with(|| a.cmp(b)));
 
-    // The definitive-ID namespace is the temp prefix with its trailing digits
-    // dropped (`…/CL_99` → `…/CL_`); the zero-padding width is the temp IRIs' own
-    // numeric-suffix length (CL: 7, i.e. `CL_0020000`).
-    let id_prefix = args.temp_id_prefix.trim_end_matches(|c: char| c.is_ascii_digit()).to_string();
-    let width = digits_after(&temp[0], &id_prefix).len().max(1);
-
-    // Numbers already taken in that namespace, so a definitive ID never collides.
-    let mut used_nums: HashSet<i64> = used_iris
-        .iter()
-        .filter_map(|i| digits_after_opt(i, &id_prefix))
-        .filter_map(|d| d.parse::<i64>().ok())
-        .collect();
-
-    let (low, high) = range_bounds(args)?;
-
-    // Assign the lowest free ID in the range to each temporary entity in turn.
-    let mut map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-    let mut next = low;
-    for iri in &temp {
-        while used_nums.contains(&next) {
-            next += 1;
-        }
-        if next > high {
+    let mut map: HashMap<String, String> = HashMap::new();
+    let mut free = range.iris().filter(|iri| !taken.contains(iri));
+    for iri in &temporary {
+        let Some(definitive) = free.next() else {
             bail!(
-                "mint: ID range `{}` [{}..={}] is exhausted — {} temporary ID(s) still unallocated",
-                args.id_range_name,
-                low,
-                high,
-                temp.len() - map.len()
+                "mint: the range of IDs [{}..={}] is exhausted — {} temporary ID(s) still unallocated",
+                range.low,
+                range.high,
+                temporary.len() - map.len()
             );
-        }
-        let definitive = format!("{id_prefix}{next:0width$}");
-        used_nums.insert(next);
+        };
         map.insert(iri.clone(), definitive);
-        next += 1;
     }
+    status!("mint: allocated {} definitive ID(s) of `{}` [{}..={}]", map.len(), range.prefix, range.low, range.high);
 
-    status!(
-        "mint: allocated {} definitive ID(s) from `{}` [{}..={}]",
-        map.len(),
-        args.id_range_name,
-        low,
-        high
-    );
+    let added = said_of_the_temporary(&model, &map, args);
+    let mut model = crate::cmd::rename::rename_model(model, &map)?;
+    crate::changes::make(&mut model, added);
+    model.import_order = import_order;
+    crate::cmd::maybe_save(&mut model, args.output.as_deref(), args.format.as_deref())?;
+    Ok(Some(model))
+}
 
-    let mut renamed = crate::cmd::rename::rename_model(model, &map)?;
-    renamed.import_order = import_order;
-    crate::cmd::maybe_save(&mut renamed, args.output.as_deref(), args.format.as_deref())?;
-    Ok(Some(renamed))
+/// The range the definitive IDs are of.
+fn range(args: &Args) -> Result<ids::Range> {
+    if let Some(prefix) = &args.minted_id_prefix {
+        let Some(low) = args.min_id else {
+            bail!("mint: --minted-id-prefix needs the first number of its range, --min-id");
+        };
+        return ids::Range::stated(prefix, low, args.max_id, args.pad_width);
+    }
+    let Some(policy) = args.id_range_file.clone().or_else(ids::policy_here) else {
+        bail!(
+            "mint: there is no one *-idranges.owl file here to draw IDs from: name it with --id-range-file, or state a \
+             range with --minted-id-prefix and --min-id"
+        );
+    };
+    ids::Range::of_a_policy(&policy, &[args.id_range_name.as_deref().unwrap_or(OWNER)])
+}
+
+/// What is said of the temporary IRIs of `map` once each has the definitive one it is
+/// mapped to: that it is where that one comes from, and, for one that is kept, that it is
+/// deprecated, with its declarations as they were. Its label is `obsolete` and the label
+/// it had, where that is in English or in no language; of several, the last it has.
+fn said_of_the_temporary(model: &Model, map: &HashMap<String, String>, args: &Args) -> Vec<Change> {
+    let link = |iri: &str| AnnotationValue::IRI(model.build.iri(iri));
+    let mut added = Vec::new();
+    let mut say = |subject: &str, property: &str, value| {
+        added.push(Change::Add(apply::assertion(model, subject, property, value, Default::default())));
+    };
+    // In the order of the IRIs, which is the same on every run.
+    let pairs: BTreeMap<&String, &String> = map.iter().collect();
+    if let Some(property) = &args.minted_from_property {
+        pairs.iter().for_each(|(temporary, definitive)| say(definitive, property, link(temporary)));
+    }
+    if !args.keep_deprecated {
+        return added;
+    }
+    let mut about: HashMap<&str, Vec<_>> = HashMap::new();
+    let mut assertions = 0;
+    for ac in model.ont.iter() {
+        if let Component::AnnotationAssertion(ax) = &ac.component {
+            assertions += 1;
+            match &ax.subject {
+                AnnotationSubject::IRI(iri) if map.contains_key(&**iri) => about.entry(iri).or_default().push(ac),
+                _ => {}
+            }
+        }
+    }
+    for (temporary, definitive) in pairs {
+        let yes = Literal::Datatype { literal: "true".to_string(), datatype_iri: model.build.iri(BOOLEAN) };
+        say(temporary, DEPRECATED, AnnotationValue::Literal(yes));
+        say(temporary, REPLACED_BY, link(definitive));
+        let found = about.remove(temporary.as_str()).unwrap_or_default();
+        let label = |ac: &AnnotatedComponent<RcStr>| match &ac.component {
+            Component::AnnotationAssertion(ax) if &*ax.ann.ap.0 == LABEL => match &ax.ann.av {
+                AnnotationValue::Literal(label) => Some(of_an_obsolete(label)),
+                _ => None,
+            },
+            _ => None,
+        };
+        let found = apply::in_the_order_held(model, temporary, found, assertions);
+        if let Some(label) = found.into_iter().rev().find_map(label) {
+            say(temporary, LABEL, AnnotationValue::Literal(label));
+        }
+    }
+    let kept = |ac: &&AnnotatedComponent<RcStr>| {
+        entities::declaration(&ac.component).is_some_and(|(_, iri)| map.contains_key(iri))
+    };
+    added.extend(model.ont.iter().filter(kept).cloned().map(Change::Add));
+    added
+}
+
+/// The label of a term that had `label` and is obsolete.
+fn of_an_obsolete(label: &Literal<RcStr>) -> Literal<RcStr> {
+    match label {
+        Literal::Language { literal, lang } => match lang.eq_ignore_ascii_case("en") {
+            true => Literal::Language { literal: format!("obsolete {literal}"), lang: lang.clone() },
+            false => label.clone(),
+        },
+        Literal::Simple { literal } | Literal::Datatype { literal, .. } => {
+            Literal::Simple { literal: format!("obsolete {literal}") }
+        }
+    }
 }
 
 /// Recover the `Import(<IRI>)` order from the source file's text. The parsed
@@ -158,91 +248,6 @@ fn source_import_order(input: Option<&std::path::Path>) -> Vec<String> {
         }
     }
     order
-}
-
-/// Resolve `(low, high)` inclusive for the requested named range.
-fn range_bounds(args: &Args) -> Result<(i64, i64)> {
-    let path = match &args.id_ranges {
-        Some(p) => p.clone(),
-        None => find_idranges(args.input.as_deref())?,
-    };
-    let ranges = crate::idpolicy::read(&path, false)?.ranges;
-    let r = ranges
-        .iter()
-        .find(|r| r.owner == args.id_range_name)
-        .ok_or_else(|| {
-            let names: Vec<&str> = ranges.iter().map(|r| r.owner.as_str()).collect();
-            anyhow::anyhow!(
-                "mint: no ID range named `{}` in {} (found: {})",
-                args.id_range_name,
-                path.display(),
-                names.join(", ")
-            )
-        })?;
-    Ok((r.low, r.high))
-}
-
-/// Locate the `*-idranges.owl` file next to the input (or in the CWD when piped).
-fn find_idranges(input: Option<&std::path::Path>) -> Result<PathBuf> {
-    let dir = input
-        .and_then(|p| p.parent())
-        .filter(|p| !p.as_os_str().is_empty())
-        .map(|p| p.to_path_buf())
-        .unwrap_or_else(|| PathBuf::from("."));
-    let mut hits: Vec<PathBuf> = std::fs::read_dir(&dir)
-        .with_context(|| format!("scanning {} for an *-idranges.owl file", dir.display()))?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with("-idranges.owl")))
-        .collect();
-    hits.sort();
-    match hits.len() {
-        0 => bail!(
-            "mint: no *-idranges.owl file found in {}; pass one with --id-ranges",
-            dir.display()
-        ),
-        1 => Ok(hits.pop().unwrap()),
-        _ => bail!(
-            "mint: multiple *-idranges.owl files in {}; pass one with --id-ranges",
-            dir.display()
-        ),
-    }
-}
-
-/// Every IRI referenced anywhere in the ontology (logical signature plus
-/// annotation subjects, properties, and IRI values — mint rewrites any IRI).
-fn all_iris(model: &Model) -> HashSet<String> {
-    use horned_owl::model::{AnnotationSubject, AnnotationValue, Component};
-    let mut present: HashSet<String> = HashSet::new();
-    for ac in model.ont.iter() {
-        present.extend(crate::sig::signature(&ac.component));
-        if let Component::AnnotationAssertion(aa) = &ac.component {
-            if let AnnotationSubject::IRI(iri) = &aa.subject {
-                present.insert(iri.as_ref().to_string());
-            }
-            present.insert(aa.ann.ap.0.as_ref().to_string());
-            if let AnnotationValue::IRI(iri) = &aa.ann.av {
-                present.insert(iri.as_ref().to_string());
-            }
-        }
-    }
-    present
-}
-
-/// The digit run of `iri` immediately after `prefix`, or `""` if it does not
-/// start with `prefix` / has no digits there.
-fn digits_after(iri: &str, prefix: &str) -> String {
-    digits_after_opt(iri, prefix).unwrap_or_default()
-}
-
-/// `Some(digits)` when `iri` starts with `prefix` and the remainder is all
-/// ASCII digits; `None` otherwise (so mixed suffixes are ignored).
-fn digits_after_opt(iri: &str, prefix: &str) -> Option<String> {
-    let rest = iri.strip_prefix(prefix)?;
-    if !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()) {
-        Some(rest.to_string())
-    } else {
-        None
-    }
 }
 
 /// Numeric value of an IRI's trailing digit run (for ordering temp IRIs);

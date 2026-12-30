@@ -19664,18 +19664,26 @@ fn ubergraph_matches_the_relation_graph_of(name: &str) -> std::path::PathBuf {
 /// writes. Each class of the ontology is below itself there, one that only a declaration
 /// or a disjointness names and one with no instances as well (`each`). What a property
 /// leads to is of the class that is its range, or of both that are; of a range that is one
-/// class or another nothing follows (`ranges`). Recorded by scripts/gen_semsql_fixture.sh.
+/// class or another nothing follows (`ranges`). A class with an `only` or an at-most
+/// restriction is all else its axiom says (`limits`). In a build that follows ODK 1.6
+/// nothing follows from a range, nor from an axiom with such a restriction. Recorded by
+/// scripts/gen_semsql_fixture.sh.
 #[test]
 fn semsql_make_writes_the_rows_semsql_writes() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/semsql");
     let blank = regex::Regex::new("_:[A-Za-z0-9]+").unwrap();
-    for name in ["each", "ranges"] {
+    let of_1_6 = &["__emulate-robot-version=1.9.8", "__emulate-odk-version=1.6.0"][..];
+    let of_1_6_1 = &["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1"][..];
+    let of_1_7 = &["__emulate-robot-version=1.9.11", "__emulate-odk-version=1.7.0"][..];
+    let releases = [(of_1_6, ".odk-1.6"), (of_1_6_1, ""), (of_1_7, ""), (&[], "")];
+    for (name, (release, of_release)) in ["each", "ranges", "limits"].into_iter().flat_map(|name| releases.map(|r| (name, r))) {
         let folder = scratch::dir();
         std::fs::copy(fixtures.join(format!("{name}.owl")), folder.join(format!("{name}.owl"))).unwrap();
-        let out = bin().args(["semsql", "make", &format!("{name}.db")]).current_dir(&folder).output().unwrap();
+        let args = release.iter().map(|arg| arg.to_string()).chain(["semsql".into(), "make".into(), format!("{name}.db")]);
+        let out = bin().args(args).current_dir(&folder).output().unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         let database = rusqlite::Connection::open(folder.join(format!("{name}.db"))).unwrap();
-        for table in ["entailed_edge", "statements"] {
+        for (table, suffix) in [("entailed_edge", of_release), ("statements", "")] {
             let mut query = database.prepare(&format!("select * from {table}")).unwrap();
             let columns = query.column_count();
             let row = |row: &rusqlite::Row| -> rusqlite::Result<String> {
@@ -19685,8 +19693,8 @@ fn semsql_make_writes_the_rows_semsql_writes() {
             let rows = query.query_map([], row).unwrap().map(|row| blank.replace_all(&row.unwrap(), "_:").into_owned());
             let mut rows: Vec<String> = rows.collect();
             rows.sort();
-            let recorded = std::fs::read_to_string(fixtures.join(format!("{name}.{table}.tsv"))).unwrap();
-            assert_eq!(rows, recorded.lines().collect::<Vec<_>>(), "{name}: {table}");
+            let recorded = std::fs::read_to_string(fixtures.join(format!("{name}.{table}{suffix}.tsv"))).unwrap();
+            assert_eq!(rows, recorded.lines().collect::<Vec<_>>(), "{name}: {table}, {release:?}");
         }
     }
 }
@@ -21221,4 +21229,40 @@ fn subset_answers_a_query_by_the_names_it_has() {
         }
     }
     assert_eq!(answered, 14);
+}
+
+/// `babelon` is told what to do by the word after it, `merge` and `convert` among them,
+/// and the ontology commands of those names are the next ones of a chain.
+#[test]
+fn babelon_is_told_what_to_do_by_the_word_after_it() {
+    let header = "source_language\tsource_value\tsubject_id\tpredicate_id\ttranslation_language\ttranslation_value\n";
+    let row = |id: &str, value: &str| format!("en\tCold\t{id}\trdfs:label\tfr\t{value}\n");
+    let (fr, more, out) = (tmp("babelon-fr.tsv"), tmp("babelon-more.tsv"), tmp("babelon-merged.tsv"));
+    std::fs::write(&fr, format!("{header}{0}{0}", row("HP:0000002", "rhume"))).unwrap();
+    std::fs::write(&more, format!("{header}{}{}", row("HP:0000002", "rhume"), row("HP:0000001", "tout"))).unwrap();
+    let run = bin().args(["babelon", "merge"]).args([&fr, &more]).arg("-o").arg(&out).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        format!("{header}{}{}", row("HP:0000001", "tout"), row("HP:0000002", "rhume"))
+    );
+    // A build that follows ODK 1.6 has every row, and one that follows 1.6.1 has each once.
+    for (release, times) in [("1.6.0", 3), ("1.6.1", 1)] {
+        let emulated = ["__emulate-robot-version=", &format!("__emulate-odk-version={release}")];
+        let run = bin().args(emulated).args(["babelon", "merge"]).args([&fr, &more]).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(std::fs::read_to_string(&out).unwrap().matches("\trhume\n").count(), times, "{release}");
+    }
+
+    let owl = tmp("babelon-fr.ofn");
+    let run = bin()
+        .args(["babelon", "convert"])
+        .arg(&fr)
+        .args(["annotate", "--ontology-iri", "http://example.org/fr.owl", "convert", "-o"])
+        .arg(&owl)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let text = std::fs::read_to_string(&owl).unwrap();
+    assert!(text.contains("Ontology(<http://example.org/fr.owl>") && text.contains("\"rhume\"@fr"), "{text}");
 }

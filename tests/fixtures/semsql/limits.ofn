@@ -1,0 +1,39 @@
+Prefix(:=<http://purl.obolibrary.org/obo/>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Ontology(<http://purl.obolibrary.org/obo/limits.owl>
+Declaration(Class(:X_Meal))
+Declaration(Class(:X_Plant))
+Declaration(Class(:X_Menu))
+Declaration(ObjectProperty(:has_part))
+Declaration(ObjectProperty(:offers))
+Declaration(ObjectProperty(:eats))
+
+# A meal, each with another limit on what is part of it.
+Declaration(Class(:A_only))
+Declaration(Class(:A_none))
+Declaration(Class(:A_one))
+Declaration(Class(:A_two))
+Declaration(Class(:A_nested))
+Declaration(Class(:A_not))
+Declaration(Class(:A_some))
+SubClassOf(:A_only ObjectIntersectionOf(:X_Meal ObjectAllValuesFrom(:has_part :X_Plant)))
+SubClassOf(:A_none ObjectIntersectionOf(:X_Meal ObjectMaxCardinality(0 :has_part :X_Plant)))
+SubClassOf(:A_one ObjectIntersectionOf(:X_Meal ObjectMaxCardinality(1 :has_part :X_Plant)))
+SubClassOf(:A_two ObjectIntersectionOf(:X_Meal ObjectMaxCardinality(2 :has_part :X_Plant)))
+SubClassOf(:A_nested ObjectIntersectionOf(:X_Meal ObjectSomeValuesFrom(:offers ObjectAllValuesFrom(:has_part :X_Plant))))
+SubClassOf(:A_not ObjectIntersectionOf(:X_Meal ObjectComplementOf(:X_Menu)))
+SubClassOf(:A_some ObjectIntersectionOf(:X_Meal ObjectSomeValuesFrom(:has_part :X_Plant)))
+
+# What is below a limit, and what is offered with one.
+Declaration(Class(:B_green))
+SubClassOf(ObjectAllValuesFrom(:has_part :X_Plant) :B_green)
+SubClassOf(:B_bare ObjectAllValuesFrom(:has_part :X_Plant))
+SubClassOf(:X_Menu ObjectSomeValuesFrom(:offers ObjectIntersectionOf(:X_Meal ObjectAllValuesFrom(:has_part :X_Plant))))
+
+# The domain of a property with one, and the classes only such an axiom names, one of them
+# declared nowhere.
+Declaration(Class(:C_eater))
+ObjectPropertyDomain(:eats ObjectIntersectionOf(:X_Meal ObjectAllValuesFrom(:eats ex:unsaid)))
+SubClassOf(:C_eater ObjectSomeValuesFrom(:eats :X_Plant))
+)

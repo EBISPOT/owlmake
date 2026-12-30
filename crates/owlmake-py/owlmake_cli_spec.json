@@ -1518,7 +1518,7 @@
     {
       "name": "mint",
       "aliases": [],
-      "about": "Allocate definitive IDs for temporary ones from a named ID range (KGCL `kgcl:mint`; the `allocate-definitive-ids` target)",
+      "about": "Allocate definitive IDs for temporary ones from a range of IDs (KGCL `kgcl:mint`; the `allocate-definitive-ids` target)",
       "passthrough": false,
       "args": [
         {
@@ -1597,11 +1597,108 @@
           "min_values": 1,
           "max_values": 1,
           "variadic": false,
-          "required": true,
+          "required": false,
+          "possible_values": [],
+          "defaults": [
+            "http://purl.obolibrary.org/temp#"
+          ],
+          "hidden": false,
+          "help": "IRI prefix that marks a temporary ID, e.g. `http://purl.obolibrary.org/obo/CL_99`. Every entity whose IRI starts with this prefix is given a definitive ID"
+        },
+        {
+          "id": "minted_id_prefix",
+          "longs": [
+            "minted-id-prefix"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "IRI"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "IRI prefix that marks a temporary ID (KGCL `--temp-id-prefix`), e.g. `http://purl.obolibrary.org/obo/CL_99`. Every entity whose IRI starts with this prefix is reassigned a definitive ID"
+          "help": "What the IRI of a definitive ID begins with, for a range that no ID policy states. Needs `--min-id`"
+        },
+        {
+          "id": "min_id",
+          "longs": [
+            "min-id"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "NUMBER"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "The first number of the range that `--minted-id-prefix` is for"
+        },
+        {
+          "id": "max_id",
+          "longs": [
+            "max-id"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "NUMBER"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "The number above the last one of that range (default: 1000 numbers)"
+        },
+        {
+          "id": "pad_width",
+          "longs": [
+            "pad-width"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "DIGITS"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "How many digits an ID of that range has (default: 7)"
+        },
+        {
+          "id": "id_range_file",
+          "longs": [
+            "id-range-file"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "The ID policy to draw definitive IDs from. Defaults to the one `*-idranges.owl` in the folder the command runs in"
         },
         {
           "id": "id_range_name",
@@ -1616,21 +1713,21 @@
           "min_values": 1,
           "max_values": 1,
           "variadic": false,
-          "required": true,
+          "required": false,
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Name (the `allocatedto` owner) of the ID range to draw definitive IDs from, e.g. `Automation` (KGCL `--id-range-name`)"
+          "help": "Name (the `allocatedto` owner) of the ID range of that policy, e.g. `Automation` (default: `auto-minter`)"
         },
         {
-          "id": "id_ranges",
+          "id": "minted_from_property",
           "longs": [
-            "id-ranges"
+            "minted-from-property"
           ],
           "shorts": [],
           "action": "set",
           "value_names": [
-            "FILE"
+            "IRI"
           ],
           "min_values": 1,
           "max_values": 1,
@@ -1639,7 +1736,29 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "The `*-idranges.owl` file. Defaults to the single `*-idranges.owl` sitting next to the input file (or in the current directory when piped)"
+          "help": "The annotation property that links a definitive ID to the temporary one it replaces, as an IRI"
+        },
+        {
+          "id": "keep_deprecated",
+          "longs": [
+            "keep-deprecated"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "KEEP_DEPRECATED"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Keep the temporary terms, as deprecated ones"
         },
         {
           "id": "input_iri",
@@ -17074,7 +17193,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "The build configuration to read, as `make` takes it. The one of the repository says nothing, since that is the build the plan states; any other file is a build of its own and is refused"
+          "help": "The build configuration to read, as `make` takes it. The one of the repository says nothing, since that is the build the plan states. Any other file is a build of its own, whose plan file is `FILE.owlmake.yaml` in the directory the build runs in"
         },
         {
           "id": "rebuild",
