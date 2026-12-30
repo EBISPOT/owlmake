@@ -3,3 +3,8 @@
 1.6 1.6.1 1.7|direct.obo|robot sssom:inject -i mapped.ofn --sssom equivalence.sssom.tsv --direct -o direct.obo
 1.6 1.6.1 1.7|set-var.tsv|sssom-cli mappings.sssom.tsv -a -p -R 'subject==EX:1 -> set_var("V", "hello")' -R 'subject==* -> assign("comment", "v=%{V}")' -o set-var.tsv
 1.6 1.6.1 1.7|unfit.tsv|sssom-cli mappings.sssom.tsv -a -p -R 'object==* -> assign("mapping_date", "%{subject_label}")' -o unfit.tsv
+1.6.1 1.7|replaced.ofn|robot odk:obsolete-replace -i property.ofn --prefix 'EX: http://purl.obolibrary.org/obo/EX_' --obsolete EX:0000002 --replacement EX:0000003 -o replaced.ofn
+1.6 1.6.1 1.7|imported-label.ofn|robot kgcl:apply -i terms.ofn --catalog catalog-v001.xml -k "create edge EX:0000003 rdfs:subClassOf 'imported term'" -o imported-label.ofn
+1.6 1.6.1 1.7|deleted.ofn|robot kgcl:apply -i terms.ofn --catalog catalog-v001.xml -k "delete EX:0000003" -o deleted.ofn
+1.6 1.6.1 1.7|definition.ofn|robot kgcl:apply -i terms.ofn --catalog catalog-v001.xml -k "remove definition for EX:0000001" -o definition.ofn
+-|synonym.ofn|robot kgcl:apply -i terms.ofn --catalog catalog-v001.xml -k "remove synonym 'a' for EX:0000001" -o synonym.ofn

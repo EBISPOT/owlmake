@@ -17,7 +17,7 @@ is not valid for its format, or refuses a valid input. A **convention** is where
 the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.6 has ROBOT 1.9.8, 1.6.1 has
 1.9.10 and 1.7 has 1.9.11. A file that states a release before 1.6 has what is listed for 1.6 as well.
 
-The list has 44 entries, 19 faults and 25 conventions.
+The list has 49 entries, 24 faults and 25 conventions.
 
 ## ROBOT
 
@@ -85,6 +85,41 @@ The list has 44 entries, 19 faults and 25 conventions.
 
 - The tool: Gives a new term an ID that a term of an imported ontology has.
 - owlmake: Leaves out the IDs of the imports.
+
+### Replacing an annotation property with `odk:obsolete-replace`
+
+*fault: loses a statement; ODK 1.6.1, 1.7*
+
+- The tool: Leaves what is annotated with the obsolete property as it is.
+- owlmake: Has the replacement there.
+
+### `term replaced by` as `odk:obsolete-replace` writes it
+
+*fault: changes what is said; ODK 1.6.1, 1.7*
+
+- The tool: Names the replacement by a text, the last part of its IRI.
+- owlmake: Names it by its IRI.
+
+### Labels of imported terms in a KGCL change
+
+*fault: refuses a valid input; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Refuses a change that names a term by a label only an import gives it.
+- owlmake: Finds the term.
+
+### Annotations whose value is a term that `kgcl:apply` deletes
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves them, so they name a term there is not.
+- owlmake: Removes them with the term.
+
+### Removing a definition or a synonym that a term has several times
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Removes one of those in no language, and leaves the others.
+- owlmake: Removes every one the change is about.
 
 ## SSSOM-Java (`sssom-cli` and the `sssom:` commands of ROBOT)
 

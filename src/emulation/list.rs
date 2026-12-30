@@ -26,6 +26,7 @@ pub struct Entry {
 }
 
 const EVERY: &[Release] = &[V1_6, V1_6_1, V1_7];
+const SINCE_1_6_1: &[Release] = &[V1_6_1, V1_7];
 const UP_TO_1_6_1: &[Release] = &[V1_6, V1_6_1];
 
 macro_rules! behaviours {
@@ -82,6 +83,21 @@ behaviours! {
     MintOverlooksImports("IDs `kgcl:mint` takes for free"): Fault(Changes), RobotPlugins, UP_TO_1_6_1;
         "Gives a new term an ID that a term of an imported ontology has.";
         "Leaves out the IDs of the imports.";
+    ObsoletePropertyStaysInUse("Replacing an annotation property with `odk:obsolete-replace`"): Fault(Loses), RobotPlugins, SINCE_1_6_1;
+        "Leaves what is annotated with the obsolete property as it is.";
+        "Has the replacement there.";
+    ReplacementIsNamedInAText("`term replaced by` as `odk:obsolete-replace` writes it"): Fault(Changes), RobotPlugins, SINCE_1_6_1;
+        "Names the replacement by a text, the last part of its IRI.";
+        "Names it by its IRI.";
+    ImportedLabelsAreUnknown("Labels of imported terms in a KGCL change"): Fault(Refuses), RobotPlugins, EVERY;
+        "Refuses a change that names a term by a label only an import gives it.";
+        "Finds the term.";
+    DeletedTermsStayAsValues("Annotations whose value is a term that `kgcl:apply` deletes"): Fault(Changes), RobotPlugins, EVERY;
+        "Leaves them, so they name a term there is not.";
+        "Removes them with the term.";
+    OneOfSeveralIsRemoved("Removing a definition or a synonym that a term has several times"): Fault(Changes), RobotPlugins, EVERY;
+        "Removes one of those in no language, and leaves the others.";
+        "Removes every one the change is about.";
 
     // SSSOM-Java.
     DirectEquivalenceIsLost("`sssom:inject --direct` with a mapping of `owl:equivalentClass`"): Fault(Loses), SssomJava, EVERY;
