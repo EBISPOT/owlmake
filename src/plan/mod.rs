@@ -2637,6 +2637,9 @@ pub struct Plan {
     /// fails in a build that says [`delete_on_error`](Self::delete_on_error), or the run
     /// is interrupted. A name with [`stems::STEM`] in it is that of a pattern target,
     /// and says it of every target made from that one.
+    /// The name of one file says besides that a line of the build names it, so that it is on
+    /// the way to others while it is there too, if it is on the way at all
+    /// ([`ArtefactPlan::intermediate`]).
     pub precious: Vec<String>,
     /// Paths the build produces that no recorded rule names, because owlmake
     /// writes them from its own engines: the DOSDP pattern products and seed

@@ -61,13 +61,17 @@ impl Repo<'_> {
 
     /// Whether a pattern target makes `file` and nothing but patterns gives its name. The
     /// build then removes it at the end, or keeps every file of that pattern. One it keeps
-    /// otherwise has a line that names it (`.SECONDARY: mid.txt`), as has one that is no
-    /// [`ArtefactPlan::intermediate`] (`.INTERMEDIATE: mid.txt`): behind another, such a
-    /// file is on the way to others even while it is there.
+    /// otherwise, or whose own name is among the precious ones, has a line that names it
+    /// (`.SECONDARY: mid.txt`), as has one that is no [`ArtefactPlan::intermediate`]
+    /// (`.INTERMEDIATE: mid.txt`): behind another, such a file is on the way to others even
+    /// while it is there.
     ///
     /// [`ArtefactPlan::intermediate`]: crate::plan::ArtefactPlan::intermediate
     pub(super) fn is_named_by_patterns_alone(&self, file: &str) -> bool {
-        let is_kept_by_name = || !self.plan.transient_targets.iter().any(|t| t == file) && !self.is_precious(file).unwrap_or(false);
+        let is_kept_by_name = || {
+            self.plan.precious.iter().any(|name| super::names_one_file(self, name, file))
+                || !self.plan.transient_targets.iter().any(|t| t == file) && !self.is_precious(file).unwrap_or(false)
+        };
         self.target(file).is_some_and(|a| a.intermediate)
             && self.pattern_made().is_ok_and(|made| made.maker(file).is_some())
             && !is_kept_by_name()

@@ -8673,18 +8673,14 @@ impl LeftBehind {
 
     /// The names of `.INTERMEDIATE` made from those of a pattern
     /// (`$(patsubst %.x,%.y,$(wildcard *.x))`) that may be the name of one of the paths
-    /// `made`, which a rule names. Which it is of, a build finds out. One that may be of a
-    /// path another line keeps is none of these: that path stays.
+    /// `made`. Which it is of, a build finds out. One that may be of a path another line
+    /// keeps is none of these: that path stays.
     fn intermediates_of_a_listing<'n>(&self, make: &MakeModel, made: impl Iterator<Item = &'n String> + Clone) -> Vec<String> {
         use crate::plan::listing::{could_name_one, holds_stand_in};
-        let unlisted = LeftBehind { intermediate: Vec::new(), ..self.clone() };
-        let by_itself = LeftBehind { named: Default::default(), ..unlisted.clone() };
+        let by_itself = LeftBehind { intermediate: Vec::new(), named: Default::default(), ..self.clone() };
         let is_one = |name: &&String| {
             let mut may_be = made.clone().filter(|path| !path.contains(crate::plan::stems::STEM) && could_name_one(name, path)).peekable();
-            holds_stand_in(name) && may_be.peek().is_some() && {
-                let paths: Vec<&String> = may_be.collect();
-                paths.iter().any(|path| unlisted.keeps(make, path)) && !paths.iter().any(|path| by_itself.keeps(make, path))
-            }
+            holds_stand_in(name) && may_be.peek().is_some() && !may_be.any(|path| by_itself.keeps(make, path))
         };
         self.intermediate.iter().filter(is_one).cloned().collect()
     }
@@ -8730,6 +8726,9 @@ fn after_each_slash(path: &str) -> impl Iterator<Item = &str> {
 struct Precious {
     targets: std::collections::HashSet<String>,
     patterns: std::collections::HashSet<String>,
+    /// The files on the way that a line keeps by name (`.SECONDARY: mid.txt`) and a pattern
+    /// rule makes, each with the targets of that rule.
+    secondary: std::collections::HashMap<String, Vec<String>>,
 }
 
 impl Precious {
@@ -8741,18 +8740,29 @@ impl Precious {
     ) -> Precious {
         use crate::plan::{listing::of_any_reading, plain_name};
         let readings = std::iter::once(make).chain(halves.iter().map(|half| &half.repo.make));
-        let rules = readings.flat_map(|reading| &reading.pattern_rules);
+        let rules = readings.clone().flat_map(|reading| &reading.pattern_rules);
+        let secondary = readings.filter_map(|reading| reading.rules.get(".SECONDARY")).flat_map(|rule| &rule.prereqs);
+        let made_by_a_pattern = |name: &String| {
+            let (rule, _) = make.rule_for(name).filter(|(_, stem)| stem.is_some())?;
+            Some((of_any_reading(plain_name(name)), rule.targets.iter().map(|target| plain_name(target).to_string()).collect()))
+        };
         let of_imports = imports.iter().flat_map(|imp| [imp.output.clone(), format!("{}/{}.owl", mirror_dir(make), imp.id)]);
         Precious {
             targets: planned.map(|a| of_any_reading(&a.target)).chain(of_imports).collect(),
             patterns: rules.flat_map(|rule| &rule.targets).map(|target| plain_name(target).to_string()).collect(),
+            secondary: secondary.filter_map(made_by_a_pattern).collect(),
         }
     }
 
-    /// Those that `said` calls precious, a pattern with the mark where its `%` stands.
+    /// Those that `said` calls precious, a pattern with the mark where its `%` stands. A file
+    /// that `said` keeps by name and by such a pattern is among them by its name as well,
+    /// which says that a line names it.
     fn names(&self, said: &Lines) -> Vec<String> {
         let name = |name: &String| crate::plan::listing::of_any_reading(crate::plan::plain_name(name));
-        let named: std::collections::BTreeSet<String> = said.names(SaidOf::Precious).map(name).collect();
+        let mut named: std::collections::BTreeSet<String> = said.names(SaidOf::Precious).map(name).collect();
+        let is_of_one = |file: &String| self.secondary.get(file).is_some_and(|patterns| patterns.iter().any(|p| named.contains(p)));
+        let by_both: Vec<String> = said.names(SaidOf::Secondary).map(name).filter(is_of_one).collect();
+        named.extend(by_both);
         let is_one = |name: &String| match crate::plan::is_pattern(name) {
             true => self.patterns.contains(name),
             false => self.targets.contains(name),
@@ -9003,7 +9013,14 @@ impl<'a> OfTheFiles<'a> {
             kept.extend(made.iter().filter(may_be_one_of));
         }
         let mut not_precious = without(&self.said_precious, &precious_there);
-        not_precious.retain(|name| makes.iter().all(|make| self.makes_as_none_of(&precious_there, name, make)));
+        // One that a pattern alone names there is not among them by its own name, whichever
+        // pattern that is.
+        let is_named_by_patterns = |name: &str, make: &MakeModel| {
+            !make.phony.contains(name) && !make.mentioned_explicitly(name) && make.rule_for(name).is_some_and(|(_, stem)| stem.is_some())
+        };
+        not_precious.retain(|name| {
+            makes.iter().all(|make| self.makes_as_none_of(&precious_there, name, make) || is_named_by_patterns(name, make))
+        });
         let owned = |names: Vec<&String>| names.into_iter().cloned().collect();
         let case = crate::plan::TransientCase {
             of: crate::plan::BranchOf::Switches(values.clone()),
