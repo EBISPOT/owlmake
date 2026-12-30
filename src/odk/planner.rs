@@ -3468,7 +3468,6 @@ fn plan_rule_by(
     Some(ArtefactPlan {
         steps: vec![Step::Refused { message: format!("no plan can state how `{target}` is made: {}", why.join("; ")) }],
         always: true,
-        phony: false,
         ..crate::spec::ArtefactSpec::named(target).into_plan()
     })
 }

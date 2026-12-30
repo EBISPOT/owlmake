@@ -1411,8 +1411,7 @@ fn mirror_import_for<'p>(repo: &Repo<'p>, path: &str) -> Option<&'p crate::plan:
 fn has_no_mirror_rule(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
     let is_a_mirror = |input: &str| repo.plan.imports.iter().any(|i| names_one_file(repo, &mirror_file(repo.plan, i), input));
     let mut named = imp.mirror_inputs.iter().chain(&imp.mirror_order_only);
-    imp.has_no_mirror_rule()
-        || (imp.mirror_by_pattern && named.any(|input| !is_a_mirror(input) && !can_be_had(repo, input)))
+    imp.has_no_mirror_rule() || (imp.mirror_by_pattern && named.any(|input| !is_a_mirror(input) && !can_be_had(repo, input)))
 }
 
 /// Whether `target` is the one module every import is in, the plan states a rule for it,
