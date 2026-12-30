@@ -1,0 +1,99 @@
+@prefix : <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xml: <http://www.w3.org/XML/1998/namespace> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@base <http://example.org/> .
+
+<http://example.org/> rdf:type owl:Ontology .
+
+#################################################################
+#    Classes
+#################################################################
+
+###  http://purl.obolibrary.org/obo/X_0000001-BFO-0000050
+<http://purl.obolibrary.org/obo/X_0000001-BFO-0000050> rdf:type owl:Class ;
+                                                       rdfs:label "nullbodynull"^^xsd:string .
+
+
+###  http://purl.obolibrary.org/obo/X_0000002-BFO-0000050
+<http://purl.obolibrary.org/obo/X_0000002-BFO-0000050> rdf:type owl:Class ;
+                                                       rdfs:subClassOf <http://purl.obolibrary.org/obo/X_0000006-BFO-0000050> ;
+                                                       rdfs:label "nulllimbnull"^^xsd:string .
+
+
+###  http://purl.obolibrary.org/obo/X_0000003-BFO-0000050
+<http://purl.obolibrary.org/obo/X_0000003-BFO-0000050> rdf:type owl:Class ;
+                                                       owl:equivalentClass <http://purl.obolibrary.org/obo/X_0000008-BFO-0000050> ;
+                                                       rdfs:subClassOf <http://purl.obolibrary.org/obo/X_0000002-BFO-0000050> ;
+                                                       rdfs:label "nullforelimbnull"^^xsd:string .
+
+
+###  http://purl.obolibrary.org/obo/X_0000004-BFO-0000050
+<http://purl.obolibrary.org/obo/X_0000004-BFO-0000050> rdf:type owl:Class ;
+                                                       rdfs:subClassOf <http://purl.obolibrary.org/obo/X_0000003-BFO-0000050> ,
+                                                                       <http://purl.obolibrary.org/obo/X_0000008-BFO-0000050> ;
+                                                       rdfs:label "nullhandnull"^^xsd:string .
+
+
+###  http://purl.obolibrary.org/obo/X_0000005-BFO-0000050
+<http://purl.obolibrary.org/obo/X_0000005-BFO-0000050> rdf:type owl:Class ;
+                                                       rdfs:subClassOf <http://purl.obolibrary.org/obo/X_0000001-BFO-0000050> ,
+                                                                       <http://purl.obolibrary.org/obo/X_0000007-BFO-0000050> ;
+                                                       rdfs:label "nullorgannull"^^xsd:string .
+
+
+###  http://purl.obolibrary.org/obo/X_0000006-BFO-0000050
+<http://purl.obolibrary.org/obo/X_0000006-BFO-0000050> rdf:type owl:Class ;
+                                                       rdfs:subClassOf <http://purl.obolibrary.org/obo/X_0000005-BFO-0000050> ;
+                                                       rdfs:label "nullgrouping onenull"^^xsd:string .
+
+
+###  http://purl.obolibrary.org/obo/X_0000007-BFO-0000050
+<http://purl.obolibrary.org/obo/X_0000007-BFO-0000050> rdf:type owl:Class ;
+                                                       rdfs:label "nullgrouping twonull"^^xsd:string .
+
+
+###  http://purl.obolibrary.org/obo/X_0000008-BFO-0000050
+<http://purl.obolibrary.org/obo/X_0000008-BFO-0000050> rdf:type owl:Class ;
+                                                       rdfs:subClassOf <http://purl.obolibrary.org/obo/X_0000002-BFO-0000050> ;
+                                                       rdfs:label "nullarmnull"^^xsd:string .
+
+
+###  http://purl.obolibrary.org/obo/X_0000009-BFO-0000050
+<http://purl.obolibrary.org/obo/X_0000009-BFO-0000050> rdf:type owl:Class ;
+                                                       owl:equivalentClass <http://purl.obolibrary.org/obo/X_0000010-BFO-0000050> ;
+                                                       rdfs:subClassOf <http://purl.obolibrary.org/obo/X_0000004-BFO-0000050> ,
+                                                                       <http://purl.obolibrary.org/obo/X_0000011-BFO-0000050> ,
+                                                                       <http://purl.obolibrary.org/obo/thing-BFO-0000050> ;
+                                                       rdfs:label "nullimpossiblenull"^^xsd:string .
+
+
+###  http://purl.obolibrary.org/obo/X_0000010-BFO-0000050
+<http://purl.obolibrary.org/obo/X_0000010-BFO-0000050> rdf:type owl:Class ;
+                                                       rdfs:subClassOf <http://purl.obolibrary.org/obo/X_0000004-BFO-0000050> ,
+                                                                       <http://purl.obolibrary.org/obo/X_0000011-BFO-0000050> ,
+                                                                       <http://purl.obolibrary.org/obo/thing-BFO-0000050> ;
+                                                       rdfs:label "nullalso impossiblenull"^^xsd:string .
+
+
+###  http://purl.obolibrary.org/obo/X_0000011-BFO-0000050
+<http://purl.obolibrary.org/obo/X_0000011-BFO-0000050> rdf:type owl:Class ;
+                                                       rdfs:subClassOf <http://purl.obolibrary.org/obo/X_0000012-BFO-0000050> ;
+                                                       rdfs:label "nullsecond labelnull"^^xsd:string .
+
+
+###  http://purl.obolibrary.org/obo/X_0000012-BFO-0000050
+<http://purl.obolibrary.org/obo/X_0000012-BFO-0000050> rdf:type owl:Class ;
+                                                       rdfs:subClassOf <http://purl.obolibrary.org/obo/X_0000006-BFO-0000050> ;
+                                                       rdfs:label "nullX_0000012null"^^xsd:string .
+
+
+###  http://purl.obolibrary.org/obo/thing-BFO-0000050
+<http://purl.obolibrary.org/obo/thing-BFO-0000050> rdf:type owl:Class ;
+                                                   rdfs:subClassOf <http://purl.obolibrary.org/obo/X_0000001-BFO-0000050> ;
+                                                   rdfs:label "nullother thingnull"^^xsd:string .
+
+
+###  Generated by the OWL API (version 4.5.6) https://github.com/owlcs/owlapi
