@@ -1,6 +1,8 @@
 # A command of a recipe line opens a file an earlier command of the line wrote.
 # `NORM` is the rule a curated OBO file is put in one form by; its name has no
 # extension, so what it is written in is what the file moved onto it is.
+# The release whose tools wrote `expect`: they shorten `rdfs:seeAlso` to `seeAlso`.
+ODK_VERSION_MAKEFILE = v1.6
 ROBOT = robot
 SRC = edit.obo
 
