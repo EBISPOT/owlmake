@@ -642,6 +642,44 @@ pub struct SwitchVariables {
     pub inputs: std::collections::BTreeMap<String, Parameter>,
 }
 
+/// What the variables of the build configuration are for the runs that a case of its
+/// parameters selects, or values a recipe gives ([`Plan::assigned_cases`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AssignedCase {
+    /// The cases or the values of such a run ([`BranchOf::Parameters`],
+    /// [`BranchOf::Assigned`]), with the switches it has where that is so under some alone.
+    pub of: BranchOf,
+    /// Each variable the configuration assigns there and the build reads, where its value is
+    /// another than [`Plan::assigned`] and what is stated of the switches of the run say, as
+    /// [`Plan::assigned`] states one.
+    pub assigned: std::collections::BTreeMap<String, Option<String>>,
+    /// Each variable that decides part of the build there and that the run could give a value,
+    /// none being assigned but a default: it is held to that default, which this gives, as
+    /// [`SwitchVariables::fixed`] does.
+    pub fixed: std::collections::BTreeMap<String, String>,
+    /// How the conditionals tell the values of one of `fixed` apart there, where nothing else
+    /// reads it: a run may give it any value that they do not tell from the default.
+    pub told_by: std::collections::BTreeMap<String, SwitchWords>,
+    /// The switches of other runs, whose text the build of those holds, that the configuration
+    /// leaves to the run there: it may give one any value, and the cases of the parameter say
+    /// what that builds.
+    pub left_to_the_run: std::collections::BTreeSet<String>,
+}
+
+impl AssignedCase {
+    /// The case of the runs that `of` selects, with nothing said of them yet.
+    pub fn of(of: BranchOf) -> AssignedCase {
+        let (assigned, fixed, told_by, left_to_the_run) = Default::default();
+        AssignedCase { of, assigned, fixed, told_by, left_to_the_run }
+    }
+
+    /// Whether a run of these that gives the variable `name` the value `given` is the one the
+    /// plan states, which has it as `default` there ([`AssignedCase::fixed`]).
+    pub fn is_as_good(&self, name: &str, default: &str, given: &str) -> bool {
+        same_value(default, given) || self.told_by.get(name).is_some_and(|words| words.alike(default, given))
+    }
+}
+
 impl Plan {
     /// What every process a step starts runs under.
     pub fn surroundings(&self) -> Surroundings<'_> {
@@ -754,6 +792,38 @@ impl Plan {
                 self.take_input(name, input);
             }
         }
+        // What is so under some switches of a run alone is so of it where it has those.
+        let mut of_the_run = Vec::new();
+        for case in &mut self.assigned_cases {
+            let BranchOf::Together { run, switches } = &case.of else { continue };
+            let is_so = switches.iter().all(|(flag, value)| on(flag) == is_on(value));
+            let stated = AssignedCase {
+                of: (**run).clone(),
+                assigned: std::mem::take(&mut case.assigned),
+                fixed: std::mem::take(&mut case.fixed),
+                told_by: std::mem::take(&mut case.told_by),
+                left_to_the_run: std::mem::take(&mut case.left_to_the_run),
+            };
+            of_the_run.extend(is_so.then_some(stated));
+        }
+        self.assigned_cases.extend(of_the_run);
+    }
+
+    /// Take the variables of the configuration as they are in a run that `selects` cases of
+    /// ([`Plan::assigned_cases`]), once those of its switches are taken. Given are the ones that
+    /// have a value there, which are no parameters of such a run.
+    pub fn take_assigned(&mut self, selects: impl Fn(&BranchOf) -> bool) -> Vec<String> {
+        let selected = self.assigned_cases.iter().filter(|case| selects(&case.of));
+        let assigned: Vec<(String, Option<String>)> = selected.flat_map(|case| case.assigned.clone()).collect();
+        self.assigned.extend(assigned.iter().cloned());
+        let selected = self.assigned_cases.iter().filter(|case| selects(&case.of));
+        for (name, default) in selected.flat_map(|case| &case.fixed) {
+            self.assigned.remove(name);
+            let parameter = self.parameters.entry(name.clone()).or_default();
+            // Which values such a run may give it is asked before ([`AssignedCase::is_as_good`]).
+            (parameter.fixed, parameter.computed, parameter.default) = (false, false, default.clone());
+        }
+        assigned.into_iter().filter_map(|(name, value)| value.map(|_| name)).collect()
     }
 
     /// Take the release version or the day, which `name` says, as `input` gives it.
@@ -1855,13 +1925,6 @@ pub struct Parameter {
     /// (`ifeq ($(strip $(MODE)),fast)`). Told apart as `cases` are.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub stripped_cases: std::collections::BTreeSet<String>,
-    /// The runs under which this is no parameter: the configuration assigns
-    /// the variable itself inside a conditional on other parameters, and each
-    /// entry names the cases of those under which it does. A run of exactly
-    /// those cases that names a value for it is refused, as a value for any
-    /// variable the configuration assigns is.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub assigned_given: Vec<Vec<Given>>,
     /// What the default is instead under values a recipe of the build gives other
     /// variables ([`Plan::recipe_assignments`]), where the configuration gives this one its
     /// value by those: inside a conditional that tests one of them.
@@ -2756,6 +2819,12 @@ pub struct Plan {
     /// [`assigned`](Self::assigned): it gives a variable the value stated for its
     /// switches, or is refused.
     pub switch_variables: Vec<SwitchVariables>,
+    /// What they are otherwise for the runs of other cases of the parameters (`V = 1` inside
+    /// `ifeq ($(X),a)`), and for those that a recipe gives values. A run is held to these as
+    /// well. One that the configuration assigns for some runs, and leaves to the others, is
+    /// stated here for each it assigns it for and is one of [`parameters`](Self::parameters):
+    /// for a run that has a value here it is none.
+    pub assigned_cases: Vec<AssignedCase>,
     /// Targets declared `.PHONY` by the repo: they are always out of date, whether
     /// or not their recipes write files of their names. Carried so execution can
     /// apply the up-to-date rule to the other targets without ever treating one of
@@ -2833,6 +2902,7 @@ impl Plan {
             .chain(self.exported_cases.iter().map(|case| &case.of))
             .chain(self.transient_target_cases.iter().map(|case| &case.of))
             .chain(self.switch_variables.iter().map(|case| &case.of))
+            .chain(self.assigned_cases.iter().map(|case| &case.of))
             .filter_map(BranchOf::switches_named)
             .flatten()
     }
@@ -2926,7 +2996,8 @@ impl Plan {
             .chain(self.default_target_cases.iter_mut().map(|case| &mut case.of))
             .chain(self.exported_cases.iter_mut().map(|case| &mut case.of))
             .chain(self.transient_target_cases.iter_mut().map(|case| &mut case.of))
-            .chain(self.switch_variables.iter_mut().map(|case| &mut case.of));
+            .chain(self.switch_variables.iter_mut().map(|case| &mut case.of))
+            .chain(self.assigned_cases.iter_mut().map(|case| &mut case.of));
         for case in cases {
             let (BranchOf::Switches(values) | BranchOf::Together { switches: values, .. }) = case else { continue };
             *values = std::mem::take(values)
