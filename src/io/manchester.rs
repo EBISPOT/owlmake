@@ -84,13 +84,14 @@ fn load_named(text: &str, cfg: ParserConfiguration<RcStr>) -> Result<Model> {
     let imported = super::imports::named_first(order.into_iter().map(|at| named[at].clone()));
     let text = remint_node_ids(&text);
     let (turned, framed) = with_statements_of_the_other_side(&text);
-    let (ont, prefixes): (crate::identity::Stated, horned_owl::curie::PrefixMapping) =
-        horned_owl::io::omn::read(with_bare_classes_apart(&turned).as_bytes(), cfg)
-            .map_err(|e| anyhow::anyhow!("Manchester syntax parse error: {e}"))?;
-    let (ont, stated_order) = ont.into_parts();
+    let (axioms, prefixes) =
+        axioms_of(&turned, cfg).map_err(|e| anyhow::anyhow!("Manchester syntax parse error: {e}"))?;
+    let mut taken = crate::identity::Taken::default();
+    axioms.into_iter().for_each(|ac| taken.take(ac));
+    let (ont, stated_order) = taken.stated.into_parts();
     let mut ont = give_bare_classes(ont, &prefixes)?;
     undeclare(&mut ont, &framed, &text, &prefixes);
-    let stated_order = stated_order.with_annotations(&ont, || annotations_of(&text));
+    let stated_order = stated_order.with_annotations(&ont, || annotations_of(&turned));
     let mut model = Model::from_parts(normalise(ont), prefixes);
     model.stated_order = stated_order;
     // The document's `Prefix:` declarations are its format prefixes, which a
@@ -98,6 +99,16 @@ fn load_named(text: &str, cfg: ParserConfiguration<RcStr>) -> Result<Model> {
     model.rdf_prefixes = declared(&model.prefixes);
     refuse_undeclared(&model, &text, &imported)?;
     Ok(model)
+}
+
+/// The axioms the document `text` states, in its order, and the prefixes it declares.
+fn axioms_of(
+    text: &str,
+    cfg: ParserConfiguration<RcStr>,
+) -> std::result::Result<(InOrder, horned_owl::curie::PrefixMapping), horned_owl::error::HornedError> {
+    let (text, declared) = with_annotated_declarations_apart(text);
+    let (read, prefixes): (InOrder, _) = horned_owl::io::omn::read(with_bare_classes_apart(&text).as_bytes(), cfg)?;
+    Ok((InOrder(as_declared(read, &declared, &prefixes)), prefixes))
 }
 
 /// Refuse a document that uses a name nothing says is of the kind it is used as.
@@ -553,7 +564,8 @@ fn end_of_annotations<'t>(i: usize, word: &dyn Fn(usize) -> &'t str, list: &mut 
     }
 }
 
-/// The order the document `text` states annotations in.
+/// The order the document `text`, whose sections are of the frame they are in, states
+/// annotations in.
 fn annotations_of(text: &str) -> Option<Annotations> {
     let tokens = tokens(text);
     let word = |i: usize| tokens.get(i).map_or("", |&(_, s, e)| &text[s..e]);
@@ -570,13 +582,15 @@ fn annotations_of(text: &str) -> Option<Annotations> {
     }
     let opens = tokens.iter().position(|&(_, s, e)| text[s..e].eq_ignore_ascii_case("Ontology:"))?;
     let prefixes = &text[..tokens[opens].1];
-    Annotations::of(&lists, |stated| {
-        let axioms: String = stated.map(|a| format!("\nClass: Annotations: {a} <urn:a>\n")).collect();
-        let document = format!("{prefixes}Ontology:\n{axioms}");
-        let read: (InOrder, horned_owl::curie::PrefixMapping) =
-            horned_owl::io::omn::read(document.as_bytes(), ParserConfiguration::default()).ok()?;
-        Some(read.0)
-    })
+    let read = |document: &str| Some(axioms_of(document, ParserConfiguration::default()).ok()?.0);
+    Annotations::of(
+        &lists,
+        |stated| {
+            let axioms: String = stated.map(|a| format!("\nClass: Annotations: {a} <urn:a>\n")).collect();
+            read(&format!("{prefixes}Ontology:\n{axioms}"))
+        },
+        || read(text),
+    )
 }
 
 /// A frame's section that states axioms of its items, which are about the subject of
@@ -685,7 +699,6 @@ fn undeclare(
     text: &str,
     prefixes: &horned_owl::curie::PrefixMapping,
 ) {
-    use horned_owl::model::{Class, DeclareClass, DeclareNamedIndividual, DeclareObjectProperty, NamedIndividual, ObjectProperty};
     if framed.is_empty() {
         return;
     }
@@ -703,14 +716,87 @@ fn undeclare(
         if own.contains(&(frame.to_ascii_lowercase(), iri.clone())) {
             continue;
         }
-        let iri = build.iri(iri);
-        let declaration = match *frame {
-            "Class:" => Component::DeclareClass(DeclareClass(Class(iri))),
-            "ObjectProperty:" => Component::DeclareObjectProperty(DeclareObjectProperty(ObjectProperty(iri))),
-            _ => Component::DeclareNamedIndividual(DeclareNamedIndividual(NamedIndividual(iri))),
-        };
-        ont.remove(&AnnotatedComponent { component: declaration, ann: Default::default() });
+        ont.remove(&AnnotatedComponent { component: declaration(frame, build.iri(iri)), ann: Default::default() });
     }
+}
+
+/// The declaration a frame that opens with `keyword` makes of `iri`.
+fn declaration(keyword: &str, iri: horned_owl::model::IRI<RcStr>) -> Component<RcStr> {
+    use horned_owl::model as m;
+    match keyword {
+        "Class:" => Component::DeclareClass(m::DeclareClass(m::Class(iri))),
+        "ObjectProperty:" => Component::DeclareObjectProperty(m::DeclareObjectProperty(m::ObjectProperty(iri))),
+        "DataProperty:" => Component::DeclareDataProperty(m::DeclareDataProperty(m::DataProperty(iri))),
+        "AnnotationProperty:" => {
+            Component::DeclareAnnotationProperty(m::DeclareAnnotationProperty(m::AnnotationProperty(iri)))
+        }
+        "Datatype:" => Component::DeclareDatatype(m::DeclareDatatype(m::Datatype(iri))),
+        _ => Component::DeclareNamedIndividual(m::DeclareNamedIndividual(m::NamedIndividual(iri))),
+    }
+}
+
+/// The namespace of the classes that stand for an entity whose declaration is annotated.
+const DECLARED: &str = "urn:owlmake:declared#";
+
+/// `text` with the annotations that a frame has ahead of its name, which are those of the
+/// entity's declaration, in a `Class:` frame of their own, the one kind the parser takes them
+/// in: `Individual: Annotations: q "1" x` as `Class: Annotations: q "1"
+/// <urn:owlmake:declared#0> Individual: x`. With it come the keyword and the name of each
+/// frame written so, by the number of its class.
+///
+/// Every line keeps its number.
+fn with_annotated_declarations_apart(text: &str) -> (String, Vec<(&'static str, String)>) {
+    const FRAMES: [&str; 5] = ["ObjectProperty:", "DataProperty:", "AnnotationProperty:", "Datatype:", "Individual:"];
+    let tokens = tokens(text);
+    let word = |i: usize| tokens.get(i).map_or("", |&(_, s, e)| &text[s..e]);
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0usize;
+    let mut declared = Vec::new();
+    for (i, &(token, start, end)) in tokens.iter().enumerate() {
+        let frame = FRAMES.iter().find(|frame| token == Token::Word && word(i).eq_ignore_ascii_case(frame));
+        let Some(frame) = frame else { continue };
+        let name = end_of_annotations(i + 1, &word, &mut |_| {});
+        // The inverse of a property has no declaration to annotate.
+        if name == i + 1 || name >= tokens.len() || word(name).eq_ignore_ascii_case("inverse") {
+            continue;
+        }
+        let annotations = &text[end..tokens[name - 1].2];
+        out.push_str(&text[last..start]);
+        out.push_str(&format!("Class:{annotations} <{DECLARED}{}> {frame}", declared.len()));
+        last = tokens[name - 1].2;
+        declared.push((*frame, with_bare_classes_apart(word(name))));
+    }
+    out.push_str(&text[last..]);
+    (out, declared)
+}
+
+/// The axioms `read` from a document of [`with_annotated_declarations_apart`], each
+/// declaration that is annotated in the place of the one its frame makes. An anonymous
+/// individual has none.
+fn as_declared(
+    read: InOrder,
+    declared: &[(&str, String)],
+    prefixes: &horned_owl::curie::PrefixMapping,
+) -> Vec<AnnotatedComponent<RcStr>> {
+    if declared.is_empty() {
+        return read.0;
+    }
+    let build = Build::new_rc();
+    let mut out = Vec::with_capacity(read.0.len());
+    let mut bare = None;
+    for ac in read {
+        let stands_for = match &ac.component {
+            Component::DeclareClass(class) => class.0 .0.strip_prefix(DECLARED).and_then(|at| at.parse::<usize>().ok()),
+            _ => None,
+        };
+        if let Some((frame, name)) = stands_for.and_then(|at| declared.get(at)) {
+            bare = (!name.starts_with("_:")).then(|| declaration(frame, build.iri(resolve_name(prefixes, name))));
+            out.extend(bare.clone().map(|component| AnnotatedComponent { component, ann: ac.ann }));
+        } else if bare.take().as_ref() != Some(&ac.component) {
+            out.push(ac);
+        }
+    }
+    out
 }
 
 const OWL: &str = "http://www.w3.org/2002/07/owl#";
@@ -785,14 +871,15 @@ pub(crate) fn datatype_lines(
     let tokens = tokens(text);
     let mut lines = std::collections::HashMap::new();
     let (mut line, mut counted) = (1usize, 0usize);
-    for frame in tokens.windows(2) {
-        let [(Token::Word, start, end), (_, name, name_end)] = *frame else { continue };
-        if !text[start..end].eq_ignore_ascii_case("Datatype:") {
+    let word = |i: usize| tokens.get(i).map_or("", |&(_, s, e)| &text[s..e]);
+    for (i, &(token, start, _)) in tokens.iter().enumerate() {
+        if token != Token::Word || !word(i).eq_ignore_ascii_case("Datatype:") {
             continue;
         }
+        let name = word(end_of_annotations(i + 1, &word, &mut |_| {}));
         line += text[counted..start].matches('\n').count();
         counted = start;
-        lines.entry(resolve_name(prefixes, &text[name..name_end])).or_insert(line);
+        lines.entry(resolve_name(prefixes, name)).or_insert(line);
     }
     lines
 }

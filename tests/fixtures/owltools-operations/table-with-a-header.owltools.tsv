@@ -1,0 +1,15 @@
+IRI	label	definition
+http://purl.obolibrary.org/obo/X_1	whole	null
+http://purl.obolibrary.org/obo/X_3	middle	null
+http://purl.obolibrary.org/obo/Y_2	null	null
+http://purl.obolibrary.org/obo/Z_1	above the whole	null
+http://purl.obolibrary.org/obo/X_2	upper	The upper one.
+http://purl.obolibrary.org/obo/Y_1	of another space	null
+http://purl.obolibrary.org/obo/X_8	labelled where it is imported from	null
+http://purl.obolibrary.org/obo/X_j	null	null
+http://purl.obolibrary.org/obo/X_5	part of lower	null
+http://purl.obolibrary.org/obo/X_4	lower	null
+http://purl.obolibrary.org/obo/Z_2	null	null
+http://purl.obolibrary.org/obo/X_i	one of upper	null
+http://purl.obolibrary.org/obo/X_7	defined	null
+http://purl.obolibrary.org/obo/X_6	old	null

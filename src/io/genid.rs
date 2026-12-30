@@ -314,15 +314,21 @@ pub(crate) fn cmp_axiom(a: &Component<RcStr>, b: &Component<RcStr>) -> Ordering 
 /// [`cmp_axiom`], with two axioms that differ only in their annotations ordered
 /// by them.
 pub(crate) fn cmp_annotated_axiom(a: &AnnotatedComponent<RcStr>, b: &AnnotatedComponent<RcStr>) -> Ordering {
-    cmp_axiom(&a.component, &b.component).then_with(|| {
-        let list = |anns: &std::collections::BTreeSet<Annotation<RcStr>>| {
-            let mut v: Vec<(String, AnnotationValue<RcStr>)> =
-                anns.iter().map(|x| (x.ap.0.as_ref().to_string(), x.av.clone())).collect();
-            v.sort_by(crate::io::owlrdf::cmp_ann);
-            v
-        };
-        crate::io::owlrdf::cmp_ann_list(&list(&a.ann), &list(&b.ann))
-    })
+    cmp_axiom(&a.component, &b.component).then_with(|| cmp_annotations(&a.ann, &b.ann))
+}
+
+/// The order of two axioms that say the same, by the annotations of each.
+pub(crate) fn cmp_annotations(
+    a: &std::collections::BTreeSet<Annotation<RcStr>>,
+    b: &std::collections::BTreeSet<Annotation<RcStr>>,
+) -> Ordering {
+    let list = |anns: &std::collections::BTreeSet<Annotation<RcStr>>| {
+        let mut v: Vec<(String, AnnotationValue<RcStr>)> =
+            anns.iter().map(|x| (x.ap.0.as_ref().to_string(), x.av.clone())).collect();
+        v.sort_by(crate::io::owlrdf::cmp_ann);
+        v
+    };
+    crate::io::owlrdf::cmp_ann_list(&list(a), &list(b))
 }
 
 /// The result of the numbering pass.
@@ -648,6 +654,8 @@ pub struct NestedAnnotations {
     /// its pairs carry the same annotations, which are one set of nodes, each
     /// annotating every pair.
     pub sources: Vec<u64>,
+    /// The axiom that has the annotations, for the order they are in.
+    pub of: crate::io::stated_order::Annotated,
 }
 
 impl Genids {
@@ -1773,7 +1781,8 @@ impl Genids {
         self.translate_annotations(&Node::Blank(node), anns);
         if self.annotation_nodes.len() > mark {
             let ids = self.annotation_nodes.split_off(mark);
-            self.nested.insert(node, NestedAnnotations { anns: anns.clone(), ids, sources: Vec::new() });
+            let of = crate::io::stated_order::being_written();
+            self.nested.insert(node, NestedAnnotations { anns: anns.clone(), ids, sources: Vec::new(), of });
             if let Some(axiom) = self.cur_axiom {
                 self.nested_axioms.insert(axiom);
             }
@@ -2235,6 +2244,7 @@ fn walk_in(
     }
     for oa in ont_anns.iter().filter(|_| !nodes_of_one_graph) {
         let mark = g.annotation_nodes.len();
+        let _written = crate::io::stated_order::writing_ontology_annotation(oa);
         g.translate_annotation(&ontology, oa);
         if g.annotation_nodes.len() > mark {
             let ids = g.annotation_nodes.split_off(mark);
@@ -2531,6 +2541,7 @@ fn walk_in(
                 let id = g.fresh();
                 g.rule_ids.push(id);
                 g.cur_axiom = ac.ann.iter().any(|a| !a.ann.is_empty()).then(|| axiom_identity(ac));
+                let _written = crate::io::stated_order::writing_axiom(ac);
                 g.holder = g.as_holder(&ac.component);
                 g.translate_node_annotations(id, &ac.ann);
                 for v in r.body.iter().chain(&r.head).flat_map(atom_variables) {
@@ -2588,6 +2599,7 @@ fn walk_in(
         g.cur_owner = owner.clone();
         g.begin_graph(owner.clone());
         g.cur_axiom = ac.ann.iter().any(|a| !a.ann.is_empty()).then(|| axiom_identity(ac));
+        let _written = crate::io::stated_order::writing_axiom(ac);
         g.intern.clear();
         g.graph_seq += 1;
         let (head, object) = g.translate_ope_list(chain);
@@ -2638,6 +2650,7 @@ fn walk_in(
             let Some(home) = g.anon_home.get(&identity).cloned() else { continue };
             g.cur_graph = home;
             g.cur_axiom = ac.ann.iter().any(|a| !a.ann.is_empty()).then_some(identity);
+            let _written = crate::io::stated_order::writing_axiom(ac);
             let rid = g.fresh();
             if let Component::ObjectPropertyAssertion(ax) = &ac.component {
                 let (s, o) = (g.translate_individual(&ax.to), g.translate_individual(&ax.from));
@@ -2655,6 +2668,7 @@ fn walk_in(
         g.cur_owner = owner.clone();
         g.begin_graph(owner.clone());
         g.cur_axiom = ac.ann.iter().any(|a| !a.ann.is_empty()).then(|| axiom_identity(ac));
+        let _written = crate::io::stated_order::writing_axiom(ac);
         g.intern.clear();
         g.graph_seq += 1;
         let rid = g.fresh();
@@ -2834,6 +2848,7 @@ impl Genids {
         // that annotation is on, which goes on after it.
         let outer = std::mem::replace(&mut self.cur_anon_axiom, anon_key);
         let outer_axiom = self.cur_axiom;
+        let _written = crate::io::stated_order::writing_axiom(ac);
         self.axiom_depth += 1;
         self.translate_axiom_nodes(owner, ac);
         self.axiom_depth -= 1;

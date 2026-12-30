@@ -1,0 +1,9 @@
+all inferences
+Consistent? true
+INFERENCE: B 'bee' SubClassOf D D
+INFERENCE: B 'bee' SubClassOf E E
+INFERENCE: B 'bee' EquivalentTo Nothing Nothing
+INFERENCE: B 'bee' EquivalentTo A A
+INFERENCE: A A SubClassOf E E
+INFERENCE: A A EquivalentTo Nothing Nothing
+INFERENCE: A A EquivalentTo B 'bee'

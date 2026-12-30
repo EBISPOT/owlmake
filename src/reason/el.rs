@@ -490,6 +490,14 @@ impl Reasoner {
         out
     }
 
+    /// IRIs of the named classes everything is in (equivalent to ⊤).
+    pub fn equivalent_to_thing(&self) -> Vec<String> {
+        let all = self.state.s[TOP as usize].iter().filter(|&&c| c != TOP && c != BOT && self.is_named[c as usize]);
+        let mut out: Vec<String> = all.filter_map(|&c| self.class_iri[c as usize].clone()).collect();
+        out.sort();
+        out
+    }
+
     /// The restrictions a satisfiable named class is below, each by its property
     /// and its filler: every `∃p.C`, for `C` a named class, that some named class
     /// entails.

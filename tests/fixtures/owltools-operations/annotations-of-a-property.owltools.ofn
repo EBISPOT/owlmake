@@ -1,0 +1,121 @@
+Prefix(:=<http://purl.obolibrary.org/obo/x.owl#>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/x.owl>
+<http://purl.obolibrary.org/obo/x/2026/x.owl>
+Import(<http://purl.obolibrary.org/obo/x/imported.owl>)
+Annotation(rdfs:comment "the ontology itself")
+
+Declaration(Class(obo:X_1))
+Declaration(Class(obo:X_2))
+Declaration(Class(obo:X_3))
+Declaration(Class(obo:X_4))
+Declaration(Class(obo:X_5))
+Declaration(Class(obo:X_6))
+Declaration(Class(obo:X_7))
+Declaration(Class(obo:X_8))
+Declaration(Class(obo:Y_1))
+Declaration(Class(obo:Y_2))
+Declaration(ObjectProperty(obo:BFO_0000050))
+Declaration(ObjectProperty(obo:X_p))
+Declaration(ObjectProperty(obo:X_q))
+Declaration(NamedIndividual(obo:X_i))
+Declaration(NamedIndividual(obo:X_j))
+Declaration(AnnotationProperty(obo:IAO_0000115))
+Declaration(AnnotationProperty(oio:hasAlternativeId))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:hasExactSynonym))
+Declaration(AnnotationProperty(oio:inSubset))
+Declaration(AnnotationProperty(oio:shorthand))
+Declaration(AnnotationProperty(oio:slim))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: obo:BFO_0000050 (obo:BFO_0000050)
+
+TransitiveObjectProperty(obo:BFO_0000050)
+
+# Object Property: obo:X_p (obo:X_p)
+
+SubObjectPropertyOf(obo:X_p obo:BFO_0000050)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:X_1 (obo:X_1)
+
+AnnotationAssertion(oio:inSubset obo:X_1 <http://purl.obolibrary.org/obo/x#slim>)
+
+# Class: obo:X_2 (obo:X_2)
+
+AnnotationAssertion(oio:inSubset obo:X_2 <http://purl.obolibrary.org/obo/x#slim>)
+SubClassOf(obo:X_2 ObjectSomeValuesFrom(obo:BFO_0000050 obo:X_1))
+DisjointClasses(obo:X_2 obo:X_6)
+
+# Class: obo:X_3 (obo:X_3)
+
+SubClassOf(Annotation(rdfs:comment "said twice") obo:X_3 obo:X_2)
+
+# Class: obo:X_4 (obo:X_4)
+
+AnnotationAssertion(oio:inSubset obo:X_4 "slim")
+SubClassOf(obo:X_4 obo:X_3)
+
+# Class: obo:X_5 (obo:X_5)
+
+AnnotationAssertion(oio:inSubset obo:X_5 <http://purl.obolibrary.org/obo/x#slim>)
+SubClassOf(obo:X_5 ObjectSomeValuesFrom(obo:BFO_0000050 obo:X_3))
+SubClassOf(obo:X_5 ObjectSomeValuesFrom(obo:X_p obo:X_4))
+
+# Class: obo:X_6 (obo:X_6)
+
+AnnotationAssertion(owl:deprecated obo:X_6 "true"^^xsd:boolean)
+SubClassOf(obo:X_6 obo:X_8)
+
+# Class: obo:X_7 (obo:X_7)
+
+AnnotationAssertion(oio:inSubset obo:X_7 obo:slim)
+EquivalentClasses(obo:X_7 ObjectIntersectionOf(obo:X_4 ObjectSomeValuesFrom(obo:BFO_0000050 obo:X_1)))
+
+# Class: obo:X_8 (obo:X_8)
+
+SubClassOf(obo:X_8 obo:X_2)
+
+# Class: obo:Y_1 (obo:Y_1)
+
+AnnotationAssertion(oio:inSubset obo:Y_1 <http://purl.obolibrary.org/obo/x#other>)
+SubClassOf(obo:Y_1 obo:X_4)
+
+# Class: obo:Y_2 (obo:Y_2)
+
+SubClassOf(obo:Y_2 obo:Y_1)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: obo:X_i (obo:X_i)
+
+ClassAssertion(obo:X_2 obo:X_i)
+ObjectPropertyAssertion(obo:BFO_0000050 obo:X_i obo:X_j)
+
+# Individual: obo:X_j (obo:X_j)
+
+ClassAssertion(obo:X_8 obo:X_j)
+
+
+SubObjectPropertyOf(ObjectPropertyChain(obo:X_p obo:X_q) obo:BFO_0000050)
+)

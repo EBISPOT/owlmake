@@ -1,0 +1,159 @@
+Prefix: ex: <http://example.org/t#>
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: xml: <http://www.w3.org/XML/1998/namespace>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+Prefix: : <http://example.org/t>
+
+
+
+Ontology: <http://example.org/t>
+
+
+AnnotationProperty: 
+    Annotations: 
+                 Annotations: ex:r "nested"
+                             
+                             ex:s <http://example.org/t#B>, 
+                 ex:s "of its AnnotationProperty"
+  ex:a
+
+    SubPropertyOf: 
+        ex:s
+    
+    
+AnnotationProperty: ex:r
+
+    
+AnnotationProperty: ex:s
+
+    
+AnnotationProperty: rdfs:label
+
+    
+Datatype: 
+    Annotations: 
+                 Annotations: ex:r "nested"
+                             
+                             ex:s <http://example.org/t#B>, 
+                 ex:s "of its Datatype"
+  ex:t
+
+    EquivalentTo: 
+        xsd:integer[>= 1]
+    
+    
+Datatype: rdf:PlainLiteral
+
+    
+Datatype: xsd:integer
+
+    
+Datatype: xsd:string
+
+    
+ObjectProperty: 
+    Annotations: 
+                 Annotations: ex:r "nested"
+                             
+                             ex:s <http://example.org/t#B>, 
+                 ex:s "of its ObjectProperty"
+  ex:p
+
+    SubPropertyOf: 
+        ex:u
+    
+    Domain: 
+        ex:B
+    
+    
+ObjectProperty: ex:u
+
+    
+ObjectProperty: 
+    Annotations: ex:s "beside a bare one"
+  ex:v
+
+    
+DataProperty: 
+    Annotations: 
+                 Annotations: ex:r "nested"
+                             
+                             ex:s <http://example.org/t#B>, 
+                 ex:s "of its DataProperty"
+  ex:d
+
+    Domain: 
+        ex:B
+    
+    
+DataProperty: ex:e
+
+    Range: 
+        ex:t
+    
+    
+Class: 
+    Annotations: 
+                 Annotations: ex:r "nested"
+                             
+                             ex:s <http://example.org/t#B>, 
+                 ex:s "of its Class"
+  ex:A
+
+    SubClassOf: 
+        ex:B
+    
+    
+Class: ex:B
+
+    
+Class: ex:C
+
+    Annotations: 
+        ex:a "z"
+    
+    SubClassOf: 
+        ex:A,
+        ex:p some ex:B,
+        ex:d some xsd:string
+    
+    
+Individual: 
+    Annotations: 
+                 Annotations: ex:r "nested"
+                             
+                             ex:s <http://example.org/t#B>, 
+                 ex:s "of its Individual"
+  ex:i
+
+    Annotations: 
+        rdfs:label "i"
+    
+    Types: 
+        ex:B
+    
+    
+Individual: ex:j
+
+    Facts:  
+     ex:u  ex:i
+    
+    
+Individual: 
+    Annotations: ex:s "of the default prefix"
+  ex:k
+
+    
+Individual: 
+    Annotations: ex:s <http://example.org/t#i>
+  ex:l
+
+    
+Individual: _:genid2147483648
+
+    Types: 
+        ex:B
+    
+    
