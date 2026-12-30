@@ -1,0 +1,10 @@
+exit 0
+says {version} {today}
+echo x {param:Y} '{version} 4' > out.txt
+version=k; echo ${version} ${WHO} "$TEXT" >> out.txt
+echo '{version} {today} {stem} {each:name} {capture:1} {file:a} {!version} {curdir}' "$(echo '{version}')" >> out.txt
+echo '{"version": 1}' | sed 's/{version}/4/; s/version/{version}/' >> out.txt
+echo a{today}b {today} >> out.txt
+echo {version} {today} >> out.txt
+echo {version}.txt > {version}.txt
+for stem in a b; do echo ${stem} x x.one; done > x.one

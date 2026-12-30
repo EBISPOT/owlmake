@@ -1004,7 +1004,7 @@ fn a_file_states_the_pattern_a_target_of_its_own_takes_names_from() {
     let file = root.join("owlmake.yaml");
     owlmake::spec::save(&spec, &file).expect("saving owlmake.yaml");
     let text = std::fs::read_to_string(&file).unwrap();
-    assert!(text.contains("each: \"src/patterns/dosdp-patterns/*.yaml\""), "the file states no pattern:\n{text}");
+    assert!(text.contains("each: \"../patterns/dosdp-patterns/*.yaml\""), "the file states no pattern:\n{text}");
     assert!(
         !text.contains("location.yaml") && !text.contains("part.yaml"),
         "the file names a pattern file there was when it was written:\n{text}"
@@ -1039,10 +1039,7 @@ fn a_file_states_a_listing_added_to_a_standard_target_as_what_it_adds() {
     let file = root.join("owlmake.yaml");
     owlmake::spec::save(&spec, &file).expect("saving owlmake.yaml");
     let text = std::fs::read_to_string(&file).unwrap();
-    let said = "- target: src/ontology/subsets/slim.tsv\n  \
-                needs:\n  \
-                - {each: \"src/ontology/notes/*.txt\", as: \"{each:path}\"}\n  \
-                extends: true\n";
+    let said = "- {target: subsets/slim.tsv, needs: [{each: \"notes/*.txt\", as: \"{each:path}\"}], extends: true}\n";
     assert!(text.contains(said), "the file says other than what the rule adds:\n{text}");
 
     std::fs::create_dir_all(root.join("src/ontology/notes")).unwrap();
@@ -1448,13 +1445,13 @@ fn a_release_that_fails_is_not_published() {
 /// target`.
 #[test]
 fn a_release_fails_for_want_of_a_file_an_up_to_date_prerequisite_needs() {
-    for (name, order_only) in [("wanting", ""), ("wanting_order_only", "\n  order_only: [src/ontology/notes.txt]")] {
+    for (name, order_only) in [("wanting", ""), ("wanting_order_only", "\n  order_only: [notes.txt]")] {
         let root = tiny_repo(
             name,
             &format!(
-                "- target: src/ontology/seed.txt\n  needs: [src/ontology/notes.txt]{order_only}\n  steps:\n  \
-                 - {{op: print, message: made, dst: src/ontology/seed.txt}}\n\
-                 - target: src/ontology/tiny.owl\n  extends: true\n  needs: [src/ontology/seed.txt]\n"
+                "- target: seed.txt\n  needs: [notes.txt]{order_only}\n  steps:\n  \
+                 - {{op: print, message: made, dst: seed.txt}}\n\
+                 - target: tiny.owl\n  extends: true\n  needs: [seed.txt]\n"
             ),
         );
         let at = |file: &str| root.join("src/ontology").join(file);
@@ -1530,7 +1527,8 @@ fn a_file_states_the_version_a_repository_has_under_a_switch() {
     let (_, differences) = file_alone_differences(&root, "own-version-of-a-switch", true);
     assert!(differences.is_empty(), "{}", differences.join("\n"));
     let file = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
-    let stated = "- group: imports\n  value: 'false'\n  inputs:\n    VERSION: {default: \"kept-{today}\", command_line_only: true}\n";
+    let stated = "- {group: imports, value: \"false\", \
+                  inputs: {VERSION: {default: \"kept-{today}\", command_line_only: true}}}\n";
     assert!(file.contains(stated), "{file}");
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -1549,8 +1547,8 @@ fn a_file_states_the_commands_that_lines_of_a_repositorys_rules_are() {
     assert!(differences.is_empty(), "{}", differences.join("\n"));
     let file = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     let stated = "captures:\n\
-                  - name: line\n  command: mkdir -p tmp/own\n  prints_nothing: true\n\
-                  - name: line.2\n  command: mkdir -p tmp/kept\n  prints_nothing: true\n  under: {IMP: \"false\"}\n";
+                  - {name: line, command: \"mkdir -p tmp/own\", prints_nothing: true}\n\
+                  - {name: line.2, command: \"mkdir -p tmp/kept\", prints_nothing: true, under: {IMP: \"false\"}}\n";
     assert!(file.contains(stated), "{file}");
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -1568,7 +1566,7 @@ fn a_file_states_targets_with_a_colon_or_a_dollar_in_their_names() {
     let (_, differences) = file_alone_differences(&root, "own-names", true);
     assert!(differences.is_empty(), "{}", differences.join("\n"));
     let file = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
-    for stated in ["target: a:b.txt\n", "target: src/ontology/b$x.txt\n"] {
+    for stated in ["target: a:b.txt, ", "target: \"b$x.txt\", "] {
         assert!(file.contains(stated), "no `{stated}`:\n{file}");
     }
     let _ = std::fs::remove_dir_all(&root);
@@ -2448,7 +2446,7 @@ fn a_file_is_refused_for_what_its_base_cannot_honour() {
         (
             "own-merging-without-iri",
             "use_builtin_rules: false\nid: tiny\nversion: '1'\nuse_base_merging: true\n\
-             merged_import: src/ontology/imports/merged_import.owl\n",
+             merged_import: imports/merged_import.owl\n",
             &["ontology_iri", "merged_import"],
         ),
         (
@@ -2466,7 +2464,7 @@ fn a_file_is_refused_for_what_its_base_cannot_honour() {
             "import-not-listed",
             &format!(
                 "{TINY_OPTIONS}imports:\n- id: zzz\n  source: http://example.org/zzz.owl\n\
-                 \x20 output: src/ontology/imports/zzz_import.owl\n"
+                 \x20 output: imports/zzz_import.owl\n"
             ),
             &["zzz", "import_group"],
         ),
@@ -2612,8 +2610,8 @@ fn a_stated_target_the_plan_cannot_hold_is_refused_by_name() {
     let root = file_repo(
         "unplaced",
         &format!(
-            "{TINY_OPTIONS}native_targets:\n- src/ontology/tmp/made-natively.txt\n\
-             targets:\n- target: src/ontology/tmp/made-natively.txt\n\
+            "{TINY_OPTIONS}native_targets:\n- tmp/made-natively.txt\n\
+             targets:\n- target: tmp/made-natively.txt\n\
              \x20 steps:\n  - op: shell\n    command: echo made > tmp/made-natively.txt\n"
         ),
     );
@@ -2751,11 +2749,11 @@ fn a_release_file_made_elsewhere_is_in_the_output_directory() {
         "made_elsewhere",
         "id: tiny\nuribase: http://example.org\nedit_format: ofn\nrelease_artefacts:\n- base\n- full\n\
          export_formats:\n- owl\n- obo\nreport:\n  custom_sparql_checks: []\n  custom_sparql_exports: []\n\
-         refresh_groups:\n- name: bases\n  flag: BASES\n  targets: [src/ontology/tiny-base.obo]\n  default: rebuild\n\
-         targets:\n- target: src/ontology/tiny-full.owl\n  input: src/ontology/tiny-edit.ofn\n\
-         \x20 needs: [src/ontology/tiny-edit.ofn]\n  steps:\n  - op: shell\n\
+         refresh_groups:\n- name: bases\n  flag: BASES\n  targets: [tiny-base.obo]\n  default: rebuild\n\
+         targets:\n- target: tiny-full.owl\n  input: tiny-edit.ofn\n\
+         \x20 needs: [tiny-edit.ofn]\n  steps:\n  - op: shell\n\
          \x20   command: om convert -i tiny-edit.ofn -o tiny-full.owl; echo beside > tiny-full.obo\n\
-         - target: src/ontology/tiny-full.obo\n  needs: [src/ontology/tiny-full.owl]\n  made_by: src/ontology/tiny-full.owl\n",
+         - target: tiny-full.obo\n  needs: [tiny-full.owl]\n  made_by: tiny-full.owl\n",
     );
     std::fs::write(root.join("src/ontology/tiny-base.obo"), "committed\n").unwrap();
     let into = root.join("released");
@@ -2779,7 +2777,7 @@ fn a_release_file_made_elsewhere_is_in_the_output_directory() {
 fn an_output_directory_nothing_would_be_written_in_is_refused() {
     let own = file_repo(
         "own_directed",
-        "id: tiny\nversion: '2026-10-05'\nuse_builtin_rules: false\ndefault_targets: [src/ontology/a.txt]\ntargets:\n- target: src/ontology/a.txt\n\
+        "id: tiny\nversion: '2026-10-05'\nuse_builtin_rules: false\ndefault_targets: [a.txt]\ntargets:\n- target: a.txt\n\
          \x20 steps:\n  - op: shell\n    command: echo a > a.txt\n",
     );
     let standard = file_repo("standard_directed", TINY_OPTIONS);

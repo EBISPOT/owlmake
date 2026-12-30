@@ -1,0 +1,2 @@
+Prefix(:=<http://x/>)
+Ontology(<http://x/pr> Declaration(Class(:A)) Declaration(Class(:B)) Declaration(Class(:C)) SubClassOf(:A :C) SubClassOf(:A :B))

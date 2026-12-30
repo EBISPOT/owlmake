@@ -1525,6 +1525,7 @@ pub mod make_options;
 pub mod oort;
 mod owltools_markdown;
 pub mod owltools_ops;
+mod owltools_view;
 pub mod query;
 pub mod reason;
 pub mod reduce;

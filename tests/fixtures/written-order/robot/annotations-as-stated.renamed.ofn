@@ -1,0 +1,40 @@
+Prefix(:=<http://example.org/as-stated#>)
+Prefix(ex:=<http://example.org/t#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/as-stated>
+
+Declaration(Class(ex:B))
+Declaration(Annotation(Annotation(ex:r "n") ex:a "a") Annotation(Annotation(ex:r "m") ex:a "a") Annotation(ex:a "a") Class(ex:Z))
+Declaration(ObjectProperty(ex:p))
+Declaration(ObjectProperty(ex:q))
+Declaration(AnnotationProperty(ex:a))
+Declaration(AnnotationProperty(ex:r))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: ex:p (ex:p)
+
+SubObjectPropertyOf(Annotation(Annotation(ex:r "n") ex:a "d") Annotation(ex:a "d") Annotation(Annotation(ex:r "m") ex:a "d") ex:p ex:q)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:Z (ex:Z)
+
+AnnotationAssertion(Annotation(Annotation(ex:r "n") ex:a ex:B) Annotation(Annotation(ex:r "m") ex:a ex:B) ex:a ex:Z "a (b), \"c\" # d")
+SubClassOf(Annotation(ex:a "a") Annotation(Annotation(ex:r "o") ex:a "b") Annotation(Annotation(ex:r "n") ex:a "b") ex:Z ex:B)
+
+
+SubClassOf(Annotation(Annotation(Annotation(ex:r "n") ex:a "a") Annotation(Annotation(ex:r "m") ex:a "a") ex:a "c") ObjectSomeValuesFrom(ex:p ex:B) ex:B)
+)
