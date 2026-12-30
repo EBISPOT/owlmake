@@ -10,6 +10,6 @@ mod query;
 pub mod term;
 mod update;
 
-pub use parser::{Prologue, SparqlParser, SparqlSyntaxError};
+pub use parser::{Prologue, SparqlParser, SparqlSyntaxError, resolve};
 pub use query::*;
 pub use update::*;

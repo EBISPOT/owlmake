@@ -40,6 +40,11 @@ use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, atomic};
 use std::{fmt, io};
+#[cfg(feature = "sep-0006")]
+use triple_patterns::{TriplePatterns, joined_triple_patterns};
+
+#[cfg(feature = "sep-0006")]
+mod triple_patterns;
 // TODO: make expression raise error when relevant (storage I/O)
 
 type InternalTupleEvaluator<'a, T> =
@@ -462,7 +467,7 @@ pub struct SimpleEvaluator<'a, D: QueryableDataset<'a>> {
     custom_functions: Rc<CustomFunctionRegistry>,
     custom_aggregate_functions: Rc<CustomAggregateFunctionRegistry>,
     run_stats: bool,
-    literal_order: LiteralOrder,
+    rules: Rules,
     /// The variables that a pattern under evaluation is given terms of that join only
     /// themselves, by the join around it.
     exact: RefCell<Vec<Variable>>,
@@ -478,7 +483,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
         cancellation_token: CancellationToken,
         dataset_spec: QueryDatasetSpecification,
         run_stats: bool,
-        literal_order: LiteralOrder,
+        rules: Rules,
     ) -> Result<Self, QueryEvaluationError> {
         Ok(Self {
             dataset: EvalDataset::new(dataset, dataset_spec, cancellation_token)?,
@@ -488,7 +493,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             custom_functions,
             custom_aggregate_functions,
             run_stats,
-            literal_order,
+            rules,
             exact: RefCell::default(),
         })
     }
@@ -1376,6 +1381,33 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             }
             #[cfg(feature = "sep-0006")]
             GraphPattern::Lateral { left, right, exact } => {
+                if let Some((before, patterns)) = joined_triple_patterns(pattern) {
+                    let before = before
+                        .map(|before| {
+                            let (before, stats) =
+                                self.graph_pattern_evaluator(before, encoded_variables);
+                            stat_children.push(stats);
+                            before
+                        })
+                        .transpose()?;
+                    let patterns = Rc::new(TriplePatterns::new(
+                        self,
+                        &patterns,
+                        encoded_variables,
+                        stat_children,
+                    )?);
+                    return Ok(if let Some(before) = before {
+                        Rc::new(move |from| {
+                            let patterns = Rc::clone(&patterns);
+                            Box::new(before(from).flat_map(move |tuple| match tuple {
+                                Ok(tuple) => patterns.evaluate(tuple),
+                                Err(e) => Box::new(once(Err(e))),
+                            }))
+                        })
+                    } else {
+                        Rc::new(move |from| patterns.evaluate(from))
+                    });
+                }
                 let (left, left_stats) = self.graph_pattern_evaluator(left, encoded_variables);
                 stat_children.push(left_stats);
                 let left = left?;
@@ -1644,7 +1676,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                         })
                     })
                     .collect::<Result<Vec<_>, QueryEvaluationError>>()?;
-                let literal_order = self.literal_order;
+                let dialect = self.rules.dialect;
                 Rc::new(move |from| {
                     let mut errors = Vec::default();
                     let values = child(from)
@@ -1670,7 +1702,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                         .collect::<Vec<_>>();
                     let values = stable_sort_by(values, &|(a, _), (b, _)| {
                         for (comp, (a, b)) in by.iter().zip(a.iter().zip(b)) {
-                            let order = cmp_terms(a.as_ref(), b.as_ref(), literal_order);
+                            let order = cmp_terms(a.as_ref(), b.as_ref(), dialect);
                             let order = match comp {
                                 ComparatorFunction::Asc(_) => order,
                                 ComparatorFunction::Desc(_) => order.reverse(),
@@ -1994,36 +2026,36 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     }
                 }
                 AggregateFunction::Min => {
-                    let literal_order = self.literal_order;
+                    let dialect = self.rules.dialect;
                     let evaluator =
                         self.term_evaluator(expr, encoded_variables, stat_children)?;
                     if *distinct {
                         Box::new(move || AccumulatorWrapper::DistinctExpression {
                             evaluator: Rc::clone(&evaluator),
                             seen: FxHashSet::default(),
-                            accumulator: Some(Box::new(MinAccumulator { min: None, literal_order })),
+                            accumulator: Some(Box::new(MinAccumulator { min: None, dialect })),
                         })
                     } else {
                         Box::new(move || AccumulatorWrapper::Expression {
                             evaluator: Rc::clone(&evaluator),
-                            accumulator: Some(Box::new(MinAccumulator { min: None, literal_order })),
+                            accumulator: Some(Box::new(MinAccumulator { min: None, dialect })),
                         })
                     }
                 }
                 AggregateFunction::Max => {
-                    let literal_order = self.literal_order;
+                    let dialect = self.rules.dialect;
                     let evaluator =
                         self.term_evaluator(expr, encoded_variables, stat_children)?;
                     if *distinct {
                         Box::new(move || AccumulatorWrapper::DistinctExpression {
                             evaluator: Rc::clone(&evaluator),
                             seen: FxHashSet::default(),
-                            accumulator: Some(Box::new(MaxAccumulator { max: None, literal_order })),
+                            accumulator: Some(Box::new(MaxAccumulator { max: None, dialect })),
                         })
                     } else {
                         Box::new(move || AccumulatorWrapper::Expression {
                             evaluator: Rc::clone(&evaluator),
-                            accumulator: Some(Box::new(MaxAccumulator { max: None, literal_order })),
+                            accumulator: Some(Box::new(MaxAccumulator { max: None, dialect })),
                         })
                     }
                 }
@@ -2242,7 +2274,7 @@ impl<'a, D: QueryableDataset<'a>> Clone for SimpleEvaluator<'a, D> {
             custom_functions: Rc::clone(&self.custom_functions),
             custom_aggregate_functions: Rc::clone(&self.custom_aggregate_functions),
             run_stats: self.run_stats,
-            literal_order: self.literal_order,
+            rules: self.rules,
             exact: RefCell::default(),
         }
     }
@@ -2332,6 +2364,10 @@ impl<'a, D: QueryableDataset<'a>> ExpressionEvaluatorContext<'a>
 
     fn base_iri(&mut self) -> Option<Arc<Iri<String>>> {
         self.evaluator.base_iri.as_ref().map(Arc::clone)
+    }
+
+    fn rules(&self) -> Rules {
+        self.evaluator.rules
     }
 
     fn custom_functions(&mut self) -> &CustomFunctionRegistry {
@@ -2652,13 +2688,13 @@ impl Accumulator for AvgAccumulator {
 
 struct MinAccumulator {
     min: Option<SortedTerm>,
-    literal_order: LiteralOrder,
+    dialect: Dialect,
 }
 
 impl Accumulator for MinAccumulator {
     fn accumulate(&mut self, element: Term) {
         let element = SortedTerm::from(element);
-        if self.min.is_none() || cmp_terms(Some(&element), self.min.as_ref(), self.literal_order) == Ordering::Less {
+        if self.min.is_none() || cmp_terms(Some(&element), self.min.as_ref(), self.dialect) == Ordering::Less {
             self.min = Some(element);
         }
     }
@@ -2670,13 +2706,13 @@ impl Accumulator for MinAccumulator {
 
 struct MaxAccumulator {
     max: Option<SortedTerm>,
-    literal_order: LiteralOrder,
+    dialect: Dialect,
 }
 
 impl Accumulator for MaxAccumulator {
     fn accumulate(&mut self, element: Term) {
         let element = SortedTerm::from(element);
-        if cmp_terms(Some(&element), self.max.as_ref(), self.literal_order) == Ordering::Greater {
+        if cmp_terms(Some(&element), self.max.as_ref(), self.dialect) == Ordering::Greater {
             self.max = Some(element);
         }
     }
@@ -2787,28 +2823,69 @@ impl From<Term> for SortedTerm {
     }
 }
 
-/// How two literals are told apart where their values do not tell them.
+/// The rules a query is evaluated by.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum LiteralOrder {
-    /// By their texts, whatever each of them is.
-    #[default]
-    AsWritten,
-    /// By what they are first: strings, language-tagged strings, numbers, booleans, points
-    /// in time (`xsd:dateTime` and the parts of a date), dates, times, durations, and then
-    /// all others, those whose text their datatype has no value for among them. A literal
-    /// of a type derived from `xsd:string` is a string where `derived_strings` says so, and
-    /// one of `xsd:normalizedString` always.
-    ByKind { derived_strings: bool },
+pub struct Rules {
+    pub dialect: Dialect,
+    pub faults: Faults,
 }
 
-/// The place [`LiteralOrder::ByKind`] gives the kind of a literal.
-fn kind_of_literal(literal: &SortedTerm, derived_strings: bool) -> u8 {
+/// What an evaluation gets wrong on purpose, to give the answers of a tool that does. It gets
+/// nothing wrong by default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Faults {
+    /// `IRI()` makes an IRI of any text.
+    pub any_iri: bool,
+    /// `STRLANG()` takes any text for a language tag.
+    pub any_language: bool,
+    /// `ROUND()` gives the greatest integer of 64 bits, or of 32 for an `xsd:float`, for any
+    /// greater number.
+    pub rounds_to_an_integer: bool,
+    /// Beside that, `ROUND()` gives it for infinity, and 0 for `NaN` and for `-0`.
+    pub rounds_infinity: bool,
+    /// A boolean cast to a kind of integer is an `xsd:integer`.
+    pub plain_integers: bool,
+    /// A boolean cast to a kind of integer is one whether or not that kind has the number.
+    pub integers_out_of_range: bool,
+    /// A year before our era is given without its sign.
+    pub unsigned_years: bool,
+    /// `SUBSTR()` from before the first character ends as much before the last one.
+    pub substring_ends_early: bool,
+    /// `NaN` cast to a boolean is true.
+    pub nan_is_true: bool,
+    /// A year, a month or a day and a duration give an `xsd:dateTime`.
+    pub date_time_of_a_part: bool,
+}
+
+/// Which conventions a query is evaluated by, where SPARQL leaves it open: an order, a layout,
+/// and what is given for operands SPARQL has no answer for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Dialect {
+    /// Those of `om query`. Two literals whose values do not tell them apart are told by their
+    /// texts, whatever each of them is. `IRI()` takes the dot segments out of an absolute IRI.
+    #[default]
+    Query,
+    /// Those of `om arq`. Such literals are told by what they are first: strings,
+    /// language-tagged strings, numbers, booleans, points in time (`xsd:dateTime` and the
+    /// parts of a date), dates, times, durations, and then all others, those whose text their
+    /// datatype has no value for among them. A literal of `xsd:normalizedString` is a string.
+    /// `IRI()` leaves an absolute IRI as it is written. A duration may be divided.
+    Arq,
+    /// Those of `om arq` in a build that follows an ODK before 1.7: as [`Arq`](Self::Arq), but
+    /// that a literal of any type derived from `xsd:string` is a string, that a duration is not
+    /// divided and is added to a date from either side, and that `IRI()` asks an `http` IRI for
+    /// its host.
+    EarlyArq,
+}
+
+/// The place `om arq` gives the kind of a literal.
+fn kind_of_literal(literal: &SortedTerm, dialect: Dialect) -> u8 {
     const DERIVED: [&str; 7] = ["ID", "IDREF", "NCName", "NMTOKEN", "Name", "language", "token"];
     match &literal.value {
         ExpressionTerm::StringLiteral(_) => 0,
         ExpressionTerm::OtherTypedLiteral { datatype, .. } if *datatype == xsd::NORMALIZED_STRING => 0,
         ExpressionTerm::OtherTypedLiteral { datatype, .. }
-            if derived_strings
+            if dialect == Dialect::EarlyArq
                 && datatype
                     .as_str()
                     .strip_prefix("http://www.w3.org/2001/XMLSchema#")
@@ -2846,9 +2923,9 @@ fn kind_of_literal(literal: &SortedTerm, derived_strings: bool) -> u8 {
 /// The order `ORDER BY`, `MIN` and `MAX` put two terms in.
 ///
 /// An unbound value comes first, then blank nodes, then IRIs, then literals, which are
-/// ordered by `literals`. By [`LiteralOrder::ByKind`] two of one kind compare by value,
+/// ordered by `literals`. By [`Dialect::Arq`] two of one kind compare by value,
 /// and as written where that leaves them equal or cannot rank them. By
-/// [`LiteralOrder::AsWritten`]:
+/// [`Dialect::Query`]:
 /// Two literals holding one kind of value compare by that value: two numbers,
 /// two plain strings, two booleans, two of one date or time type, two
 /// durations. Two language-tagged strings compare by tag, letter case aside,
@@ -2858,7 +2935,7 @@ fn kind_of_literal(literal: &SortedTerm, derived_strings: bool) -> u8 {
 /// That is not a total order: a number sorts among numbers by value and
 /// against a string by its digits, so `2 < 10`, `10 < "1x"` and `"1x" < 2` all
 /// hold. [`stable_sort_by`] is the sort that takes such a comparison.
-pub fn cmp_terms(a: Option<&SortedTerm>, b: Option<&SortedTerm>, literals: LiteralOrder) -> Ordering {
+pub fn cmp_terms(a: Option<&SortedTerm>, b: Option<&SortedTerm>, literals: Dialect) -> Ordering {
     match (a, b) {
         (Some(a), Some(b)) => match &a.value {
             ExpressionTerm::BlankNode(a) => match &b.value {
@@ -2899,9 +2976,9 @@ fn parts_of_duration(duration: &SortedTerm) -> Option<(bool, bool)> {
 
 /// Two literals in sort order: by value where both hold one kind of value and
 /// the values differ, as written otherwise.
-fn cmp_literals(a: &SortedTerm, b: &SortedTerm, literals: LiteralOrder) -> Ordering {
-    if let LiteralOrder::ByKind { derived_strings } = literals {
-        let kinds = kind_of_literal(a, derived_strings).cmp(&kind_of_literal(b, derived_strings));
+fn cmp_literals(a: &SortedTerm, b: &SortedTerm, literals: Dialect) -> Ordering {
+    if literals != Dialect::Query {
+        let kinds = kind_of_literal(a, literals).cmp(&kind_of_literal(b, literals));
         if kinds != Ordering::Equal {
             return kinds;
         }
@@ -2924,11 +3001,11 @@ fn cmp_literals(a: &SortedTerm, b: &SortedTerm, literals: LiteralOrder) -> Order
         (
             ExpressionTerm::StringLiteral(a) | ExpressionTerm::OtherTypedLiteral { value: a, .. },
             ExpressionTerm::StringLiteral(b) | ExpressionTerm::OtherTypedLiteral { value: b, .. },
-        ) if literals != LiteralOrder::AsWritten => Some(cmp_text(a, b)),
+        ) if literals != Dialect::Query => Some(cmp_text(a, b)),
         // How long a month is depends on the month, so two durations of other parts have
         // no order of their own.
-        _ if literals != LiteralOrder::AsWritten
-            && kind_of_literal(a, false) == 7
+        _ if literals != Dialect::Query
+            && kind_of_literal(a, literals) == 7
             && parts_of_duration(a) != parts_of_duration(b) =>
         {
             None
@@ -2950,9 +3027,9 @@ fn cmp_literals(a: &SortedTerm, b: &SortedTerm, literals: LiteralOrder) -> Order
 /// Two literals compared as they are written: by lexical form, then a plain
 /// string before a language-tagged one before one of any other datatype; two
 /// tagged strings by tag, two typed literals by datatype IRI. By
-/// [`LiteralOrder::ByKind`], which of the three it is comes ahead of the lexical form,
+/// [`Dialect::Arq`], which of the three it is comes ahead of the lexical form,
 /// and so does the tag of a tagged string.
-pub fn cmp_as_written(a: &Literal, b: &Literal, literals: LiteralOrder) -> Ordering {
+pub fn cmp_as_written(a: &Literal, b: &Literal, literals: Dialect) -> Ordering {
     fn kind(literal: &Literal) -> u8 {
         if literal.language().is_some() {
             1
@@ -2963,9 +3040,9 @@ pub fn cmp_as_written(a: &Literal, b: &Literal, literals: LiteralOrder) -> Order
         }
     }
     let ahead = match (literals, a.language(), b.language()) {
-        (LiteralOrder::AsWritten, ..) => Ordering::Equal,
-        (LiteralOrder::ByKind { .. }, Some(la), Some(lb)) => cmp_tags(la, lb),
-        (LiteralOrder::ByKind { .. }, ..) => kind(a).cmp(&kind(b)),
+        (Dialect::Query, ..) => Ordering::Equal,
+        (Dialect::Arq | Dialect::EarlyArq, Some(la), Some(lb)) => cmp_tags(la, lb),
+        (Dialect::Arq | Dialect::EarlyArq, ..) => kind(a).cmp(&kind(b)),
     };
     ahead
         .then_with(|| cmp_text(a.value(), b.value()))
@@ -3020,7 +3097,7 @@ pub fn stable_sort_by<T>(mut values: Vec<T>, cmp: &impl Fn(&T, &T) -> Ordering) 
 }
 
 #[cfg(feature = "sparql-12")]
-fn cmp_triples(a: &ExpressionTriple, b: &ExpressionTriple, literals: LiteralOrder) -> Ordering {
+fn cmp_triples(a: &ExpressionTriple, b: &ExpressionTriple, literals: Dialect) -> Ordering {
     match match &a.subject {
         NamedOrBlankNode::BlankNode(a) => match &b.subject {
             NamedOrBlankNode::BlankNode(b) => a.as_str().cmp(b.as_str()),
@@ -3113,6 +3190,19 @@ impl<T> TupleSelector<T> {
                 Self::Constant(dataset.internalize_term(term.as_ref().into())?)
             }
         })
+    }
+}
+
+impl<T> TupleSelector<T> {
+    /// The term it has in a solution, unless it is a triple
+    #[cfg(feature = "sep-0006")]
+    fn known<'t>(&'t self, tuple: &'t InternalTuple<T>) -> Option<&'t T> {
+        match self {
+            Self::Constant(term) => Some(term),
+            Self::Variable(v) => tuple.get(*v),
+            #[cfg(feature = "sparql-12")]
+            Self::TriplePattern(_) => None,
+        }
     }
 }
 
@@ -4799,7 +4889,13 @@ fn eval_node_label(node: &GraphPattern) -> String {
                     );
                 }
             }
-            "Lateral".to_owned()
+            // The triple patterns among its sides are evaluated in the order of how many
+            // triples each may match, solution by solution.
+            if joined_triple_patterns(node).is_some() {
+                "Lateral(by size)".to_owned()
+            } else {
+                "Lateral".to_owned()
+            }
         }
         GraphPattern::LeftJoin {
             algorithm,

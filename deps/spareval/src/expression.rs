@@ -1,14 +1,16 @@
 #[cfg(feature = "sparql-12")]
 use crate::ExpressionTriple;
 use crate::dataset::ExpressionTerm;
+use crate::eval::{Dialect, Rules};
 use md5::{Digest, Md5};
-use oxiri::Iri;
-use oxrdf::vocab::xsd;
+use oxiri::{Iri, IriRef};
+use oxrdf::vocab::{rdf, xsd};
 #[cfg(feature = "sparql-12")]
 use oxrdf::{BaseDirection, NamedOrBlankNode};
-use oxrdf::{BlankNode, Literal, NamedNode, Term, Variable};
+use oxrdf::{BlankNode, Literal, NamedNode, NamedNodeRef, Term, Variable};
 #[cfg(feature = "sep-0002")]
-use oxsdatatypes::{Date, DayTimeDuration, Duration, Time, TimezoneOffset, YearMonthDuration};
+use oxsdatatypes::TimezoneOffset;
+use crate::moment;
 use crate::number::{self, Decimal, Integer};
 use oxsdatatypes::{DateTime, Double, Float};
 use rand::random;
@@ -60,6 +62,8 @@ pub trait ExpressionEvaluatorContext<'a> {
     fn build_is_same_term(&mut self) -> impl Fn(&Self::Term, &Self::Term) -> Option<bool> + 'a;
     fn now(&mut self) -> DateTime;
     fn base_iri(&mut self) -> Option<Arc<Iri<String>>>;
+    /// The rules the query is evaluated by.
+    fn rules(&self) -> Rules;
     fn custom_functions(&mut self) -> &CustomFunctionRegistry;
 }
 
@@ -182,216 +186,44 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                 }
             }
         }
-        Expression::Greater(a, b) => {
+        Expression::Greater(a, b)
+        | Expression::GreaterOrEqual(a, b)
+        | Expression::Less(a, b)
+        | Expression::LessOrEqual(a, b) => {
+            let holds: fn(Ordering) -> bool = match expression {
+                Expression::Greater(..) => Ordering::is_gt,
+                Expression::GreaterOrEqual(..) => Ordering::is_ge,
+                Expression::Less(..) => Ordering::is_lt,
+                _ => Ordering::is_le,
+            };
             let a = build_expression_evaluator(a, context)?;
             let b = build_expression_evaluator(b, context)?;
+            let rules = context.rules();
             Rc::new(move |tuple| {
-                Some((partial_cmp(&a(tuple)?, &b(tuple)?)? == Ordering::Greater).into())
+                let (a, b) = (a(tuple)?, b(tuple)?);
+                if rules.dialect != Dialect::Query && are_durations_of_two_kinds(&a, &b) {
+                    return None;
+                }
+                Some(holds(partial_cmp(&a, &b)?).into())
             })
         }
-        Expression::GreaterOrEqual(a, b) => {
-            let a = build_expression_evaluator(a, context)?;
-            let b = build_expression_evaluator(b, context)?;
+        Expression::Add(a, b)
+        | Expression::Subtract(a, b)
+        | Expression::Multiply(a, b)
+        | Expression::Divide(a, b) => {
+            let operator = operator_of(expression)?;
+            let written = [build_term_evaluator(a, context)?, build_term_evaluator(b, context)?];
+            let (a, b) = (build_expression_evaluator(a, context)?, build_expression_evaluator(b, context)?);
+            let rules = context.rules();
             Rc::new(move |tuple| {
-                Some(
-                    match partial_cmp(&a(tuple)?, &b(tuple)?)? {
-                        Ordering::Greater | Ordering::Equal => true,
-                        Ordering::Less => false,
+                let (a, b) = (a(tuple)?, b(tuple)?);
+                match NumericBinaryOperands::new(a, b) {
+                    Some(operands) => operands.compute(operator),
+                    None => {
+                        let [a, b] = &written;
+                        compute_with_dates(operator, &a(tuple)?, &b(tuple)?, rules).map(Into::into)
                     }
-                    .into(),
-                )
-            })
-        }
-        Expression::Less(a, b) => {
-            let a = build_expression_evaluator(a, context)?;
-            let b = build_expression_evaluator(b, context)?;
-            Rc::new(move |tuple| {
-                Some((partial_cmp(&a(tuple)?, &b(tuple)?)? == Ordering::Less).into())
-            })
-        }
-        Expression::LessOrEqual(a, b) => {
-            let a = build_expression_evaluator(a, context)?;
-            let b = build_expression_evaluator(b, context)?;
-            Rc::new(move |tuple| {
-                Some(
-                    match partial_cmp(&a(tuple)?, &b(tuple)?)? {
-                        Ordering::Less | Ordering::Equal => true,
-                        Ordering::Greater => false,
-                    }
-                    .into(),
-                )
-            })
-        }
-        Expression::Add(a, b) => {
-            let a = build_expression_evaluator(a, context)?;
-            let b = build_expression_evaluator(b, context)?;
-            Rc::new(move |tuple| {
-                Some(match NumericBinaryOperands::new(a(tuple)?, b(tuple)?)? {
-                    NumericBinaryOperands::Float(v1, v2) => ExpressionTerm::FloatLiteral(v1 + v2),
-                    NumericBinaryOperands::Double(v1, v2) => ExpressionTerm::DoubleLiteral(v1 + v2),
-                    NumericBinaryOperands::Integer(v1, v2) => {
-                        ExpressionTerm::IntegerLiteral(v1.add(v2))
-                    }
-                    NumericBinaryOperands::Decimal(v1, v2) => {
-                        ExpressionTerm::DecimalLiteral(v1.add(&v2))
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::Duration(v1, v2) => {
-                        ExpressionTerm::DurationLiteral(v1.checked_add(v2)?)
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::YearMonthDuration(v1, v2) => {
-                        ExpressionTerm::YearMonthDurationLiteral(v1.checked_add(v2)?)
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::DayTimeDuration(v1, v2) => {
-                        ExpressionTerm::DayTimeDurationLiteral(v1.checked_add(v2)?)
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::DateTimeDuration(v1, v2) => {
-                        ExpressionTerm::DateTimeLiteral(v1.checked_add_duration(v2)?)
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::DateTimeYearMonthDuration(v1, v2) => {
-                        ExpressionTerm::DateTimeLiteral(v1.checked_add_year_month_duration(v2)?)
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::DateTimeDayTimeDuration(v1, v2) => {
-                        ExpressionTerm::DateTimeLiteral(v1.checked_add_day_time_duration(v2)?)
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::DateDuration(v1, v2) => {
-                        ExpressionTerm::DateLiteral(v1.checked_add_duration(v2)?)
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::DateYearMonthDuration(v1, v2) => {
-                        ExpressionTerm::DateLiteral(v1.checked_add_year_month_duration(v2)?)
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::DateDayTimeDuration(v1, v2) => {
-                        ExpressionTerm::DateLiteral(v1.checked_add_day_time_duration(v2)?)
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::TimeDuration(v1, v2) => {
-                        ExpressionTerm::TimeLiteral(v1.checked_add_duration(v2)?)
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::TimeDayTimeDuration(v1, v2) => {
-                        ExpressionTerm::TimeLiteral(v1.checked_add_day_time_duration(v2)?)
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::DateTime(_, _)
-                    | NumericBinaryOperands::Time(_, _)
-                    | NumericBinaryOperands::Date(_, _) => return None,
-                })
-            })
-        }
-        Expression::Subtract(a, b) => {
-            let a = build_expression_evaluator(a, context)?;
-            let b = build_expression_evaluator(b, context)?;
-            Rc::new(move |tuple| {
-                Some(match NumericBinaryOperands::new(a(tuple)?, b(tuple)?)? {
-                    NumericBinaryOperands::Float(v1, v2) => ExpressionTerm::FloatLiteral(v1 - v2),
-                    NumericBinaryOperands::Double(v1, v2) => ExpressionTerm::DoubleLiteral(v1 - v2),
-                    NumericBinaryOperands::Integer(v1, v2) => {
-                        ExpressionTerm::IntegerLiteral(v1.sub(v2))
-                    }
-                    NumericBinaryOperands::Decimal(v1, v2) => {
-                        ExpressionTerm::DecimalLiteral(v1.sub(&v2))
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::DateTime(v1, v2) => {
-                        ExpressionTerm::DayTimeDurationLiteral(v1.checked_sub(v2)?)
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::Date(v1, v2) => {
-                        ExpressionTerm::DayTimeDurationLiteral(v1.checked_sub(v2)?)
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::Time(v1, v2) => {
-                        ExpressionTerm::DayTimeDurationLiteral(v1.checked_sub(v2)?)
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::Duration(v1, v2) => {
-                        ExpressionTerm::DurationLiteral(v1.checked_sub(v2)?)
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::YearMonthDuration(v1, v2) => {
-                        ExpressionTerm::YearMonthDurationLiteral(v1.checked_sub(v2)?)
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::DayTimeDuration(v1, v2) => {
-                        ExpressionTerm::DayTimeDurationLiteral(v1.checked_sub(v2)?)
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::DateTimeDuration(v1, v2) => {
-                        ExpressionTerm::DateTimeLiteral(v1.checked_sub_duration(v2)?)
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::DateTimeYearMonthDuration(v1, v2) => {
-                        ExpressionTerm::DateTimeLiteral(v1.checked_sub_year_month_duration(v2)?)
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::DateTimeDayTimeDuration(v1, v2) => {
-                        ExpressionTerm::DateTimeLiteral(v1.checked_sub_day_time_duration(v2)?)
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::DateDuration(v1, v2) => {
-                        ExpressionTerm::DateLiteral(v1.checked_sub_duration(v2)?)
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::DateYearMonthDuration(v1, v2) => {
-                        ExpressionTerm::DateLiteral(v1.checked_sub_year_month_duration(v2)?)
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::DateDayTimeDuration(v1, v2) => {
-                        ExpressionTerm::DateLiteral(v1.checked_sub_day_time_duration(v2)?)
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::TimeDuration(v1, v2) => {
-                        ExpressionTerm::TimeLiteral(v1.checked_sub_duration(v2)?)
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    NumericBinaryOperands::TimeDayTimeDuration(v1, v2) => {
-                        ExpressionTerm::TimeLiteral(v1.checked_sub_day_time_duration(v2)?)
-                    }
-                })
-            })
-        }
-        Expression::Multiply(a, b) => {
-            let a = build_expression_evaluator(a, context)?;
-            let b = build_expression_evaluator(b, context)?;
-            Rc::new(move |tuple| {
-                Some(match NumericBinaryOperands::new(a(tuple)?, b(tuple)?)? {
-                    NumericBinaryOperands::Float(v1, v2) => ExpressionTerm::FloatLiteral(v1 * v2),
-                    NumericBinaryOperands::Double(v1, v2) => ExpressionTerm::DoubleLiteral(v1 * v2),
-                    NumericBinaryOperands::Integer(v1, v2) => {
-                        ExpressionTerm::IntegerLiteral(v1.mul(v2))
-                    }
-                    NumericBinaryOperands::Decimal(v1, v2) => {
-                        ExpressionTerm::DecimalLiteral(v1.mul(&v2))
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    _ => return None,
-                })
-            })
-        }
-        Expression::Divide(a, b) => {
-            let a = build_expression_evaluator(a, context)?;
-            let b = build_expression_evaluator(b, context)?;
-            Rc::new(move |tuple| {
-                Some(match NumericBinaryOperands::new(a(tuple)?, b(tuple)?)? {
-                    NumericBinaryOperands::Float(v1, v2) => ExpressionTerm::FloatLiteral(v1 / v2),
-                    NumericBinaryOperands::Double(v1, v2) => ExpressionTerm::DoubleLiteral(v1 / v2),
-                    NumericBinaryOperands::Integer(v1, v2) => {
-                        ExpressionTerm::DecimalLiteral(Decimal::from(v1).checked_div(&v2.into())?)
-                    }
-                    NumericBinaryOperands::Decimal(v1, v2) => {
-                        ExpressionTerm::DecimalLiteral(v1.checked_div(&v2)?)
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    _ => return None,
-                })
+                }
             })
         }
         Expression::UnaryPlus(e) => {
@@ -506,18 +338,18 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                 })
             }
             Function::LangMatches => {
-                let language_tag = build_expression_evaluator(&parameters[0], context)?;
-                let language_range = build_expression_evaluator(&parameters[1], context)?;
+                let language_tag = build_term_evaluator(&parameters[0], context)?;
+                let language_range = build_term_evaluator(&parameters[1], context)?;
                 Rc::new(move |tuple| {
-                    let ExpressionTerm::StringLiteral(mut language_tag) = language_tag(tuple)?
-                    else {
+                    // The tag is the text of any literal, and the range that of a string, whatever
+                    // its language.
+                    let Term::Literal(language_tag) = language_tag(tuple)? else { return None };
+                    let language_tag = language_tag.value().to_ascii_lowercase();
+                    let Term::Literal(language_range) = language_range(tuple)? else { return None };
+                    if ![xsd::STRING, rdf::LANG_STRING].contains(&language_range.datatype()) {
                         return None;
-                    };
-                    language_tag.make_ascii_lowercase();
-                    let ExpressionTerm::StringLiteral(mut language_range) = language_range(tuple)?
-                    else {
-                        return None;
-                    };
+                    }
+                    let mut language_range = language_range.value().to_owned();
                     language_range.make_ascii_lowercase();
                     Some(
                         if &*language_range == "*" {
@@ -566,16 +398,13 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             Function::Iri => {
                 let e = build_expression_evaluator(&parameters[0], context)?;
                 let base_iri = context.base_iri();
+                let rules = context.rules();
                 Rc::new(move |tuple| {
                     Some(ExpressionTerm::NamedNode(match e(tuple)? {
                         ExpressionTerm::NamedNode(iri) => iri,
-                        ExpressionTerm::StringLiteral(iri) => if let Some(base_iri) = &base_iri {
-                            base_iri.resolve(&iri)
-                        } else {
-                            Iri::parse(iri)
+                        ExpressionTerm::StringLiteral(iri) => {
+                            iri_of_text(iri, base_iri.as_deref(), rules)?
                         }
-                        .ok()?
-                        .into(),
                         _ => return None,
                     }))
                 })
@@ -651,6 +480,7 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             }
             Function::Round => {
                 let e = build_expression_evaluator(&parameters[0], context)?;
+                let rules = context.rules();
                 Rc::new(move |tuple| match e(tuple)? {
                     ExpressionTerm::IntegerLiteral(value) => {
                         Some(ExpressionTerm::IntegerLiteral(value))
@@ -660,11 +490,11 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                     }
                     ExpressionTerm::FloatLiteral(value) => {
                         Some(ExpressionTerm::FloatLiteral(
-                            (number::round(f64::from(f32::from(value))) as f32).into(),
+                            (number::round(f64::from(f32::from(value)), true, rules) as f32).into(),
                         ))
                     }
                     ExpressionTerm::DoubleLiteral(value) => {
-                        Some(ExpressionTerm::DoubleLiteral(number::round(value.into()).into()))
+                        Some(ExpressionTerm::DoubleLiteral(number::round(value.into(), false, rules).into()))
                     }
                     _ => None,
                 })
@@ -692,6 +522,7 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                 })
             }
             Function::SubStr => {
+                let ends_early = context.rules().faults.substring_ends_early;
                 let source = build_expression_evaluator(&parameters[0], context)?;
                 let starting_loc = build_expression_evaluator(&parameters[1], context)?;
                 let length = parameters
@@ -705,10 +536,11 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                     let characters = source.chars().count() as f64;
                     let length = match &length {
                         Some(length) => text_position(&length(tuple)?)?,
-                        None => characters,
+                        None if ends_early => characters,
+                        None => f64::INFINITY,
                     };
                     // The characters from `start`, the first being 1, to the one before
-                    // `end`: a start before the first counts towards the length.
+                    // `end`: a start before the first counts towards a length.
                     let end = start + length;
                     let (from, to) = (start.max(1.0), end.min(characters + 1.0));
                     let result: String = if end.is_nan() || from >= to {
@@ -880,162 +712,16 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                     })
                 })
             }
-            Function::Year => {
-                let e = build_expression_evaluator(&parameters[0], context)?;
-                Rc::new(move |tuple| {
-                    Some(ExpressionTerm::IntegerLiteral(
-                        match e(tuple)? {
-                            ExpressionTerm::DateTimeLiteral(date_time) => date_time.year(),
-                            #[cfg(feature = "sep-0002")]
-                            ExpressionTerm::DateLiteral(date) => date.year(),
-                            #[cfg(feature = "calendar-ext")]
-                            ExpressionTerm::GYearMonthLiteral(year_month) => year_month.year(),
-                            #[cfg(feature = "calendar-ext")]
-                            ExpressionTerm::GYearLiteral(year) => year.year(),
-                            _ => return None,
-                        }
-                        .into(),
-                    ))
-                })
-            }
-            Function::Month => {
-                let e = build_expression_evaluator(&parameters[0], context)?;
-                Rc::new(move |tuple| {
-                    Some(ExpressionTerm::IntegerLiteral(
-                        match e(tuple)? {
-                            ExpressionTerm::DateTimeLiteral(date_time) => date_time.month(),
-                            #[cfg(feature = "sep-0002")]
-                            ExpressionTerm::DateLiteral(date) => date.month(),
-                            #[cfg(feature = "calendar-ext")]
-                            ExpressionTerm::GYearMonthLiteral(year_month) => year_month.month(),
-                            #[cfg(feature = "calendar-ext")]
-                            ExpressionTerm::GMonthDayLiteral(month_day) => month_day.month(),
-                            #[cfg(feature = "calendar-ext")]
-                            ExpressionTerm::GMonthLiteral(month) => month.month(),
-                            _ => return None,
-                        }
-                        .into(),
-                    ))
-                })
-            }
-            Function::Day => {
-                let e = build_expression_evaluator(&parameters[0], context)?;
-                Rc::new(move |tuple| {
-                    Some(ExpressionTerm::IntegerLiteral(
-                        match e(tuple)? {
-                            ExpressionTerm::DateTimeLiteral(date_time) => date_time.day(),
-                            #[cfg(feature = "sep-0002")]
-                            ExpressionTerm::DateLiteral(date) => date.day(),
-                            #[cfg(feature = "calendar-ext")]
-                            ExpressionTerm::GMonthDayLiteral(month_day) => month_day.day(),
-                            #[cfg(feature = "calendar-ext")]
-                            ExpressionTerm::GDayLiteral(day) => day.day(),
-                            _ => return None,
-                        }
-                        .into(),
-                    ))
-                })
-            }
-            Function::Hours => {
-                let e = build_expression_evaluator(&parameters[0], context)?;
-                Rc::new(move |tuple| {
-                    Some(ExpressionTerm::IntegerLiteral(
-                        match e(tuple)? {
-                            ExpressionTerm::DateTimeLiteral(date_time) => date_time.hour(),
-                            #[cfg(feature = "sep-0002")]
-                            ExpressionTerm::TimeLiteral(time) => time.hour(),
-                            _ => return None,
-                        }
-                        .into(),
-                    ))
-                })
-            }
-            Function::Minutes => {
-                let e = build_expression_evaluator(&parameters[0], context)?;
-                Rc::new(move |tuple| {
-                    Some(ExpressionTerm::IntegerLiteral(
-                        match e(tuple)? {
-                            ExpressionTerm::DateTimeLiteral(date_time) => date_time.minute(),
-                            #[cfg(feature = "sep-0002")]
-                            ExpressionTerm::TimeLiteral(time) => time.minute(),
-                            _ => return None,
-                        }
-                        .into(),
-                    ))
-                })
-            }
-            Function::Seconds => {
-                let e = build_expression_evaluator(&parameters[0], context)?;
-                Rc::new(move |tuple| {
-                    Some(ExpressionTerm::DecimalLiteral(match e(tuple)? {
-                        ExpressionTerm::DateTimeLiteral(date_time) => date_time.second().into(),
-                        #[cfg(feature = "sep-0002")]
-                        ExpressionTerm::TimeLiteral(time) => time.second().into(),
-                        _ => return None,
-                    }))
-                })
-            }
-            Function::Timezone => {
-                let e = build_expression_evaluator(&parameters[0], context)?;
-                Rc::new(move |tuple| {
-                    let result = match e(tuple)? {
-                        ExpressionTerm::DateTimeLiteral(date_time) => date_time.timezone(),
-                        #[cfg(feature = "sep-0002")]
-                        ExpressionTerm::TimeLiteral(time) => time.timezone(),
-                        #[cfg(feature = "sep-0002")]
-                        ExpressionTerm::DateLiteral(date) => date.timezone(),
-                        #[cfg(feature = "calendar-ext")]
-                        ExpressionTerm::GYearMonthLiteral(year_month) => year_month.timezone(),
-                        #[cfg(feature = "calendar-ext")]
-                        ExpressionTerm::GYearLiteral(year) => year.timezone(),
-                        #[cfg(feature = "calendar-ext")]
-                        ExpressionTerm::GMonthDayLiteral(month_day) => month_day.timezone(),
-                        #[cfg(feature = "calendar-ext")]
-                        ExpressionTerm::GDayLiteral(day) => day.timezone(),
-                        #[cfg(feature = "calendar-ext")]
-                        ExpressionTerm::GMonthLiteral(month) => month.timezone(),
-                        _ => None,
-                    }?;
-                    #[cfg(feature = "sep-0002")]
-                    {
-                        Some(ExpressionTerm::DayTimeDurationLiteral(result))
-                    }
-                    #[cfg(not(feature = "sep-0002"))]
-                    {
-                        Some(ExpressionTerm::OtherTypedLiteral {
-                            value: result.to_string(),
-                            datatype: xsd::DAY_TIME_DURATION.into(),
-                        })
-                    }
-                })
-            }
-            Function::Tz => {
-                let e = build_expression_evaluator(&parameters[0], context)?;
-                Rc::new(move |tuple| {
-                    let timezone_offset = match e(tuple)? {
-                        ExpressionTerm::DateTimeLiteral(date_time) => date_time.timezone_offset(),
-                        #[cfg(feature = "sep-0002")]
-                        ExpressionTerm::TimeLiteral(time) => time.timezone_offset(),
-                        #[cfg(feature = "sep-0002")]
-                        ExpressionTerm::DateLiteral(date) => date.timezone_offset(),
-                        #[cfg(feature = "calendar-ext")]
-                        ExpressionTerm::GYearMonthLiteral(year_month) => {
-                            year_month.timezone_offset()
-                        }
-                        #[cfg(feature = "calendar-ext")]
-                        ExpressionTerm::GYearLiteral(year) => year.timezone_offset(),
-                        #[cfg(feature = "calendar-ext")]
-                        ExpressionTerm::GMonthDayLiteral(month_day) => month_day.timezone_offset(),
-                        #[cfg(feature = "calendar-ext")]
-                        ExpressionTerm::GDayLiteral(day) => day.timezone_offset(),
-                        #[cfg(feature = "calendar-ext")]
-                        ExpressionTerm::GMonthLiteral(month) => month.timezone_offset(),
-                        _ => return None,
-                    };
-                    Some(ExpressionTerm::StringLiteral(
-                        timezone_offset.map_or_else(String::new, |o| o.to_string()),
-                    ))
-                })
+            Function::Year
+            | Function::Month
+            | Function::Day
+            | Function::Hours
+            | Function::Minutes
+            | Function::Seconds
+            | Function::Timezone
+            | Function::Tz => {
+                let e = build_term_evaluator(expression, context)?;
+                Rc::new(move |tuple| Some(e(tuple)?.into()))
             }
             #[cfg(feature = "sep-0002")]
             Function::Adjust => {
@@ -1107,6 +793,7 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             Function::Sha384 => build_hash_expression_evaluator::<_, Sha384>(parameters, context)?,
             Function::Sha512 => build_hash_expression_evaluator::<_, Sha512>(parameters, context)?,
             Function::StrLang => {
+                let any_language = context.rules().faults.any_language;
                 let lexical_form = build_expression_evaluator(&parameters[0], context)?;
                 let lang_tag = build_expression_evaluator(&parameters[1], context)?;
                 Rc::new(move |tuple| {
@@ -1116,9 +803,9 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                     let ExpressionTerm::StringLiteral(language) = lang_tag(tuple)? else {
                         return None;
                     };
-                    // Any text but an empty one is a tag, and is one as it is written.
-                    (!language.is_empty())
-                        .then_some(ExpressionTerm::LangStringLiteral { value, language })
+                    // A tag is kept as it is written.
+                    let is_language = if any_language { !language.is_empty() } else { is_language_tag(&language) };
+                    is_language.then_some(ExpressionTerm::LangStringLiteral { value, language })
                 })
             }
             #[cfg(feature = "sparql-12")]
@@ -1310,177 +997,39 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                     }));
                 }
 
-                if number::is_cast(function_name.as_ref()) {
+                if number::is_cast(function_name.as_ref()) || moment::is_temporal(function_name.as_ref()) {
                     let cast = build_term_evaluator(expression, context)?;
                     return Ok(Rc::new(move |tuple| Some(cast(tuple)?.into())));
                 }
 
-                macro_rules! cast_fn {
-                    ($eval:expr) => {{
-                        if parameters.len() != 1 {
-                            return Err(
-                                ExpressionEvaluationError::UnsupportedCustomFunctionArity {
-                                    name: function_name.clone(),
-                                    expected: 1..=1,
-                                    actual: parameters.len(),
-                                },
-                            );
-                        }
-                        let e = build_expression_evaluator(&parameters[0], context)?;
-                        Rc::new(move |tuple| ($eval)(e(tuple)?))
-                    }};
-                }
-
                 match function_name.as_ref() {
-                    xsd::BOOLEAN => {
-                        cast_fn!(|t: ExpressionTerm| Some(ExpressionTerm::BooleanLiteral(
-                            match t {
-                                ExpressionTerm::BooleanLiteral(value) => value,
-                                ExpressionTerm::FloatLiteral(value) => value.into(),
-                                ExpressionTerm::DoubleLiteral(value) => value.into(),
-                                ExpressionTerm::IntegerLiteral(value) => (!value.is_zero()).into(),
-                                ExpressionTerm::DecimalLiteral(value) => (!value.is_zero()).into(),
-                                ExpressionTerm::StringLiteral(value) => value.parse().ok()?,
-                                _ => return None,
-                            }
-                        )))
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    xsd::DATE => {
-                        cast_fn!(
-                            |t: ExpressionTerm| Some(ExpressionTerm::DateLiteral(match t {
-                                ExpressionTerm::DateLiteral(value) => value,
-                                ExpressionTerm::DateTimeLiteral(value) => value.try_into().ok()?,
-                                ExpressionTerm::StringLiteral(value) => value.parse().ok()?,
-                                _ => return None,
-                            }))
-                        )
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    xsd::TIME => {
-                        cast_fn!(
-                            |t: ExpressionTerm| Some(ExpressionTerm::TimeLiteral(match t {
-                                ExpressionTerm::TimeLiteral(value) => value,
-                                ExpressionTerm::DateTimeLiteral(value) => value.into(),
-                                ExpressionTerm::StringLiteral(value) => value.parse().ok()?,
-                                _ => return None,
-                            }))
-                        )
-                    }
-                    xsd::DATE_TIME => {
-                        cast_fn!(|t: ExpressionTerm| Some(ExpressionTerm::DateTimeLiteral(
-                            match t {
-                                ExpressionTerm::DateTimeLiteral(value) => value,
-                                #[cfg(feature = "sep-0002")]
-                                ExpressionTerm::DateLiteral(value) => value.try_into().ok()?,
-                                ExpressionTerm::StringLiteral(value) => value.parse().ok()?,
-                                _ => return None,
-                            }
-                        )))
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    xsd::DURATION => {
-                        cast_fn!(|t: ExpressionTerm| Some(ExpressionTerm::DurationLiteral(
-                            match t {
-                                ExpressionTerm::DurationLiteral(value) => value,
-                                ExpressionTerm::YearMonthDurationLiteral(value) => value.into(),
-                                ExpressionTerm::DayTimeDurationLiteral(value) => value.into(),
-                                ExpressionTerm::StringLiteral(value) => value.parse().ok()?,
-                                _ => return None,
-                            }
-                        )))
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    xsd::YEAR_MONTH_DURATION => {
-                        cast_fn!(|t: ExpressionTerm| Some(
-                            ExpressionTerm::YearMonthDurationLiteral(match t {
-                                ExpressionTerm::DurationLiteral(value) => value.try_into().ok()?,
-                                ExpressionTerm::YearMonthDurationLiteral(value) => value,
-                                ExpressionTerm::StringLiteral(value) => value.parse().ok()?,
-                                _ => return None,
-                            })
-                        ))
-                    }
-                    #[cfg(feature = "sep-0002")]
-                    xsd::DAY_TIME_DURATION => {
-                        cast_fn!(
-                            |t: ExpressionTerm| Some(ExpressionTerm::DayTimeDurationLiteral(
-                                match t {
-                                    ExpressionTerm::DurationLiteral(value) =>
-                                        value.try_into().ok()?,
-                                    ExpressionTerm::DayTimeDurationLiteral(value) => value,
-                                    ExpressionTerm::StringLiteral(value) => value.parse().ok()?,
-                                    _ => return None,
+                    xsd::ANY_URI => {
+                        let [text] = parameters.as_slice() else {
+                            return Err(ExpressionEvaluationError::UnsupportedCustomFunctionArity {
+                                name: function_name.clone(),
+                                expected: 1..=1,
+                                actual: parameters.len(),
+                            });
+                        };
+                        let text = build_term_evaluator(text, context)?;
+                        Rc::new(move |tuple| {
+                            let Term::Literal(text) = text(tuple)? else { return None };
+                            // What stands before a `:` ahead of any `/`, `?` and `#` is a scheme.
+                            let ahead = text.value().split(['/', '?', '#']).next()?;
+                            if let Some((scheme, _)) = ahead.split_once(':') {
+                                let mut letters = scheme.chars();
+                                if !letters.next()?.is_ascii_alphabetic()
+                                    || !letters.all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+                                {
+                                    return None;
                                 }
-                            ))
-                        )
-                    }
-                    #[cfg(feature = "calendar-ext")]
-                    xsd::G_YEAR => {
-                        cast_fn!(
-                            |t: ExpressionTerm| Some(ExpressionTerm::GYearLiteral(match t {
-                                ExpressionTerm::GYearLiteral(value) => value,
-                                ExpressionTerm::GYearMonthLiteral(value) => {
-                                    value.try_into().ok()?
-                                }
-                                ExpressionTerm::DateLiteral(value) => value.try_into().ok()?,
-                                ExpressionTerm::DateTimeLiteral(value) => value.try_into().ok()?,
-                                ExpressionTerm::StringLiteral(value) => value.parse().ok()?,
-                                _ => return None,
-                            }))
-                        )
-                    }
-                    #[cfg(feature = "calendar-ext")]
-                    xsd::G_YEAR_MONTH => {
-                        cast_fn!(|t: ExpressionTerm| Some(ExpressionTerm::GYearMonthLiteral(
-                            match t {
-                                ExpressionTerm::GYearMonthLiteral(value) => value,
-                                ExpressionTerm::DateLiteral(value) => value.into(),
-                                ExpressionTerm::DateTimeLiteral(value) => value.try_into().ok()?,
-                                ExpressionTerm::StringLiteral(value) => value.parse().ok()?,
-                                _ => return None,
                             }
-                        )))
+                            Some(Term::from(Literal::new_typed_literal(text.value(), xsd::ANY_URI)).into())
+                        })
                     }
-                    #[cfg(feature = "calendar-ext")]
-                    xsd::G_MONTH => {
-                        cast_fn!(
-                            |t: ExpressionTerm| Some(ExpressionTerm::GMonthLiteral(match t {
-                                ExpressionTerm::GMonthLiteral(value) => value,
-                                ExpressionTerm::GYearMonthLiteral(value) => value.into(),
-                                ExpressionTerm::GMonthDayLiteral(value) => value.into(),
-                                ExpressionTerm::DateLiteral(value) => value.into(),
-                                ExpressionTerm::DateTimeLiteral(value) => value.into(),
-                                ExpressionTerm::StringLiteral(value) => value.parse().ok()?,
-                                _ => return None,
-                            }))
-                        )
-                    }
-                    #[cfg(feature = "calendar-ext")]
-                    xsd::G_MONTH_DAY => {
-                        cast_fn!(|t: ExpressionTerm| Some(ExpressionTerm::GMonthDayLiteral(
-                            match t {
-                                ExpressionTerm::GMonthDayLiteral(value) => value,
-                                ExpressionTerm::DateLiteral(value) => value.into(),
-                                ExpressionTerm::DateTimeLiteral(value) => value.into(),
-                                ExpressionTerm::StringLiteral(value) => value.parse().ok()?,
-                                _ => return None,
-                            }
-                        )))
-                    }
-                    #[cfg(feature = "calendar-ext")]
-                    xsd::G_DAY => {
-                        cast_fn!(
-                            |t: ExpressionTerm| Some(ExpressionTerm::GDayLiteral(match t {
-                                ExpressionTerm::GDayLiteral(value) => value,
-                                ExpressionTerm::GMonthDayLiteral(value) => value.into(),
-                                ExpressionTerm::DateLiteral(value) => value.into(),
-                                ExpressionTerm::DateTimeLiteral(value) => value.into(),
-                                ExpressionTerm::StringLiteral(value) => value.parse().ok()?,
-                                _ => return None,
-                            }))
-                        )
-                    }
+                    // A function there is none of is an error of each call: a `BIND` leaves its
+                    // variable unbound.
+                    _ if there_is_no(function_name.as_ref()) => Rc::new(|_| None),
                     _ => {
                         return Err(ExpressionEvaluationError::UnsupportedCustomFunction(
                             function_name.clone(),
@@ -1490,6 +1039,110 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             }
         },
     })
+}
+
+fn operator_of<E>(expression: &Expression) -> Result<moment::Operator, ExpressionEvaluationError<E>> {
+    Ok(match expression {
+        Expression::Add(..) => moment::Operator::Add,
+        Expression::Subtract(..) => moment::Operator::Subtract,
+        Expression::Multiply(..) => moment::Operator::Multiply,
+        _ => moment::Operator::Divide,
+    })
+}
+
+fn has_date(term: &Term) -> bool {
+    matches!(term, Term::Literal(l) if moment::is_temporal(l.datatype()))
+}
+
+/// What an operator gives for two terms that are not both numbers.
+fn compute_with_dates(operator: moment::Operator, a: &Term, b: &Term, rules: Rules) -> Option<Term> {
+    let (Term::Literal(one), Term::Literal(other)) = (a, b) else { return None };
+    (has_date(a) || has_date(b)).then(|| moment::compute(operator, one.as_ref(), other.as_ref(), rules))?.map(Into::into)
+}
+
+/// Whether there is no function `name`: a type of XML Schema with no cast is one of these. One
+/// in a namespace that holds functions is not, whether or not it is one of those here.
+pub fn there_is_no(name: NamedNodeRef<'_>) -> bool {
+    const DATES: [NamedNodeRef<'_>; 12] = [
+        xsd::ANY_URI,
+        xsd::DATE,
+        xsd::TIME,
+        xsd::DATE_TIME,
+        xsd::DURATION,
+        xsd::YEAR_MONTH_DURATION,
+        xsd::DAY_TIME_DURATION,
+        xsd::G_YEAR,
+        xsd::G_YEAR_MONTH,
+        xsd::G_MONTH,
+        xsd::G_MONTH_DAY,
+        xsd::G_DAY,
+    ];
+    const NAMESPACES: [&str; 4] = [
+        "http://jena.apache.org/ARQ/",
+        "http://jena.hpl.hp.com/ARQ/",
+        "http://www.w3.org/2005/xpath-functions",
+        "java:",
+    ];
+    !number::is_cast(name)
+        && !DATES.contains(&name)
+        && !NAMESPACES.iter().any(|namespace| name.as_str().starts_with(namespace))
+}
+
+/// The IRI `IRI()` makes of a text, by resolving it against the base. There is none for a text
+/// that is no IRI and no relative one.
+///
+/// [`Dialect::Query`] takes the dot segments out of an absolute IRI, and the others keep it as
+/// it is written. [`Dialect::EarlyArq`] has none either for an `http` IRI without a host, and
+/// for a `urn:uuid:` with a text that is no UUID.
+fn iri_of_text(text: String, base: Option<&Iri<String>>, rules: Rules) -> Option<NamedNode> {
+    if rules.faults.any_iri {
+        if text.starts_with("_:") {
+            return Some(NamedNode::new_unchecked(text));
+        }
+        let iri = base.map_or_else(|| Iri::parse_unchecked(text.clone()), |base| spargebra::resolve(base, &text));
+        return Some(iri.into());
+    }
+    if rules.dialect == Dialect::EarlyArq && breaks_its_scheme(&text) {
+        return None;
+    }
+    let iri = match (Iri::parse(text.clone()), base) {
+        (Ok(_), Some(base)) if rules.dialect == Dialect::Query => spargebra::resolve(base, &text),
+        (Ok(iri), _) => iri,
+        (Err(_), Some(base)) => {
+            IriRef::parse(text.as_str()).ok().filter(|text| !text.is_absolute())?;
+            base.resolve(&text).ok()?
+        }
+        (Err(_), None) => return None,
+    };
+    Some(iri.into())
+}
+
+/// Whether a text is written as a language tag is: letters, then letters and digits behind each
+/// `-`.
+fn is_language_tag(text: &str) -> bool {
+    text.split('-').enumerate().all(|(at, part)| {
+        !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphabetic() || at > 0 && b.is_ascii_digit())
+    })
+}
+
+/// Whether an IRI lacks the host its scheme asks for, or has another text for its UUID.
+fn breaks_its_scheme(iri: &str) -> bool {
+    let Some((scheme, rest)) = iri.split_once(':') else {
+        return false;
+    };
+    let after = |prefix: &str| {
+        let head = rest.get(..prefix.len())?;
+        head.eq_ignore_ascii_case(prefix).then(|| &rest[prefix.len()..])
+    };
+    match scheme.to_ascii_lowercase().as_str() {
+        "http" | "https" => after("//").is_none_or(|host| host.is_empty() || host.starts_with(['/', '?', '#'])),
+        "urn" => after("uuid:").is_some_and(|uuid| {
+            let lengths = uuid.split('-').map(str::len);
+            let is_uuid = lengths.eq([8, 4, 4, 4, 12]) && uuid.bytes().all(|b| b == b'-' || b.is_ascii_hexdigit());
+            !uuid.is_empty() && !is_uuid
+        }),
+        _ => false,
+    }
 }
 
 /// Evaluates an expression and returns the term it yields, as that is written
@@ -1555,25 +1208,76 @@ pub fn build_term_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                 Some(Literal::new_typed_literal(value, datatype).into())
             })
         }
+        // A whole number is its own, as it is written.
+        Expression::FunctionCall(Function::Ceil | Function::Floor | Function::Round, parameters) => {
+            let value = build_expression_evaluator(expression, context)?;
+            let e = build_term_evaluator(&parameters[0], context)?;
+            Rc::new(move |tuple| match (value(tuple)?, e(tuple)?) {
+                (ExpressionTerm::IntegerLiteral(_), number) => Some(number),
+                (value, _) => Some(value.into()),
+            })
+        }
         Expression::FunctionCall(
             function @ (Function::Year
             | Function::Month
             | Function::Day
             | Function::Hours
             | Function::Minutes
-            | Function::Seconds),
+            | Function::Seconds
+            | Function::Timezone
+            | Function::Tz),
             parameters,
         ) => {
-            let value = build_expression_evaluator(expression, context)?;
             let e = build_term_evaluator(&parameters[0], context)?;
-            let function = function.clone();
+            let (function, rules) = (function.clone(), context.rules());
             Rc::new(move |tuple| {
-                let value = value(tuple)?;
-                let written = match e(tuple)? {
-                    Term::Literal(date) => date_part(&function, &date),
-                    _ => None,
-                };
-                Some(written.map_or_else(|| value.into(), Into::into))
+                let Term::Literal(date) = e(tuple)? else { return None };
+                if !moment::is_written_right(date.as_ref(), rules) {
+                    return None;
+                }
+                Some(match function {
+                    Function::Timezone => moment::zone_ahead(date.as_ref())?.into(),
+                    Function::Tz => Literal::from(moment::zone(date.as_ref())?).into(),
+                    _ => date_part(&function, &date, rules)
+                        .or_else(|| moment::duration_part(&function, date.as_ref()))?
+                        .into(),
+                })
+            })
+        }
+        Expression::Add(a, b)
+        | Expression::Subtract(a, b)
+        | Expression::Multiply(a, b)
+        | Expression::Divide(a, b) => {
+            let operator = operator_of(expression)?;
+            let written = [build_term_evaluator(a, context)?, build_term_evaluator(b, context)?];
+            let value = build_expression_evaluator(expression, context)?;
+            let rules = context.rules();
+            Rc::new(move |tuple| {
+                let [a, b] = &written;
+                let (a, b) = (a(tuple)?, b(tuple)?);
+                if has_date(&a) || has_date(&b) {
+                    compute_with_dates(operator, &a, &b, rules)
+                } else {
+                    Some(value(tuple)?.into())
+                }
+            })
+        }
+        Expression::FunctionCall(Function::Custom(datatype), parameters)
+            if moment::is_temporal(datatype.as_ref())
+                && context.custom_functions().get(datatype).is_none() =>
+        {
+            let [parameter] = parameters.as_slice() else {
+                return Err(ExpressionEvaluationError::UnsupportedCustomFunctionArity {
+                    name: datatype.clone(),
+                    expected: 1..=1,
+                    actual: parameters.len(),
+                });
+            };
+            let e = build_term_evaluator(parameter, context)?;
+            let (datatype, rules) = (datatype.clone(), context.rules());
+            Rc::new(move |tuple| {
+                let Term::Literal(date) = e(tuple)? else { return None };
+                Some(moment::cast(date.as_ref(), datatype.as_ref(), rules)?.into())
             })
         }
         Expression::FunctionCall(Function::Custom(datatype), parameters)
@@ -1588,8 +1292,8 @@ pub fn build_term_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                 });
             };
             let e = build_term_evaluator(parameter, context)?;
-            let datatype = datatype.clone();
-            Rc::new(move |tuple| Some(number::cast(&e(tuple)?, datatype.as_ref())?.into()))
+            let (datatype, rules) = (datatype.clone(), context.rules());
+            Rc::new(move |tuple| Some(number::cast(&e(tuple)?, datatype.as_ref(), rules)?.into()))
         }
         _ => {
             let e = build_expression_evaluator(expression, context)?;
@@ -1599,8 +1303,8 @@ pub fn build_term_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
 }
 
 /// The part of a date or a time that `function` takes, as the literal has it:
-/// `05` of the fifth minute.
-fn date_part(function: &Function, date: &Literal) -> Option<Literal> {
+/// `05` of the fifth minute. `om query` takes a year without its sign.
+fn date_part(function: &Function, date: &Literal, rules: Rules) -> Option<Literal> {
     let parts: &[Function] = match date.datatype() {
         xsd::DATE_TIME | xsd::DATE_TIME_STAMP => &[
             Function::Year,
@@ -1627,7 +1331,7 @@ fn date_part(function: &Function, date: &Literal) -> Option<Literal> {
         .nth(part)?;
     Some(match function {
         Function::Seconds => Literal::new_typed_literal(digits, xsd::DECIMAL),
-        Function::Year if date.value().starts_with('-') => {
+        Function::Year if date.value().starts_with('-') && !rules.faults.unsigned_years => {
             Literal::new_typed_literal(format!("-{digits}"), xsd::INTEGER)
         }
         _ => Literal::new_typed_literal(digits, xsd::INTEGER),
@@ -1861,8 +1565,8 @@ fn text_position(term: &ExpressionTerm) -> Option<f64> {
     Some(match term {
         ExpressionTerm::IntegerLiteral(value) => Double::from(value).into(),
         ExpressionTerm::DecimalLiteral(value) => Double::from(&value.round()).into(),
-        ExpressionTerm::FloatLiteral(value) => number::round(f64::from(f32::from(*value))),
-        ExpressionTerm::DoubleLiteral(value) => number::round((*value).into()),
+        ExpressionTerm::FloatLiteral(value) => number::round(f64::from(f32::from(*value)), true, Rules::default()),
+        ExpressionTerm::DoubleLiteral(value) => number::round((*value).into(), false, Rules::default()),
         _ => return None,
     })
 }
@@ -2016,6 +1720,23 @@ fn triple_equals(a: &ExpressionTriple, b: &ExpressionTriple) -> Option<bool> {
 }
 
 /// Comparison for <, >, <= and >= operators
+/// Whether one is a number of months and the other of seconds, or either is of both.
+fn are_durations_of_two_kinds(a: &ExpressionTerm, b: &ExpressionTerm) -> bool {
+    let kind = |term: &ExpressionTerm| match term {
+        ExpressionTerm::YearMonthDurationLiteral(_) => Some((true, false)),
+        ExpressionTerm::DayTimeDurationLiteral(_) => Some((false, true)),
+        ExpressionTerm::DurationLiteral(duration) => Some((
+            duration.years() != 0 || duration.months() != 0,
+            duration.days() != 0
+                || duration.hours() != 0
+                || duration.minutes() != 0
+                || duration.seconds() != oxsdatatypes::Decimal::default(),
+        )),
+        _ => None,
+    };
+    matches!((kind(a), kind(b)), (Some(a), Some(b)) if a != b)
+}
+
 fn partial_cmp(a: &ExpressionTerm, b: &ExpressionTerm) -> Option<Ordering> {
     if a == b {
         return Some(Ordering::Equal);
@@ -2218,37 +1939,39 @@ pub enum NumericBinaryOperands {
     Double(Double, Double),
     Integer(Integer, Integer),
     Decimal(Decimal, Decimal),
-    #[cfg(feature = "sep-0002")]
-    Duration(Duration, Duration),
-    #[cfg(feature = "sep-0002")]
-    YearMonthDuration(YearMonthDuration, YearMonthDuration),
-    #[cfg(feature = "sep-0002")]
-    DayTimeDuration(DayTimeDuration, DayTimeDuration),
-    #[cfg(feature = "sep-0002")]
-    DateTime(DateTime, DateTime),
-    #[cfg(feature = "sep-0002")]
-    Time(Time, Time),
-    #[cfg(feature = "sep-0002")]
-    Date(Date, Date),
-    #[cfg(feature = "sep-0002")]
-    DateTimeDuration(DateTime, Duration),
-    #[cfg(feature = "sep-0002")]
-    DateTimeYearMonthDuration(DateTime, YearMonthDuration),
-    #[cfg(feature = "sep-0002")]
-    DateTimeDayTimeDuration(DateTime, DayTimeDuration),
-    #[cfg(feature = "sep-0002")]
-    DateDuration(Date, Duration),
-    #[cfg(feature = "sep-0002")]
-    DateYearMonthDuration(Date, YearMonthDuration),
-    #[cfg(feature = "sep-0002")]
-    DateDayTimeDuration(Date, DayTimeDuration),
-    #[cfg(feature = "sep-0002")]
-    TimeDuration(Time, Duration),
-    #[cfg(feature = "sep-0002")]
-    TimeDayTimeDuration(Time, DayTimeDuration),
 }
 
 impl NumericBinaryOperands {
+    fn compute(self, operator: moment::Operator) -> Option<ExpressionTerm> {
+        use moment::Operator::{Add, Divide, Multiply, Subtract};
+        macro_rules! of {
+            ($term:ident, $a:ident, $b:ident) => {
+                ExpressionTerm::$term(match operator {
+                    Add => $a + $b,
+                    Subtract => $a - $b,
+                    Multiply => $a * $b,
+                    Divide => $a / $b,
+                })
+            };
+        }
+        Some(match self {
+            Self::Float(a, b) => of!(FloatLiteral, a, b),
+            Self::Double(a, b) => of!(DoubleLiteral, a, b),
+            Self::Integer(a, b) => ExpressionTerm::IntegerLiteral(match operator {
+                Add => a.add(b),
+                Subtract => a.sub(b),
+                Multiply => a.mul(b),
+                Divide => return Some(ExpressionTerm::DecimalLiteral(Decimal::from(a).checked_div(&b.into())?)),
+            }),
+            Self::Decimal(a, b) => ExpressionTerm::DecimalLiteral(match operator {
+                Add => a.add(&b),
+                Subtract => a.sub(&b),
+                Multiply => a.mul(&b),
+                Divide => a.checked_div(&b)?,
+            }),
+        })
+    }
+
     pub fn new(a: ExpressionTerm, b: ExpressionTerm) -> Option<Self> {
         match (a, b) {
             (ExpressionTerm::FloatLiteral(v1), ExpressionTerm::FloatLiteral(v2)) => {
@@ -2298,90 +2021,6 @@ impl NumericBinaryOperands {
             }
             (ExpressionTerm::DecimalLiteral(v1), ExpressionTerm::DecimalLiteral(v2)) => {
                 Some(Self::Decimal(v1, v2))
-            }
-            #[cfg(feature = "sep-0002")]
-            (ExpressionTerm::DurationLiteral(v1), ExpressionTerm::DurationLiteral(v2)) => {
-                Some(Self::Duration(v1, v2))
-            }
-            #[cfg(feature = "sep-0002")]
-            (ExpressionTerm::DurationLiteral(v1), ExpressionTerm::YearMonthDurationLiteral(v2)) => {
-                Some(Self::Duration(v1, v2.into()))
-            }
-            #[cfg(feature = "sep-0002")]
-            (ExpressionTerm::DurationLiteral(v1), ExpressionTerm::DayTimeDurationLiteral(v2)) => {
-                Some(Self::Duration(v1, v2.into()))
-            }
-            #[cfg(feature = "sep-0002")]
-            (ExpressionTerm::YearMonthDurationLiteral(v1), ExpressionTerm::DurationLiteral(v2)) => {
-                Some(Self::Duration(v1.into(), v2))
-            }
-            #[cfg(feature = "sep-0002")]
-            (
-                ExpressionTerm::YearMonthDurationLiteral(v1),
-                ExpressionTerm::YearMonthDurationLiteral(v2),
-            ) => Some(Self::YearMonthDuration(v1, v2)),
-            #[cfg(feature = "sep-0002")]
-            (
-                ExpressionTerm::YearMonthDurationLiteral(v1),
-                ExpressionTerm::DayTimeDurationLiteral(v2),
-            ) => Some(Self::Duration(v1.into(), v2.into())),
-            #[cfg(feature = "sep-0002")]
-            (ExpressionTerm::DayTimeDurationLiteral(v1), ExpressionTerm::DurationLiteral(v2)) => {
-                Some(Self::Duration(v1.into(), v2))
-            }
-            #[cfg(feature = "sep-0002")]
-            (
-                ExpressionTerm::DayTimeDurationLiteral(v1),
-                ExpressionTerm::YearMonthDurationLiteral(v2),
-            ) => Some(Self::Duration(v1.into(), v2.into())),
-            #[cfg(feature = "sep-0002")]
-            (
-                ExpressionTerm::DayTimeDurationLiteral(v1),
-                ExpressionTerm::DayTimeDurationLiteral(v2),
-            ) => Some(Self::DayTimeDuration(v1, v2)),
-            #[cfg(feature = "sep-0002")]
-            (ExpressionTerm::DateTimeLiteral(v1), ExpressionTerm::DateTimeLiteral(v2)) => {
-                Some(Self::DateTime(v1, v2))
-            }
-            #[cfg(feature = "sep-0002")]
-            (ExpressionTerm::DateLiteral(v1), ExpressionTerm::DateLiteral(v2)) => {
-                Some(Self::Date(v1, v2))
-            }
-            #[cfg(feature = "sep-0002")]
-            (ExpressionTerm::TimeLiteral(v1), ExpressionTerm::TimeLiteral(v2)) => {
-                Some(Self::Time(v1, v2))
-            }
-            #[cfg(feature = "sep-0002")]
-            (ExpressionTerm::DateTimeLiteral(v1), ExpressionTerm::DurationLiteral(v2)) => {
-                Some(Self::DateTimeDuration(v1, v2))
-            }
-            #[cfg(feature = "sep-0002")]
-            (ExpressionTerm::DateTimeLiteral(v1), ExpressionTerm::YearMonthDurationLiteral(v2)) => {
-                Some(Self::DateTimeYearMonthDuration(v1, v2))
-            }
-            #[cfg(feature = "sep-0002")]
-            (ExpressionTerm::DateTimeLiteral(v1), ExpressionTerm::DayTimeDurationLiteral(v2)) => {
-                Some(Self::DateTimeDayTimeDuration(v1, v2))
-            }
-            #[cfg(feature = "sep-0002")]
-            (ExpressionTerm::DateLiteral(v1), ExpressionTerm::DurationLiteral(v2)) => {
-                Some(Self::DateDuration(v1, v2))
-            }
-            #[cfg(feature = "sep-0002")]
-            (ExpressionTerm::DateLiteral(v1), ExpressionTerm::YearMonthDurationLiteral(v2)) => {
-                Some(Self::DateYearMonthDuration(v1, v2))
-            }
-            #[cfg(feature = "sep-0002")]
-            (ExpressionTerm::DateLiteral(v1), ExpressionTerm::DayTimeDurationLiteral(v2)) => {
-                Some(Self::DateDayTimeDuration(v1, v2))
-            }
-            #[cfg(feature = "sep-0002")]
-            (ExpressionTerm::TimeLiteral(v1), ExpressionTerm::DurationLiteral(v2)) => {
-                Some(Self::TimeDuration(v1, v2))
-            }
-            #[cfg(feature = "sep-0002")]
-            (ExpressionTerm::TimeLiteral(v1), ExpressionTerm::DayTimeDurationLiteral(v2)) => {
-                Some(Self::TimeDayTimeDuration(v1, v2))
             }
             _ => None,
         }

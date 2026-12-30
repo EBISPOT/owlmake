@@ -1,0 +1,213 @@
+@prefix : <http://ex/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+<http://ex/o> a owl:Ontology .
+:n a owl:AnnotationProperty . :k a owl:AnnotationProperty . :s a owl:AnnotationProperty .
+:c0 a owl:Class .
+:c0 rdfs:label "l18" .
+:c0 :n "y" .
+:c1 a owl:Class .
+:c1 rdfs:label "l8" .
+:c1 rdfs:label "l17" .
+:c1 :k "z" .
+:c1 :k "y" .
+:c2 a owl:Class .
+:c2 rdfs:label "l20" .
+:c2 :n 1 .
+:c2 :n 3 .
+:c3 a owl:Class .
+:c3 rdfs:label "l24" .
+:c3 :n "y" .
+:c3 :k "X"@en .
+:c3 :k "y" .
+:c4 a owl:Class .
+:c4 rdfs:label "l11" .
+:c5 a owl:Class .
+:c5 rdfs:label "l6" .
+:c5 rdfs:label "l8" .
+:c5 rdfs:subClassOf :c29 .
+:c5 rdfs:subClassOf :c8 .
+:c5 :n "z" .
+:c5 :n "x" .
+:c6 a owl:Class .
+:c6 rdfs:label "l21" .
+:c6 :n 3 .
+:c7 a owl:Class .
+:c7 rdfs:label "l20" .
+:c7 rdfs:subClassOf :c6 .
+:c8 a owl:Class .
+:c8 rdfs:label "l20" .
+:c8 rdfs:label "l15" .
+:c8 :n 2 .
+:c9 a owl:Class .
+:c9 rdfs:label "l13" .
+:c9 rdfs:subClassOf :c1 .
+:c9 rdfs:subClassOf :c2 .
+:c9 :k "x" .
+:c9 :k "z" .
+:c10 a owl:Class .
+:c10 rdfs:label "l0" .
+:c11 a owl:Class .
+:c11 rdfs:label "l13" .
+:c11 rdfs:subClassOf :c28 .
+:c11 :n 3 .
+:c11 :k "x" .
+:c12 a owl:Class .
+:c12 rdfs:label "l12" .
+:c12 rdfs:label "l14" .
+:c12 rdfs:subClassOf :c30 .
+:c12 rdfs:subClassOf :c27 .
+:c12 :k "X"@en .
+:c13 a owl:Class .
+:c13 rdfs:label "l9" .
+:c13 rdfs:subClassOf :c4 .
+:c13 rdfs:subClassOf :c22 .
+:c13 :n "z" .
+:c13 :k 1 .
+:c14 a owl:Class .
+:c14 rdfs:label "l1" .
+:c14 rdfs:subClassOf :c18 .
+:c14 :n "x" .
+:c14 :k 1 .
+:c14 :k 1 .
+:c15 a owl:Class .
+:c15 rdfs:label "l20" .
+:c15 rdfs:subClassOf :c7 .
+:c15 rdfs:subClassOf :c26 .
+:c15 :n 3 .
+:c15 :k "1" .
+:c16 a owl:Class .
+:c16 rdfs:label "l24" .
+:c16 :k "z" .
+:c17 a owl:Class .
+:c17 rdfs:label "l10" .
+:c17 rdfs:subClassOf :c32 .
+:c17 :n 2 .
+:c17 :n "x" .
+:c17 :k 3 .
+:c17 :k 4 .
+:c18 a owl:Class .
+:c18 rdfs:label "l8" .
+:c18 rdfs:label "l7" .
+:c19 a owl:Class .
+:c19 rdfs:label "l25" .
+:c19 rdfs:subClassOf :c5 .
+:c19 :n 2 .
+:c19 :k 3 .
+:c20 a owl:Class .
+:c20 rdfs:label "l14" .
+:c20 rdfs:subClassOf :c29 .
+:c20 :n "1" .
+:c20 :n 1 .
+:c21 a owl:Class .
+:c21 rdfs:label "l0" .
+:c21 rdfs:subClassOf :c28 .
+:c21 rdfs:subClassOf :c20 .
+:c21 :n "z" .
+:c21 :n 4 .
+:c21 :k "z" .
+:c22 a owl:Class .
+:c22 rdfs:label "l18" .
+:c22 rdfs:subClassOf :c1 .
+:c23 a owl:Class .
+:c23 rdfs:label "l25" .
+:c23 rdfs:subClassOf :c15 .
+:c24 a owl:Class .
+:c24 rdfs:label "l23" .
+:c24 rdfs:label "l3" .
+:c24 rdfs:subClassOf :c20 .
+:c24 :n 4 .
+:c24 :k 1 .
+:c24 :k 2 .
+:c25 a owl:Class .
+:c25 rdfs:label "l25" .
+:c25 rdfs:label "l25" .
+:c25 :n 4 .
+:c26 a owl:Class .
+:c26 rdfs:label "l7" .
+:c26 rdfs:subClassOf :c2 .
+:c26 :k "X"@en .
+:c26 :k 4 .
+:c27 a owl:Class .
+:c27 rdfs:label "l1" .
+:c27 rdfs:label "l15" .
+:c27 rdfs:subClassOf :c0 .
+:c28 a owl:Class .
+:c28 rdfs:label "l3" .
+:c28 :k 1 .
+:c28 :k 2 .
+:c29 a owl:Class .
+:c29 rdfs:label "l5" .
+:c29 rdfs:subClassOf :c1 .
+:c29 :n "X"@en .
+:c29 :k "x" .
+:c30 a owl:Class .
+:c30 rdfs:label "l3" .
+:c30 rdfs:label "l4" .
+:c30 :n 2 .
+:c30 :n "x" .
+:c30 :k 1 .
+:c30 :k 1 .
+:c31 a owl:Class .
+:c31 rdfs:label "l13" .
+:c31 rdfs:subClassOf :c17 .
+:c31 rdfs:subClassOf :c1 .
+:c32 a owl:Class .
+:c32 rdfs:label "l22" .
+:c32 :n 4 .
+:c32 :n "x" .
+:c32 :k 2 .
+:c33 a owl:Class .
+:c33 rdfs:label "l21" .
+:c33 rdfs:label "l3" .
+:c33 rdfs:subClassOf :c24 .
+:c34 a owl:Class .
+:c34 rdfs:label "l4" .
+:c34 rdfs:label "l7" .
+:c34 rdfs:subClassOf :c2 .
+:c34 rdfs:subClassOf :c21 .
+:c35 a owl:Class .
+:c35 rdfs:label "l5" .
+:c35 rdfs:label "l0" .
+:c35 rdfs:subClassOf :c1 .
+[] a owl:Axiom ; owl:annotatedSource :c0 ; owl:annotatedProperty :n ; owl:annotatedTarget "y" ; :s :a .
+[] a owl:Axiom ; owl:annotatedSource :c1 ; owl:annotatedProperty :k ; owl:annotatedTarget "y" ; :s :a .
+[] a owl:Axiom ; owl:annotatedSource :c2 ; owl:annotatedProperty :n ; owl:annotatedTarget 1 ; :s :a .
+[] a owl:Axiom ; owl:annotatedSource :c3 ; owl:annotatedProperty :n ; owl:annotatedTarget "y" ; :s :b .
+[] a owl:Axiom ; owl:annotatedSource :c5 ; owl:annotatedProperty :n ; owl:annotatedTarget "x" ; :s :b .
+[] a owl:Axiom ; owl:annotatedSource :c6 ; owl:annotatedProperty :n ; owl:annotatedTarget 3 ; :s :b .
+[] a owl:Axiom ; owl:annotatedSource :c8 ; owl:annotatedProperty :n ; owl:annotatedTarget 2 ; :s :a .
+[] a owl:Axiom ; owl:annotatedSource :c9 ; owl:annotatedProperty :k ; owl:annotatedTarget "x" ; :s :b .
+[] a owl:Axiom ; owl:annotatedSource :c9 ; owl:annotatedProperty :k ; owl:annotatedTarget "z" ; :s :a .
+[] a owl:Axiom ; owl:annotatedSource :c11 ; owl:annotatedProperty :n ; owl:annotatedTarget 3 ; :s :b .
+[] a owl:Axiom ; owl:annotatedSource :c12 ; owl:annotatedProperty :k ; owl:annotatedTarget "X"@en ; :s :a .
+[] a owl:Axiom ; owl:annotatedSource :c13 ; owl:annotatedProperty :n ; owl:annotatedTarget "z" ; :s :b .
+[] a owl:Axiom ; owl:annotatedSource :c13 ; owl:annotatedProperty :k ; owl:annotatedTarget 1 ; :s :a .
+[] a owl:Axiom ; owl:annotatedSource :c14 ; owl:annotatedProperty :n ; owl:annotatedTarget "x" ; :s :b .
+[] a owl:Axiom ; owl:annotatedSource :c14 ; owl:annotatedProperty :k ; owl:annotatedTarget 1 ; :s :a .
+[] a owl:Axiom ; owl:annotatedSource :c15 ; owl:annotatedProperty :n ; owl:annotatedTarget 3 ; :s :b .
+[] a owl:Axiom ; owl:annotatedSource :c15 ; owl:annotatedProperty :k ; owl:annotatedTarget "1" ; :s :b .
+[] a owl:Axiom ; owl:annotatedSource :c16 ; owl:annotatedProperty :k ; owl:annotatedTarget "z" ; :s :b .
+[] a owl:Axiom ; owl:annotatedSource :c17 ; owl:annotatedProperty :n ; owl:annotatedTarget 2 ; :s :b .
+[] a owl:Axiom ; owl:annotatedSource :c17 ; owl:annotatedProperty :n ; owl:annotatedTarget "x" ; :s :a .
+[] a owl:Axiom ; owl:annotatedSource :c17 ; owl:annotatedProperty :k ; owl:annotatedTarget 3 ; :s :a .
+[] a owl:Axiom ; owl:annotatedSource :c19 ; owl:annotatedProperty :k ; owl:annotatedTarget 3 ; :s :a .
+[] a owl:Axiom ; owl:annotatedSource :c20 ; owl:annotatedProperty :n ; owl:annotatedTarget "1" ; :s :b .
+[] a owl:Axiom ; owl:annotatedSource :c21 ; owl:annotatedProperty :n ; owl:annotatedTarget 4 ; :s :b .
+[] a owl:Axiom ; owl:annotatedSource :c21 ; owl:annotatedProperty :k ; owl:annotatedTarget "z" ; :s :a .
+[] a owl:Axiom ; owl:annotatedSource :c24 ; owl:annotatedProperty :n ; owl:annotatedTarget 4 ; :s :a .
+[] a owl:Axiom ; owl:annotatedSource :c24 ; owl:annotatedProperty :k ; owl:annotatedTarget 2 ; :s :b .
+[] a owl:Axiom ; owl:annotatedSource :c25 ; owl:annotatedProperty :n ; owl:annotatedTarget 4 ; :s :a .
+[] a owl:Axiom ; owl:annotatedSource :c26 ; owl:annotatedProperty :k ; owl:annotatedTarget "X"@en ; :s :b .
+[] a owl:Axiom ; owl:annotatedSource :c26 ; owl:annotatedProperty :k ; owl:annotatedTarget 4 ; :s :a .
+[] a owl:Axiom ; owl:annotatedSource :c28 ; owl:annotatedProperty :k ; owl:annotatedTarget 2 ; :s :b .
+[] a owl:Axiom ; owl:annotatedSource :c29 ; owl:annotatedProperty :n ; owl:annotatedTarget "X"@en ; :s :a .
+[] a owl:Axiom ; owl:annotatedSource :c29 ; owl:annotatedProperty :k ; owl:annotatedTarget "x" ; :s :b .
+[] a owl:Axiom ; owl:annotatedSource :c30 ; owl:annotatedProperty :n ; owl:annotatedTarget 2 ; :s :a .
+[] a owl:Axiom ; owl:annotatedSource :c30 ; owl:annotatedProperty :n ; owl:annotatedTarget "x" ; :s :a .
+[] a owl:Axiom ; owl:annotatedSource :c30 ; owl:annotatedProperty :k ; owl:annotatedTarget 1 ; :s :b .
+[] a owl:Axiom ; owl:annotatedSource :c30 ; owl:annotatedProperty :k ; owl:annotatedTarget 1 ; :s :b .
+[] a owl:Axiom ; owl:annotatedSource :c32 ; owl:annotatedProperty :n ; owl:annotatedTarget 4 ; :s :a .
+[] a owl:Axiom ; owl:annotatedSource :c32 ; owl:annotatedProperty :n ; owl:annotatedTarget "x" ; :s :a .
+[] a owl:Axiom ; owl:annotatedSource :c32 ; owl:annotatedProperty :k ; owl:annotatedTarget 2 ; :s :a .
