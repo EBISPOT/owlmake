@@ -1,0 +1,7 @@
+exit 0
+echo "1 more" > out.txt
+echo "2 more" > two.txt
+echo "2 more" >> two.txt
+echo "3 4 one" > again.txt
+echo "3 4 one two" >> again.txt
+echo "more" > with.txt

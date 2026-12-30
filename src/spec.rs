@@ -955,6 +955,13 @@ pub struct ArtefactSpec {
     /// target.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
+    /// The parameters whose value the recipe tells from the names of the files that the value
+    /// opens, each with the ways to write it that this target's steps do not hold for: `.`,
+    /// the folder the build runs in, and `./` for a folder written after it, since a file goes
+    /// by its name without the `./`. A run that writes a value so is refused where it would
+    /// make the target.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub not_written_as: std::collections::BTreeMap<String, Vec<String>>,
     /// What the recipe gives to the recipes run after it, and takes from those run
     /// before it.
     #[serde(default, skip_serializing_if = "crate::plan::RecipeVariables::is_empty")]
@@ -1099,6 +1106,7 @@ impl ArtefactSpec {
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
+            not_written_as: Default::default(),
             stem_values: Vec::new(),
             recipe_variables: Default::default(),
             branches: Vec::new(),
@@ -1191,6 +1199,7 @@ impl ArtefactSpec {
             made_with: self.made_with,
             only_for: self.only_for,
             own_variables: self.own_variables,
+            not_written_as: self.not_written_as,
             stem_values: self.stem_values,
             recipe_variables: self.recipe_variables,
             intermediate: self.intermediate,
@@ -1217,6 +1226,7 @@ impl ArtefactSpec {
             made_with: a.made_with.clone(),
             only_for: a.only_for.clone(),
             own_variables: a.own_variables.clone(),
+            not_written_as: a.not_written_as.clone(),
             stem_values: a.stem_values.clone(),
             recipe_variables: a.recipe_variables.clone(),
             intermediate: a.intermediate,
@@ -1338,6 +1348,7 @@ impl BranchSpec {
             not_for: self.not_for,
             made_with: self.made_with,
             own_variables: self.own_variables,
+            not_written_as: self.not_written_as,
             stem_values: self.stem_values,
             recipe_variables: self.recipe_variables,
         }
@@ -1367,6 +1378,7 @@ impl BranchSpec {
             not_for: b.not_for.clone(),
             made_with: b.made_with.clone(),
             own_variables: b.own_variables.clone(),
+            not_written_as: b.not_written_as.clone(),
             stem_values: b.stem_values.clone(),
             recipe_variables: b.recipe_variables.clone(),
         }
@@ -1430,8 +1442,8 @@ pub struct BranchSpec {
     pub own_rule: Option<crate::plan::OwnRule>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub intermediate: bool,
-    /// As the entry's own `by_pattern`, `always`, `terminal`, `not_for`, `made_with`, `own_variables`
-    /// and `recipe_variables`.
+    /// As the entry's own `by_pattern`, `always`, `terminal`, `not_for`, `made_with`, `own_variables`,
+    /// `not_written_as` and `recipe_variables`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by_pattern: Option<bool>,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -1444,6 +1456,8 @@ pub struct BranchSpec {
     pub made_with: Vec<String>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub not_written_as: std::collections::BTreeMap<String, Vec<String>>,
     #[serde(default, skip_serializing_if = "crate::plan::RecipeVariables::is_empty")]
     pub recipe_variables: crate::plan::RecipeVariables,
 }
@@ -3349,38 +3363,20 @@ impl Bound<'_> {
         Ok(bound)
     }
 
-    /// Refuse a value that opens with `./` where `steps` print the name of a file by it, one of
-    /// `named`: a file goes by its name without the `./`, and what the steps print of it, or
-    /// make of the value alone, is one of the two.
-    fn says_no_other_name(&self, target: &str, steps: &[Step], named: &std::collections::BTreeSet<String>) -> Result<()> {
-        for path in named {
-            let given = (self.line)(path)?;
-            if crate::plan::plain_name(&given) == given {
-                continue;
-            }
-            for name in (self.refs)(path).into_iter().take(1) {
-                let is_said = |text: &str| (self.refs)(text).contains(&name);
-                let prints = |line: &str| {
-                    crate::odk::robot::programs_of(line).iter().any(|(program, args)| {
-                        matches!(program.as_str(), "echo" | "printf") && args.iter().any(|arg| is_said(arg))
-                    })
+    /// Refuse a value written in one of the `ways` the steps of `target` do not hold for
+    /// ([`ArtefactPlan::not_written_as`]).
+    fn is_written_as_the_steps_hold(&self, target: &str, ways: &std::collections::BTreeMap<String, Vec<String>>) -> Result<()> {
+        for (name, ways) in ways {
+            let given = (self.value)(name)?;
+            if ways.iter().any(|way| crate::plan::is_written_as(&given, way)) {
+                let plainly = match crate::plan::plain_name(&given) {
+                    plain if plain == given => "a folder by its name".to_string(),
+                    plain => format!("`{name}={plain}`"),
                 };
-                let mut says = false;
-                let _ = rewrite_step_strings(steps, &mut |position, field, text| {
-                    says |= match position {
-                        StepText::ShellLine => prints(text),
-                        StepText::Data => field == "message" && is_said(text),
-                        StepText::Other => false,
-                    };
-                    Ok(None)
-                });
-                if says {
-                    let value = (self.value)(&name)?;
-                    refuse_value!(
-                        "target `{target}`: `{name}={value}` opens the name of `{path}`, which goes by the name without the \
-                         `./`, and a step prints one of the two: give `{name}` without it"
-                    );
-                }
+                refuse_value!(
+                    "target `{target}`: `{name}={given}` opens the names of files, which go by them without the `./`, and its \
+                     recipe looks for the value in such a name: give {plainly}"
+                );
             }
         }
         Ok(())
@@ -3650,6 +3646,70 @@ fn of_its_own(rule: &mut Option<crate::plan::OwnRule>) -> [Option<&mut Vec<Strin
     }
 }
 
+/// `plan` with each target the configuration names by a parameter (`{param:X}.out`) named as
+/// this run does, wherever the plan names it, where `given` is the value the run gives a
+/// parameter: one that names no value has its default. `None` where there is none to name.
+///
+/// A name is one path in plain text, and no other target's: which of two rules makes a file,
+/// where a run gives them one name, is stated by no plan.
+pub fn name_targets(plan: &Plan, given: &dyn Fn(&str) -> Option<String>, dir: &Path) -> Result<Option<Plan>> {
+    use crate::plan::{bind_params, is_plain_folder, param_refs, plain_name};
+    let targets = || plan.artefacts.iter().chain(&plan.prerequisites).chain(&plan.pattern_targets).map(|a| a.target.as_str());
+    let of_a_run: Vec<&str> = targets().filter(|target| !param_refs(target).is_empty()).collect();
+    let stops_with = |name: &str, value: &str| {
+        let is_it = |(of, case): &(String, crate::plan::Case)| match case {
+            crate::plan::Case::Unnamed => of == name && given(name).is_none(),
+            crate::plan::Case::Is(text) => of == name && text == value,
+            _ => false,
+        };
+        plan.stops.iter().any(|stop| stop.of.cases().is_some_and(|cases| cases.iter().any(is_it)))
+    };
+    let default = |name: &str| plan.parameters.get(name).map_or(String::new(), |p| p.default.clone());
+    let value = |name: &str| given(name).unwrap_or_else(|| default(name));
+    let mut named: std::collections::BTreeMap<String, String> = Default::default();
+    for target in &of_a_run {
+        let mut said = Vec::new();
+        for name in param_refs(target) {
+            let value = value(name);
+            said.push(format!("`{name}={value}`"));
+            if !stops_with(name, &value) && !(value.is_empty() || is_plain_folder(&value)) {
+                bail!("{} is part of the name of the target `{target}`, and a name there is one path in plain text", said.join(", "));
+            }
+        }
+        let bound = bind_params(target, &|name| Ok(value(name)))?;
+        let bound = plain_name(&bound).to_string();
+        // No target of a run that a line of the configuration stops is built, whatever it is
+        // called there.
+        if param_refs(target).into_iter().any(|name| stops_with(name, &value(name))) {
+            named.insert(target.to_string(), bound);
+            continue;
+        }
+        let said = said.join(", ");
+        if bound.is_empty() || (bound.starts_with('.') && !bound.contains('/')) {
+            bail!(
+                "{said} names the target `{target}` `{bound}`: a plan states no target that a run gives an empty name, or \
+                 one that opens with a `.`"
+            );
+        }
+        if targets().any(|other| other == bound) || named.values().any(|other| *other == bound) {
+            bail!(
+                "{said} names the target `{target}` `{bound}`, which another rule of the build makes: give a value that names \
+                 a file of its own"
+            );
+        }
+        named.insert(target.to_string(), bound);
+    }
+    if named.is_empty() {
+        return Ok(None);
+    }
+    let mut value = serde_json::to_value(OwlmakeSpec::from_plan(plan))
+        .context("internal: a plan did not serialize while its targets were named")?;
+    rewrite_strings(&mut value, &|text| named.get(text).cloned().unwrap_or_else(|| text.to_string()));
+    let bound: OwlmakeSpec =
+        serde_json::from_value(value).context("internal: a plan did not read back while its targets were named")?;
+    Ok(Some(bound.into_plan(dir)))
+}
+
 /// `plan` with every reference to a parameter replaced by the value this run
 /// gives it (`values`, one for each parameter the plan declares), and every
 /// reference to the directory the build runs in by `dir` ([`Bound::steps`]).
@@ -3704,8 +3764,8 @@ pub fn hold_folders_it_cannot_leave(plan: &mut Plan, dir: &Path) -> Result<()> {
         .context("internal: a plan did not serialize while its folders were held")?;
     for name in &left {
         let default = &plan.parameters[name].default;
-        substitute(&mut value, &crate::plan::param_ref(name), default);
-        substitute(&mut value, &crate::plan::param_words_ref(name), &crate::plan::words_of(default));
+        let held = |other: &str| Ok(if other == name { default.clone() } else { crate::plan::param_ref(other) });
+        rewrite_strings(&mut value, &|text| crate::plan::bind_params(text, &held).unwrap_or_else(|_| text.to_string()));
         value["parameters"][name]["fixed"] = true.into();
     }
     let held: OwlmakeSpec =
@@ -3758,7 +3818,7 @@ fn bind_what_targets_say(mut bound: Plan, values: &[(String, String)], dir: &Pat
         refs: &|text| param_refs(text).into_iter().map(str::to_string).collect(),
         value: &value,
         word: &|name| parameters.get(name).is_some_and(|p| p.word),
-        may_be_a_word: &|field| field == "args",
+        may_be_a_word: &|field| field == "args" || SETTING_FIELDS.contains(&field),
         line: &line,
     };
     modules_that_test_their_switch(&mut bound, values);
@@ -3774,13 +3834,14 @@ fn bind_what_targets_say(mut bound: Plan, values: &[(String, String)], dir: &Pat
     // gives the values. Where it gives one that no step can take, or that names no file, the
     // target says so where it is made, and no other target is stopped by it.
     type Lists<'l> = [Option<&'l mut Vec<String>>; 4];
-    let build = |target: &str, steps: &mut Vec<Step>, lists: Lists, input: &mut Option<String>| -> Result<()> {
+    type Ways = std::collections::BTreeMap<String, Vec<String>>;
+    let build = |target: &str, steps: &mut Vec<Step>, ways: &Ways, lists: Lists, input: &mut Option<String>| -> Result<()> {
         let mut paths: Vec<&mut String> = lists.into_iter().flatten().flatten().chain(input).collect();
         let named: std::collections::BTreeSet<String> =
             paths.iter().filter(|path| !(run.refs)(path).is_empty()).map(|path| crate::plan::plain_name(path).to_string()).collect();
-        let bound = run.steps(target, steps, &|text| named.contains(crate::plan::plain_name(text)));
+        let written = run.is_written_as_the_steps_hold(target, ways);
+        let bound = written.and_then(|()| run.steps(target, steps, &|text| named.contains(crate::plan::plain_name(text))));
         let each: Result<Vec<String>> = paths.iter().map(|path| run.path(target, path)).collect();
-        let bound = bound.and_then(|bound| run.says_no_other_name(target, steps, &named).map(|()| bound));
         match bound.and_then(|steps| Ok((steps, each?))) {
             Ok((bound, each)) => {
                 *steps = bound;
@@ -3796,33 +3857,15 @@ fn bind_what_targets_say(mut bound: Plan, values: &[(String, String)], dir: &Pat
         }
         Ok(())
     };
-    let stated_needs: Vec<Vec<String>> = bound.pattern_targets.iter().map(|a| a.needs.clone()).collect();
     for a in bound.artefacts.iter_mut().chain(bound.prerequisites.iter_mut()).chain(bound.pattern_targets.iter_mut()) {
         let [own, own_order_only] = of_its_own(&mut a.own_rule);
-        build(&a.target, &mut a.steps, [Some(&mut a.needs), Some(&mut a.order_only), own, own_order_only], &mut a.input)?;
+        build(&a.target, &mut a.steps, &a.not_written_as, [Some(&mut a.needs), Some(&mut a.order_only), own, own_order_only], &mut a.input)?;
         of_recipes(&mut a.recipe_variables)?;
         for branch in a.branches.iter_mut() {
             let [own, own_order_only] = of_its_own(&mut branch.own_rule);
             let lists = [Some(&mut branch.needs), Some(&mut branch.order_only), own, own_order_only];
-            build(&a.target, &mut branch.steps, lists, &mut branch.input)?;
+            build(&a.target, &mut branch.steps, &branch.not_written_as, lists, &mut branch.input)?;
             of_recipes(&mut branch.recipe_variables)?;
-        }
-    }
-    // Two pattern targets that this run has make a name from the same files are one rule given
-    // twice, of which the later alone counts, and a plan states both.
-    let from = |a: &ArtefactPlan| (a.target.clone(), a.needs.clone(), a.order_only.clone());
-    let is_one = |a: &ArtefactPlan| a.only_for.is_none() && !a.missing_rule;
-    let patterns = &bound.pattern_targets;
-    for (i, needs) in stated_needs.iter().enumerate() {
-        let named: Vec<&str> = needs.iter().flat_map(|need| param_refs(need)).collect();
-        let Some(name) = named.first().filter(|_| is_one(&patterns[i])) else { continue };
-        if (0..patterns.len()).any(|j| j != i && is_one(&patterns[j]) && from(&patterns[j]) == from(&patterns[i])) {
-            bail!(
-                "`{name}={}` asks for a build this plan does not describe: two rules for `{}` need the same files under it, \
-                 and are then one, the later. The plan states them as the two they are otherwise.",
-                value(name)?,
-                patterns[i].target
-            );
         }
     }
     for goals in std::iter::once(&mut bound.default_targets).chain(bound.default_target_cases.iter_mut().map(|case| &mut case.targets)) {
@@ -4313,14 +4356,15 @@ fn bind_clocks(value: &mut serde_json::Value, at: &jiff::Zoned) -> Result<()> {
 
 /// Replace every occurrence of `from` with `to` in every string of a value tree.
 fn substitute(value: &mut serde_json::Value, from: &str, to: &str) {
+    rewrite_strings(value, &|text| text.replace(from, to));
+}
+
+/// Replace every string of a value tree with what `written` makes of it.
+fn rewrite_strings(value: &mut serde_json::Value, written: &dyn Fn(&str) -> String) {
     match value {
-        serde_json::Value::String(s) => {
-            if s.contains(from) {
-                *s = s.replace(from, to);
-            }
-        }
-        serde_json::Value::Array(a) => a.iter_mut().for_each(|v| substitute(v, from, to)),
-        serde_json::Value::Object(o) => o.iter_mut().for_each(|(_, v)| substitute(v, from, to)),
+        serde_json::Value::String(s) => *s = written(s),
+        serde_json::Value::Array(a) => a.iter_mut().for_each(|v| rewrite_strings(v, written)),
+        serde_json::Value::Object(o) => o.iter_mut().for_each(|(_, v)| rewrite_strings(v, written)),
         _ => {}
     }
 }
@@ -4349,7 +4393,8 @@ pub(crate) enum StepText {
     /// the line.
     ShellLine,
     /// Text a step takes as it stands and that names no file: an IRI, an
-    /// annotation's value, a message, an argument handed to a command.
+    /// annotation's value, a message, an argument handed to a command, a format, a
+    /// reasoner.
     Data,
     /// Anything else, a path among them.
     Other,
@@ -4379,13 +4424,26 @@ const DATA_FIELDS: [&str; 18] = [
     "warning",
 ];
 
-/// The step fields that hold a name the plan states: a path, a term, a format,
-/// a reasoner. No build computes one.
+/// The step fields that say in one word how an ontology command does its work. Each holds
+/// [`StepText::Data`] too.
+const SETTING_FIELDS: [&str; 8] = [
+    "clean_obo",
+    "equivalent_classes_allowed",
+    "exclude_tautologies",
+    "format",
+    "individuals",
+    "intermediates",
+    "reasoner",
+    "threshold",
+];
+
+/// The step fields that hold a name the plan states: a path, a term, a method. No build
+/// computes one.
 ///
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 121] = [
+const STATED_FIELDS: [&str; 113] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -4403,7 +4461,6 @@ const STATED_FIELDS: [&str; 121] = [
     "branch_from_term_files",
     "branch_from_terms",
     "catalog",
-    "clean_obo",
     "command",
     "comment_priority",
     "condition",
@@ -4412,10 +4469,8 @@ const STATED_FIELDS: [&str; 121] = [
     "dst",
     "dump_unsatisfiable",
     "each",
-    "equivalent_classes_allowed",
     "errors",
     "except",
-    "exclude_tautologies",
     "exclude_term_files",
     "exclude_terms",
     "excluding",
@@ -4426,17 +4481,14 @@ const STATED_FIELDS: [&str; 121] = [
     "file",
     "filename",
     "filter_prefix",
-    "format",
     "headers",
     "id_range_name",
     "id_ranges",
     "include_term_files",
     "include_terms",
     "included",
-    "individuals",
     "input",
     "inputs",
-    "intermediates",
     "iri_priority",
     "items",
     "label_priority",
@@ -4480,7 +4532,6 @@ const STATED_FIELDS: [&str; 121] = [
     "property",
     "queries",
     "query",
-    "reasoner",
     "relations",
     "requires",
     "root_files",
@@ -4500,7 +4551,6 @@ const STATED_FIELDS: [&str; 121] = [
     "term_list",
     "terms",
     "text_of",
-    "threshold",
     "trim",
     "under",
     "updates",
@@ -4578,7 +4628,7 @@ fn rewrite_texts(
                     _ if text == StepText::ShellLine => StepText::ShellLine,
                     // An input that is an address names no file of the build.
                     "input" if v.as_str().is_some_and(is_address) => StepText::Data,
-                    key if DATA_FIELDS.contains(&key) => StepText::Data,
+                    key if DATA_FIELDS.contains(&key) || SETTING_FIELDS.contains(&key) => StepText::Data,
                     _ if text == StepText::Data => StepText::Data,
                     _ => StepText::Other,
                 };
@@ -4635,9 +4685,6 @@ impl StepSpec {
                 },
             },
             Step::NextLine => StepSpec::NextLine,
-            // `Inert` never reaches a plan (the planner drops it); mapped for
-            // exhaustiveness only.
-            Step::Inert(c) => StepSpec::Shell { command: c.clone(), requires: vec![], not_started_in_dry_run: false },
             Step::Shell { command, requires, not_started_in_dry_run } => StepSpec::Shell {
                 command: command.clone(),
                 requires: requires.clone(),
@@ -6130,8 +6177,11 @@ fn pattern_spelled(pattern: &str, dir: &Path) -> String {
 /// plan of it says the same. What a step takes as it stands — a message, an
 /// argument list, the command words it requires — stays as written, here as
 /// in a file.
-pub fn spell_one_way(plan: &Plan, dir: &Path) -> Result<Plan> {
+///
+/// Every text is as `written` has it first.
+pub fn spell_one_way(plan: &Plan, dir: &Path, written: &dyn Fn(&str) -> String) -> Result<Plan> {
     let mut value = serde_json::to_value(OwlmakeSpec::from_plan(plan))?;
+    rewrite_strings(&mut value, written);
     // A pattern is a path too, spelled with the rest: the plan is spelled as
     // a file states it, each pattern once, and read back.
     crate::plan::listing::state(&mut value)?;
@@ -7285,6 +7335,7 @@ mod tests {
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
+            not_written_as: Default::default(),
             stem_values: Vec::new(),
             recipe_variables: Default::default(),
             intermediate: false,
@@ -7857,6 +7908,7 @@ imports:
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
+            not_written_as: Default::default(),
             stem_values: Vec::new(),
             recipe_variables: Default::default(),
             intermediate: false,
@@ -7888,6 +7940,7 @@ imports:
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
+            not_written_as: Default::default(),
             stem_values: Vec::new(),
             recipe_variables: Default::default(),
             intermediate: false,
@@ -8212,30 +8265,33 @@ mod step_text_tests {
         out
     }
 
-    /// Every field of a step that holds text is classified, in one of the two
+    /// Every field of a step that holds text is classified, in one of the three
     /// tables beside [`StepText`]: text the step takes as it stands
-    /// ([`DATA_FIELDS`]), into which a build may write what a command printed,
-    /// or a name the plan states ([`STATED_FIELDS`]), which no build computes.
-    /// A field in neither is a decision nobody took: it fails here, so that a
-    /// field added to a step is classified when it is added.
+    /// ([`DATA_FIELDS`]) or as one word of an option ([`SETTING_FIELDS`]), into
+    /// which a build may write what a command printed, or a name the plan states
+    /// ([`STATED_FIELDS`]), which no build computes. A field in none is a decision
+    /// nobody took: it fails here, so that a field added to a step is classified
+    /// when it is added.
     #[test]
     fn every_text_field_of_a_step_is_data_or_stated() {
         let fields = text_fields();
         assert!(fields.len() > 40, "the schema of a step was not read: {fields:?}");
         let unclassified: Vec<&String> = fields
             .iter()
-            .filter(|f| !DATA_FIELDS.contains(&f.as_str()) && !STATED_FIELDS.contains(&f.as_str()))
+            .filter(|f| [&DATA_FIELDS[..], &SETTING_FIELDS, &STATED_FIELDS].iter().all(|list| !list.contains(&f.as_str())))
             .collect();
         assert!(
             unclassified.is_empty(),
-            "step fields that hold text and are in neither DATA_FIELDS nor STATED_FIELDS (src/spec.rs): \
-             {unclassified:?}. Text a step takes as it stands and that names no file is data; a path, \
-             or any name the plan states, is stated."
+            "step fields that hold text and are in none of DATA_FIELDS, SETTING_FIELDS and STATED_FIELDS \
+             (src/spec.rs): {unclassified:?}. Text a step takes as it stands and that names no file is data; \
+             one word that says how an ontology command does its work is a setting; a path, or any name \
+             the plan states, is stated."
         );
-        let both: Vec<&&str> = DATA_FIELDS.iter().filter(|f| STATED_FIELDS.contains(f)).collect();
+        let mut seen = std::collections::BTreeSet::new();
+        let all = || DATA_FIELDS.iter().chain(&SETTING_FIELDS).chain(&STATED_FIELDS);
+        let both: Vec<&&str> = all().filter(|f| !seen.insert(**f)).collect();
         assert!(both.is_empty(), "fields classified twice: {both:?}");
-        let gone: Vec<&&str> =
-            DATA_FIELDS.iter().chain(STATED_FIELDS.iter()).filter(|f| !fields.contains(**f)).collect();
+        let gone: Vec<&&str> = all().filter(|f| !fields.contains(**f)).collect();
         assert!(gone.is_empty(), "classified fields no step has: {gone:?}");
     }
 }
@@ -9057,6 +9113,10 @@ mod format_floor_tests {
         // `netrc`, the floor stays, and the release that ships it is the version to raise it
         // to.
         //
+        // A target and a branch may name the parameters whose value they do not take written
+        // with a `./` (`not_written_as`). Neither accepts a field it does not know, so an
+        // older build refuses a file that states one, and the floor stays.
+        //
         // An `extract` and a `repair` state their `output_iri`, and a `filter` the
         // `ontology_iri` of what it makes, which an `annotate` step after it stated. A
         // step's unknown keys are ignored, so 0.5.0 leaves a module and what a filter
@@ -9146,7 +9206,7 @@ mod format_floor_tests {
         // (`keep_deprecated`) and links the new ones to them (`minted_from_property`). As
         // for `netrc`, the floor stays, and the release that ships them is the version to
         // raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "652e7dd4ef8eab21";
+        const PLAN_SCHEMA_DIGEST: &str = "0be26e5f2887d3b2";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -9248,6 +9308,7 @@ mod round_trip_tests {
                 made_with: Vec::new(),
                 only_for: None,
                 own_variables: [("V".to_string(), Some("one".to_string())), ("W".to_string(), None)].into_iter().collect(),
+                not_written_as: [("DIR".to_string(), vec![".".to_string(), "./".to_string()])].into(),
                 stem_values: vec![],
                 recipe_variables: crate::plan::RecipeVariables {
                     gives: [("L".to_string(), Some("{given:L }more".to_string())), ("M".to_string(), None)].into_iter().collect(),
@@ -9309,6 +9370,7 @@ mod round_trip_tests {
                 made_with: Vec::new(),
                 only_for: None,
                 own_variables: Default::default(),
+                not_written_as: Default::default(),
                 stem_values: Vec::new(),
                 recipe_variables: Default::default(),
                 intermediate: false,
@@ -9320,6 +9382,7 @@ mod round_trip_tests {
                         by_pattern: Some(false),
                         always: true,
                         own_variables: [("V".to_string(), Some("kept".to_string()))].into_iter().collect(),
+                        not_written_as: [("DIR".to_string(), vec!["./".to_string()])].into(),
                         recipe_variables: crate::plan::RecipeVariables {
                             gives: [("L".to_string(), Some("kept".to_string()))].into_iter().collect(),
                             ..Default::default()
@@ -10027,6 +10090,33 @@ mod parameter_tests {
 
     /// A shell's command line takes a value as part of the line, and text a
     /// step takes as it stands takes it as plain text.
+    /// A target named by what a run gives has that name wherever the plan states it, and a value
+    /// that gives it no name of its own is refused.
+    #[test]
+    fn a_target_is_named_by_what_a_run_gives() {
+        let text = "use_builtin_rules: false\ndefault_targets: ['{param:X}.out']\nparameters: {X: {}}\n\
+                    stops: [{given: [{parameter: X, unnamed: true}], text: set X}]\ntargets:\n\
+                    - {target: '{param:X}.out', needs: [a.txt], steps: [{op: shell, command: 'cp a.txt {param:path X}.out'}]}\n\
+                    - {target: other.out, needs: ['{param:X}.out'], steps: [{op: shell, command: 'cp {param:path X}.out other.out'}]}\n";
+        let named = |value: Option<&str>| -> Result<Plan> {
+            let plan = serde_yaml::from_str::<OwlmakeSpec>(text)?.into_plan(Path::new("."));
+            Ok(name_targets(&plan, &|_| value.map(str::to_string), Path::new("."))?.unwrap_or(plan))
+        };
+        for (value, name) in [("q", "q.out"), ("./d/q", "d/q.out")] {
+            let plan = named(Some(value)).unwrap();
+            let of = |target: &str| plan.artefacts.iter().chain(&plan.prerequisites).find(|a| a.target == target);
+            assert!(of(name).is_some(), "`{name}` is no target");
+            assert_eq!(of("other.out").map(|a| a.needs.clone()), Some(vec![name.to_string()]));
+            assert_eq!(plan.default_targets, [name]);
+        }
+        for (value, why) in [("other", "which another rule of the build makes"), ("a b", "one path in plain text"), ("%", "one path in plain text"), ("", "one that opens with a `.`")] {
+            let refused = named(Some(value)).err().map(|e| e.to_string()).unwrap_or_default();
+            assert!(refused.contains(&format!("`X={value}`")) && refused.contains(why), "`X={value}`: {refused}");
+        }
+        // A run that names no value is stopped, whatever its targets are called.
+        assert!(named(None).is_ok());
+    }
+
     #[test]
     fn a_step_is_given_the_value_of_each_parameter_it_refers_to() {
         let text = bound(STEPS, "bob smith", "v1").unwrap();

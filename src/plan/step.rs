@@ -1201,10 +1201,6 @@ pub enum Step {
     /// what it would do in its turn, where its line names it as `$(MAKE)` or opens with a
     /// `+`, and not where it is plain `make` or stands in the value of another variable.
     OwlmakeCli { name: String, args: Vec<String>, environment: Vec<String>, not_started_in_dry_run: bool },
-    /// A recipe line with no observable effect: a comment, or a command that only
-    /// prints (`pwd`, a bare `ls`). Internal to ingest: the executor skips these,
-    /// so the planner drops them and they never reach a plan.
-    Inert(String),
     /// A native file-system operation (cp/mv/rm/mkdir/touch), decomposed out of
     /// the recipe so it runs declaratively without a shell.
     File(FileOp),
@@ -1400,7 +1396,7 @@ impl Step {
     /// Human-readable gaps contributed by this step (empty when fully covered).
     pub fn gaps(&self) -> Vec<String> {
         match self {
-            Step::Op(_) | Step::Inert(_) | Step::Shell { .. } => vec![],
+            Step::Op(_) | Step::Shell { .. } => vec![],
             // A boundary is bookkeeping about where one invocation ends, not work.
             Step::Boundary { .. } | Step::NextLine => vec![],
             Step::File(_) | Step::Jq(_) | Step::Sssom(_) | Step::OwlmakeCli { .. } => vec![],
@@ -1473,7 +1469,6 @@ impl Step {
             Step::File(f) => f.label(),
             Step::Jq(args) => format!("jq {}", args.join(" ")),
             Step::Sssom(args) => format!("sssom {}", args.iter().skip(1).cloned().collect::<Vec<_>>().join(" ")),
-            Step::Inert(c) => format!("sh: {} (no effect)", first_word(c)),
             Step::OrElse { steps, command, requires } => {
                 let list: Vec<String> = steps.iter().map(|s| s.label()).collect();
                 let mut d = format!("{} || {command}", list.join(", "));

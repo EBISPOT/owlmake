@@ -1,0 +1,11 @@
+Makefile
+a.out
+a.txt
+b.log
+b.sum
+b.txt
+data/a.txt
+data/b.txt
+other/a.txt
+other/b.txt
+out.txt

@@ -30,18 +30,44 @@ const TERMINAL_COMMANDS: &[&str] = &[
     "explain", "mirror", "check-align",
 ];
 
-/// How many of the words of the ontology commands `steps` run by their own command lines
-/// are `word` where it says how such a command does its work
-/// ([`super::robot_cli::is_a_setting`]).
+/// How many of the words of the ontology commands `steps` run are `word` where it says how
+/// such a command does its work: all of an option of one that runs by its own command line
+/// ([`super::robot_cli::is_a_setting`]), or of one owlmake reads ([`settings_of`]).
 pub(super) fn settings_that_are(steps: &[Step], word: &str) -> usize {
     let settings = Step::flattened(steps).map(|step| match step {
         Step::Branch { then_steps, else_steps, .. } => settings_that_are(then_steps, word) + settings_that_are(else_steps, word),
         Step::OwlmakeCli { name, args, .. } if TERMINAL_COMMANDS.contains(&name.as_str()) => {
             (0..args.len()).filter(|at| args[*at] == word && super::robot_cli::is_a_setting(name, args, *at)).count()
         }
+        Step::Op(op) => {
+            let settings = settings_of(op).into_iter().flatten().filter(|setting| *setting == word).count();
+            // A format may be part of the name of a file as well (`query --queries`).
+            let texts = crate::spec::step_texts(std::slice::from_ref(step));
+            if texts.iter().filter(|(_, _, text)| text.contains(word)).count() == settings { settings } else { 0 }
+        }
         _ => 0,
     });
     settings.sum()
+}
+
+/// The options of `op` that say how it does its work in one word, which is read when the
+/// step runs: a format, a reasoner, a limit. One that decides what the other options mean
+/// (`extract --method`) is none.
+fn settings_of(op: &Op) -> Vec<&Option<String>> {
+    match op {
+        Op::Babelon { format, .. } | Op::Query { format, .. } => vec![format],
+        Op::Collapse { threshold, .. } => vec![threshold],
+        Op::Convert { format, clean_obo, .. } => vec![format, clean_obo],
+        Op::Extract { individuals, intermediates, .. } => vec![individuals, intermediates],
+        Op::Materialize { reasoner, .. }
+        | Op::MergeEquivalentSets { reasoner, .. }
+        | Op::Reduce { reasoner, .. }
+        | Op::Subset { reasoner, .. } => vec![reasoner],
+        Op::Reason { reasoner, equivalent_classes_allowed, exclude_tautologies, .. } => {
+            vec![reasoner, equivalent_classes_allowed, exclude_tautologies]
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// The command words every environment has, so that a plan that runs one asks
@@ -64,9 +90,15 @@ const RUNNABLE_SHELL: &[&str] = &[
     "if", "then", "else", "elif", "fi", "for", "while", "do", "done", "case", "esac",
 ];
 
+/// Whether `step` is a command line that does nothing, or nothing but print, and does so
+/// whatever the tree holds: no run fails at it, and no step after it finds a file changed.
+pub(crate) fn prints_alone(step: &Step) -> bool {
+    let Step::Shell { command, .. } = step else { return false };
+    SimpleCommand::read(command).is_some_and(|c| c.redirections.is_empty() && only_prints(&c.words))
+}
+
 /// Whether a command does nothing, or nothing but print, whatever the tree
-/// holds, so that a recipe loses nothing without it. `toks` are the words of a
-/// command with no redirection.
+/// holds. `toks` are the words of a command with no redirection.
 ///
 /// A command that names a file it reads is not one: it fails where the file is
 /// not there, and the recipe stops at it. So `ls` prints and `ls -alt $@` asks
@@ -74,7 +106,7 @@ const RUNNABLE_SHELL: &[&str] = &[
 /// one given an option it does not know, or one whose words the shell has yet to work
 /// out, which may run any command.
 fn only_prints(toks: &[String]) -> bool {
-    if toks.iter().any(|t| t.contains(['$', '`'])) {
+    if toks.is_empty() || toks.iter().any(|t| t.contains(['$', '`'])) {
         return false;
     }
     let mut args = toks[1..].iter();
@@ -528,12 +560,8 @@ fn runs_without_a_shell(s: &Step) -> bool {
         // `Shell` is a command line by definition, and so is what an `OrElse`
         // runs where its list fails; an unsupported
         // subcommand is one owlmake has no implementation for, and a `Branch`
-        // is replayed rather than threaded. `Inert` alone is not work to keep.
-        Step::Shell { .. }
-        | Step::OrElse { .. }
-        | Step::UnsupportedSubcommand(_)
-        | Step::Branch { .. }
-        | Step::Inert(_) => false,
+        // is replayed rather than threaded.
+        Step::Shell { .. } | Step::OrElse { .. } | Step::UnsupportedSubcommand(_) | Step::Branch { .. } => false,
     }
 }
 
@@ -656,7 +684,8 @@ fn is_said_by_the_program(whole: &str) -> bool {
 /// Whether a step does nothing but say something on the console.
 fn only_says(step: &Step) -> bool {
     match step {
-        Step::Inert(_) | Step::File(FileOp::Print { dst: None, .. }) => true,
+        Step::File(FileOp::Print { dst: None, .. }) => true,
+        step if prints_alone(step) => true,
         Step::Shell { command, .. } => {
             !crate::build::recipe::has_pipe(command)
                 && SimpleCommand::read(command)
@@ -675,11 +704,10 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
     // [`Step::Branch`] (recursively, for nested `if`s) instead.
     let whole = cmd.trim().trim_start_matches(['@', '+']).trim();
     // A recipe line that is nothing but a shell comment is empty once its comment
-    // is off ([`before_comment`]). It does nothing — EFO has three, tab-indented
-    // section headers sitting inside `trait_reports`' recipe — and nothing in a
-    // plan should be inert.
+    // is off ([`before_comment`]). It runs no command — EFO has three, tab-indented
+    // section headers sitting inside `trait_reports`' recipe — and so it is no step.
     if whole.is_empty() {
-        return vec![Step::Inert(String::new())];
+        return Vec::new();
     }
     // A line whose parts share the shell they run in stays one command, run by
     // one shell (see [`shares_shell_state`]), and so does one that shell refuses:
@@ -749,8 +777,8 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
         }
         let tolerated = matches!(seq[idx].1, Some(ShellSep::Or))
             && matches!(seq.get(idx + 1), Some((next, _)) if next.trim() == "true" || next.trim() == ":");
-        // Shell no-ops — the `true`/`:` builtins. On their own there is nothing
-        // to record; as the tail of `cmd || true` they were folded into the
+        // Shell no-ops — the `true`/`:` builtins. Beside another command there is
+        // nothing to record; as the tail of `cmd || true` they were folded into the
         // command that precedes them, below. One that ends a list which may fail
         // (`cmd && true || true`) is read as the list's last command is.
         let does_nothing = sub == "true" || sub == ":";
@@ -977,21 +1005,26 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
             // recipe can invoke.
             let args = make_args(&toks[1..]);
             steps.push(Step::OwlmakeCli { name: "make".to_string(), args, environment, not_started_in_dry_run: false });
-        } else if only_prints(&toks) {
-            steps.push(Step::Inert(sub.to_string()));
         } else {
             // Any other command is a step, whether or not it leaves a file: the
             // recipe stops where one fails. `test` and `[` do nothing but answer
             // with their exit status, and a stamped component's rule is
             // `test -f $@ || touch $@`, whose `touch` is never reached with the
             // test left out. `cat $<`, `head -1 $<` and `cd $(DIR)` ask whether
-            // what they name is there.
+            // what they name is there. One that only prints (`true`, `pwd`) runs, and
+            // a dry run prints its line.
             //
             // A project's own scripts (uPheno's `python3 upheno_build.py`) are
             // steps too: whether their interpreter is present is a matter of the
             // execution environment, and the plan does not probe the local PATH.
             steps.push(shell_step(sub.to_string()));
         }
+    }
+    // A line that holds no other command is one its shell runs, as every line is that
+    // comes to nothing (`true || touch $@`), and a dry run prints it. A body of an `if`
+    // that holds none is empty.
+    if steps.is_empty() && place != Place::Branch {
+        return vec![shell_step(whole.to_string())];
     }
     if ended.is_empty() {
         return steps;
@@ -1071,10 +1104,8 @@ pub(super) fn opens_with_an_if(line: &str) -> bool {
 /// Whether a step may write a file a later command of its line reads: any but a
 /// message to the console, a folder made and a file removed.
 fn may_write_a_file(step: &Step) -> bool {
-    !matches!(
-        step,
-        Step::Inert(_) | Step::File(FileOp::Mkdir { .. } | FileOp::Remove { .. } | FileOp::Print { dst: None, .. })
-    )
+    !matches!(step, Step::File(FileOp::Mkdir { .. } | FileOp::Remove { .. } | FileOp::Print { dst: None, .. }))
+        && !prints_alone(step)
 }
 
 /// The optional `true`/`false` value after a flag (`--flag true`); a bare flag takes `default`.
@@ -3933,8 +3964,7 @@ mod tests {
             ("-", &[]),
             ("@cp a b", &["cp a → b"]),
         ] {
-            let mut steps = parse_recipe_line(line, "robot");
-            steps.retain(|s| !matches!(s, Step::Inert(_)));
+            let steps = parse_recipe_line(line, "robot");
             assert_eq!(steps.iter().map(Step::label).collect::<Vec<_>>(), labels, "{line}");
         }
         assert_eq!(whole_line("-cd a && b").label(), format!("{} (may fail)", whole_line("cd a && b").label()));
@@ -4078,14 +4108,16 @@ mod tests {
         ] {
             let steps = parse_command(line, "robot");
             assert!(
-                matches!(&steps[..], [Step::Shell { command, requires, .. }] if command == line && requires.is_empty()),
+                matches!(&steps[..], [Step::Shell { command, requires, .. }] if command == line && requires.is_empty()) && !prints_alone(&steps[0]),
                 "{line}: {steps:?}"
             );
         }
-        for line in ["ls -alt", "pwd", "date +%Y", "date -u +%Y", "rm -rf", "", "printf 'done\\n'", "printf '%-5s 100%%\\n' a"] {
+        for line in ["true", ":", "ls -alt", "pwd", "date +%Y", "date -u +%Y", "rm -rf", "printf 'done\\n'", "printf '%-5s 100%%\\n' a"] {
             let steps = parse_command(line, "robot");
-            assert!(matches!(&steps[..], [Step::Inert(_)]), "{line}: {steps:?}");
+            assert!(matches!(&steps[..], [step @ Step::Shell { command, .. }] if command == line && prints_alone(step)), "{line}: {steps:?}");
         }
+        // An empty line, which one of a comment alone is by now, runs nothing.
+        assert!(parse_command("", "robot").is_empty());
     }
 
     /// A recipe's `--prefix` binding is what a `--select` CURIE resolves through,
@@ -4868,7 +4900,7 @@ mod tests {
             ("mkdir a && true || true", &["may fail: mkdir a"]),
             ("mkdir a && mkdir b && : || true", &["may fail: mkdir a, mkdir b"]),
             ("mkdir a ; mkdir b && true || :", &["may fail: mkdir a", "may fail: mkdir b"]),
-            ("true || true", &[]),
+            ("true || true", &["sh: true || true"]),
             // A command that is no no-op answers for the list the same way.
             ("mkdir a && mkdir b || touch c", &["{mkdir a, mkdir b} || touch c"]),
             ("mkdir a || mkdir b && mkdir c", &["{mkdir a} || mkdir b", "mkdir c"]),
@@ -4876,7 +4908,7 @@ mod tests {
             ("mkdir a || touch b ; mkdir c", &["may fail: {mkdir a} || touch b", "mkdir c"]),
             ("mkdir a || true && mkdir b || touch c", &["may fail: mkdir a", "{mkdir b} || touch c"]),
             // Nothing before it can fail, so it never runs.
-            ("true || touch c", &[]),
+            ("true || touch c", &["sh: true || touch c"]),
             // The shell goes on past an `a` that fails.
             ("mkdir a ; mkdir b || touch c", &["sh: mkdir a ; mkdir b || touch c"]),
         ] {
