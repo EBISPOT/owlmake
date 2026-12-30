@@ -1,0 +1,60 @@
+query	IRI("2020-01-01T24:00:00")	
+query	IRI("2020-13-01T00:00:00Z")	
+query	IRI(":x")	
+query	IRI("GO:0036479 is reserved")	
+query	IRI("http://[::1")	
+query	IRI("http://ex/%zz")	
+query	IRI("http://ex/<x>")	
+query	IRI("http://ex/a b")	
+query	ROUND("-0"^^<http://www.w3.org/2001/XMLSchema#double>)	-0.0e0
+query	ROUND("-INF"^^<http://www.w3.org/2001/XMLSchema#double>)	"-INF"^^<http://www.w3.org/2001/XMLSchema#double>
+query	ROUND("1e19"^^<http://www.w3.org/2001/XMLSchema#double>)	1.0E19
+query	ROUND("INF"^^<http://www.w3.org/2001/XMLSchema#double>)	"INF"^^<http://www.w3.org/2001/XMLSchema#double>
+query	ROUND("NaN"^^<http://www.w3.org/2001/XMLSchema#double>)	"NaN"^^<http://www.w3.org/2001/XMLSchema#double>
+query	ROUND(-0.3e0)	-0.0e0
+query	ROUND(1e300)	1.0E300
+query	STRLANG("", "en-")	
+query	STRLANG("", "x y")	
+query	STRLANG("*", "1")	
+query	STRLANG("*", "@en")	
+query	STRLANG("1", "e_n")	
+query	STRLANG("@en", "e_n")	
+query	STRLANG("@en", "en-")	
+query	STRLANG("@en", "x y")	
+query	SUBSTR("1"@en, 0)	"1"@en
+query	SUBSTR("@en", 0)	"@en"
+query	SUBSTR("abc", -1)	"abc"
+query	SUBSTR("abc", 0)	"abc"
+query	YEAR("-0044-03-15T00:00:00Z"^^<http://www.w3.org/2001/XMLSchema#dateTime>)	-0044
+query	xsd:byte(false)	"0"^^<http://www.w3.org/2001/XMLSchema#byte>
+query	xsd:byte(true)	"1"^^<http://www.w3.org/2001/XMLSchema#byte>
+query	xsd:int(false)	"0"^^<http://www.w3.org/2001/XMLSchema#int>
+query	xsd:int(true)	"1"^^<http://www.w3.org/2001/XMLSchema#int>
+query	xsd:long(false)	"0"^^<http://www.w3.org/2001/XMLSchema#long>
+query	xsd:long(true)	"1"^^<http://www.w3.org/2001/XMLSchema#long>
+query	xsd:negativeInteger(true)	
+query	xsd:nonNegativeInteger(false)	"0"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger>
+query	xsd:nonNegativeInteger(true)	"1"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger>
+query	xsd:positiveInteger(false)	
+query	xsd:positiveInteger(true)	"1"^^<http://www.w3.org/2001/XMLSchema#positiveInteger>
+query	xsd:short("1"^^<http://www.w3.org/2001/XMLSchema#boolean>)	"1"^^<http://www.w3.org/2001/XMLSchema#short>
+query	xsd:short(false)	"0"^^<http://www.w3.org/2001/XMLSchema#short>
+arq	("2020"^^<http://www.w3.org/2001/XMLSchema#gYear> - "PT1.5S"^^<http://www.w3.org/2001/XMLSchema#dayTimeDuration>)	
+arq	("2020-05"^^<http://www.w3.org/2001/XMLSchema#gYearMonth> + "P1M"^^<http://www.w3.org/2001/XMLSchema#yearMonthDuration>)	
+arq	ROUND("1e19"^^<http://www.w3.org/2001/XMLSchema#double>)	1.0E19
+arq	ROUND(1e300)	1.0E300
+arq	STRLANG("", "en-")	
+arq	STRLANG("", "x y")	
+arq	STRLANG("*", "1")	
+arq	STRLANG("*", "@en")	
+arq	STRLANG("1", "e_n")	
+arq	STRLANG("@en", "e_n")	
+arq	STRLANG("@en", "en-")	
+arq	STRLANG("@en", "x y")	
+arq	SUBSTR("1"@en, 0)	"1"@en
+arq	SUBSTR("@en", 0)	"@en"
+arq	SUBSTR("abc", -1)	"abc"
+arq	SUBSTR("abc", 0)	"abc"
+arq	xsd:boolean("NaN"^^<http://www.w3.org/2001/XMLSchema#double>)	false
+arq	xsd:negativeInteger(true)	
+arq	xsd:positiveInteger(false)	

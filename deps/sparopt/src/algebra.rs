@@ -584,8 +584,8 @@ impl Add for Expression {
     type Output = Self;
 
     fn add(self, rhs: Self) -> Self {
-        let (left, right) = order_pair(self, rhs);
-        Self::Add(Box::new(left), Box::new(right))
+        // owlmake: in the order they are written, which tells a date and a duration.
+        Self::Add(Box::new(self), Box::new(rhs))
     }
 }
 
@@ -601,8 +601,7 @@ impl Mul for Expression {
     type Output = Self;
 
     fn mul(self, rhs: Self) -> Self {
-        let (left, right) = order_pair(self, rhs);
-        Self::Multiply(Box::new(left), Box::new(right))
+        Self::Multiply(Box::new(self), Box::new(rhs))
     }
 }
 
