@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 use anyhow::Result;
 use horned_owl::model::{
-    AnnotatedComponent, AnnotationProperty, AnnotationValue, Atom, Build, DArgument, IArgument, RcStr, Variable,
+    AnnotatedComponent, Annotation, AnnotationProperty, AnnotationValue, Atom, Build, DArgument, IArgument, RcStr, Variable,
 };
 use oxigraph::model::{BlankNode, Literal, NamedNode, NamedOrBlankNode, Triple};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -118,7 +118,13 @@ pub(crate) struct Read {
     /// For each of `atoms` that is an atom of a list two rules have, which it is: the
     /// same number for the same atom.
     pub one_atom: FxHashMap<usize, u64>,
+    /// The axioms about expressions that are blank nodes ([`order::Names::of_expressions`]),
+    /// where another may say the same over other nodes ([`Statements::said_beside`]).
+    pub of_expressions: Vec<OfExpressions>,
 }
+
+/// A statement read as an axiom about expressions, with the annotations of the axiom.
+pub(crate) type OfExpressions = ((Term, Term, Term), std::collections::BTreeSet<Annotation<RcStr>>);
 
 /// A statement of the document the reader reads nothing from: its nodes by name,
 /// a literal by its lexical form.
@@ -263,7 +269,7 @@ pub(crate) enum Object {
 
 impl Object {
     /// The node it is, where it is no literal.
-    fn node(self) -> Option<Term> {
+    pub(crate) fn node(self) -> Option<Term> {
         self.filed().ok()
     }
 
@@ -1150,6 +1156,7 @@ impl Statements {
             if names.idle_blocks.contains(s)
                 || names.idle.contains(&(*s, *p, filed))
                 || names.restated.contains(&(*s, *p, filed))
+                || filed.is_ok_and(|o| names.turned_round.contains(&(*s, *p, o)))
                 || matches!(o, Object::Node(o) if self.order.is_a_rule_part(*p, *o)
                     || self.order.is_a_named_restriction(*s, *p, *o))
                 || self.order.is_a_part_of_no_block(*s, *p)
@@ -1177,7 +1184,8 @@ impl Statements {
         }
         drop(seen);
         self.state_blocks(&names, &mut kept);
-        let (assertions, atoms) = self.making(&names);
+        self.said_beside(&mut names.of_expressions);
+        let (assertions, atoms, of_expressions) = self.making(&names);
         let one_atom = Self::one_atom(&names.rules);
         // Where each literal statement a header copy repeats is, among those
         // kept. The header comes first, so there is little before it to count.
@@ -1283,6 +1291,7 @@ impl Statements {
             assertions,
             atoms,
             one_atom,
+            of_expressions,
         })
     }
 
@@ -1413,15 +1422,27 @@ impl Statements {
         }
     }
 
+    /// Those of `stated` that are not alone in what they say of a name under a predicate, or
+    /// in relating two expressions by it: no other can say what one that is alone does.
+    fn said_beside(&self, stated: &mut Vec<order::OfExpressions>) {
+        let about = |(s, p, o): (Term, Term, Term)| ([s, o].into_iter().find(|t| !self.order.blank(*t)), p);
+        let mut times: FxHashMap<(Option<Term>, Term), usize> = FxHashMap::default();
+        for axiom in &*stated {
+            *times.entry(about(axiom.statement)).or_default() += 1;
+        }
+        stated.retain(|axiom| times[&about(axiom.statement)] > 1);
+    }
+
     /// The axioms of [`order::Names::assertions`] and the atoms of [`order::Names::rules`],
     /// in the order [`Self::state_rules`] states them, each literal spelled as the document
-    /// spells the statement that has it. An atom's expression is the reader's to make.
-    fn making(&self, names: &order::Names) -> (Vec<AnnotatedComponent<RcStr>>, Vec<Atom<RcStr>>) {
-        if names.assertions.is_empty() && names.rules.is_empty() {
+    /// spells the statement that has it, and the axioms of [`order::Names::of_expressions`].
+    /// An atom's expression is the reader's to make.
+    fn making(&self, names: &order::Names) -> (Vec<AnnotatedComponent<RcStr>>, Vec<Atom<RcStr>>, Vec<OfExpressions>) {
+        if names.assertions.is_empty() && names.rules.is_empty() && names.of_expressions.is_empty() {
             return Default::default();
         }
         use horned_owl::model::{
-            Annotation, AnnotationAssertion, ClassAssertion, Component, DataPropertyAssertion, Individual, Literal,
+            AnnotationAssertion, ClassAssertion, Component, DataPropertyAssertion, Individual, Literal,
             ObjectPropertyAssertion,
         };
         let b: Build<RcStr> = Build::new_rc();
@@ -1539,7 +1560,12 @@ impl Statements {
             }
         };
         let atoms = names.rules.iter().flat_map(|rule| rule.head.iter().chain(&rule.body)).map(atom).collect();
-        (assertions, atoms)
+        let of_expressions = names
+            .of_expressions
+            .iter()
+            .map(|axiom| (axiom.statement, annotations(&axiom.annotations, &made)))
+            .collect();
+        (assertions, atoms, of_expressions)
     }
 
     /// [`Read::one_atom`], of the atoms of `rules` in the order [`Self::state_rules`] has

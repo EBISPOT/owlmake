@@ -55,6 +55,7 @@ by_robot shared-pairs.ofn owl ttl
 by_robot shared-samenesses.ofn owl ttl
 by_robot nodes-of-either-side.ttl owl ttl
 by_robot nodes-of-one-text.ttl owl ttl
+by_robot axioms-stated-twice.owl owl ttl ofn
 # Axioms that differ only in the annotations of their annotations. With up to three axioms
 # of a kind ROBOT writes them as the document states them; with more, in an order that
 # changes from run to run. In RDF/XML, Turtle and Manchester syntax it writes the first alone.

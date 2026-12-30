@@ -7574,6 +7574,14 @@ fn an_entity_has_a_number_for_each_of_two_nodes_of_one_text() {
     assert_written_in_order("robot", "nodes-of-one-text.ttl", &["owl", "ttl"]);
 }
 
+/// An axiom that a document states over several nodes of one text is one axiom, over the
+/// nodes of the statement that is read as it, and an annotated one is stated by nothing else:
+/// not by a bare statement over other nodes, nor by one with the sides exchanged.
+#[test]
+fn an_axiom_stated_over_several_nodes_has_the_nodes_of_the_one_it_is_read_from() {
+    assert_written_in_order("robot", "axioms-stated-twice.owl", &["owl", "ttl", "ofn"]);
+}
+
 /// Two axioms that differ only in what their annotations are annotated with are two axioms,
 /// in every syntax and of every kind, written as the document states them; a rename leaves
 /// them so. ROBOT 1.9.11 does that in functional syntax and OWL/XML while an ontology has no

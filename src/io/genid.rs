@@ -314,15 +314,21 @@ pub(crate) fn cmp_axiom(a: &Component<RcStr>, b: &Component<RcStr>) -> Ordering 
 /// [`cmp_axiom`], with two axioms that differ only in their annotations ordered
 /// by them.
 pub(crate) fn cmp_annotated_axiom(a: &AnnotatedComponent<RcStr>, b: &AnnotatedComponent<RcStr>) -> Ordering {
-    cmp_axiom(&a.component, &b.component).then_with(|| {
-        let list = |anns: &std::collections::BTreeSet<Annotation<RcStr>>| {
-            let mut v: Vec<(String, AnnotationValue<RcStr>)> =
-                anns.iter().map(|x| (x.ap.0.as_ref().to_string(), x.av.clone())).collect();
-            v.sort_by(crate::io::owlrdf::cmp_ann);
-            v
-        };
-        crate::io::owlrdf::cmp_ann_list(&list(&a.ann), &list(&b.ann))
-    })
+    cmp_axiom(&a.component, &b.component).then_with(|| cmp_annotations(&a.ann, &b.ann))
+}
+
+/// The order of two axioms that say the same, by the annotations of each.
+pub(crate) fn cmp_annotations(
+    a: &std::collections::BTreeSet<Annotation<RcStr>>,
+    b: &std::collections::BTreeSet<Annotation<RcStr>>,
+) -> Ordering {
+    let list = |anns: &std::collections::BTreeSet<Annotation<RcStr>>| {
+        let mut v: Vec<(String, AnnotationValue<RcStr>)> =
+            anns.iter().map(|x| (x.ap.0.as_ref().to_string(), x.av.clone())).collect();
+        v.sort_by(crate::io::owlrdf::cmp_ann);
+        v
+    };
+    crate::io::owlrdf::cmp_ann_list(&list(a), &list(b))
 }
 
 /// The result of the numbering pass.
