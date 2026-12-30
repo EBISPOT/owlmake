@@ -4623,8 +4623,9 @@ fn a_copy_of_the_target_is_what_the_command_before_it_wrote() {
 /// of its output gives: the file a `mv` puts in the target's place, whatever the target is
 /// called, and one in the middle of a chain among them. Where that is OBO, `--clean-obo` holds.
 /// An `owltools … -o` goes by `-f` alone, and a name it does not know is RDF/XML. From the
-/// Makefile and from the plan alone. The files are those of GNU Make with ROBOT 1.9.11 and
-/// OWLTools (`scripts/gen_convert_in_recipes_fixture.sh`).
+/// Makefile and from the plan alone. The files are those of GNU Make with the ROBOT and the
+/// OWLTools of ODK 1.7 (`scripts/gen_convert_in_recipes_fixture.sh`), which the Makefile
+/// says it is written by: that OWLTools writes `R only X` as `R X`.
 #[test]
 fn a_convert_in_a_recipe_goes_by_the_name_of_its_output() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/convert-in-recipes");
