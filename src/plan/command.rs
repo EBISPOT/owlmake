@@ -558,13 +558,14 @@ impl<'a> Lines<'a, '_> {
                 o.on("--add-source", *add_source);
                 ("odk:normalize", &[])
             }
-            Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force } => {
+            Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force, errors } => {
                 o.flag("--merge-before", *merge);
                 o.on("--collapse-import-closure", *collapse_import_closure);
                 o.flag("--ancestors", *ancestors);
                 o.on("--force", *force);
                 o.all("--template", templates);
                 o.one("--external-template", external_template);
+                o.one("--errors", errors);
                 // A template that merges into nothing makes its ontology of its
                 // tables, and what the recipe is given may be one of those.
                 let chain = self.chain();

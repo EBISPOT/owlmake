@@ -4,7 +4,7 @@ echo `cat name.txt` > backticks.txt
 echo "`cat name.txt`" >> backticks.txt
 echo b a now when > shell.txt
 echo "two" >> shell.txt
-echo "two vtwo" > by-function.txt
+echo two vtwo > by-function.txt
 echo `cat name.txt` | tr a c > piped.txt
 echo `cat semicolon.in.txt` | cat >> piped.txt
 echo "`cat spaced.in.txt`" > spaced.txt

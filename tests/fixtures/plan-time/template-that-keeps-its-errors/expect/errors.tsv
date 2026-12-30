@@ -1,0 +1,3 @@
+table	row	column	message
+terms.tsv	3	SC %	MANCHESTER PARSE ERROR the expression ()))) cannot be parsed: expected a class or property name, found ')'
+terms.tsv	5	SC %	MANCHESTER PARSE ERROR the expression ('and and') cannot be parsed: could not resolve class ''and and''

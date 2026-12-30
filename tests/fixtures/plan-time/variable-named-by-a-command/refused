@@ -1,1 +1,1 @@
-names the variable `$(ID_$(shell cat which.txt))` reads
+what `$(ID_$(shell cat which.txt))` makes of a listing: which variable that is depends on the files

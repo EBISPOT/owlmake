@@ -2018,6 +2018,63 @@ fn a_diff_after_a_command_names_the_ontology_it_is_handed() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A fetch says what it comes from where its line does (`curl -A`, `wget -U`), a header of the
+/// line that says so taking its place, and sends the user a line names with no password
+/// (`curl -u me`) with an empty one where nobody is there to be asked for it.
+#[test]
+#[cfg(unix)]
+fn a_fetch_says_what_it_comes_from_and_names_a_user_without_a_password() {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    use std::os::unix::process::CommandExt as _;
+    let dir = workdir("fetch-agent-and-user");
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", server.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut stream in server.incoming().flatten() {
+            let mut said = Vec::new();
+            for line in BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok) {
+                if line.is_empty() {
+                    break;
+                }
+                let of_interest = ["user-agent:", "authorization:"].iter().any(|name| line.to_ascii_lowercase().starts_with(name));
+                said.extend(of_interest.then(|| line.split_once(':').unwrap().1.trim().to_string()));
+            }
+            let said = said.join(" | ");
+            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{said}", said.len());
+        }
+    });
+    let lines = [
+        ("agent", "curl -s -A 'Mozilla 5' ADDRESS -o $@", "Mozilla 5"),
+        ("long", "curl -s --user-agent $(AGENT) ADDRESS -o $@", "of-the-run"),
+        ("wget", "wget -q -U wanted ADDRESS -O $@", "wanted"),
+        ("header", "curl -s -A not-this -H 'User-Agent: this' ADDRESS -o $@", "this"),
+        // `me:` in base 64.
+        ("user", "curl -s -A x -u me ADDRESS -o $@", "x | Basic bWU6"),
+        ("both", "curl -s -A x -u me:pw ADDRESS -o $@", "x | Basic bWU6cHc="),
+    ];
+    let rules: String = lines.iter().map(|(name, line, _)| format!("{name}:\n\t{}\n", line.replace("ADDRESS", &address))).collect();
+    std::fs::write(dir.join("Makefile"), format!("AGENT ?= default\n{rules}")).unwrap();
+    let mut om = std::process::Command::new(BIN);
+    om.args(["make", "AGENT=of-the-run"]).args(lines.iter().map(|(name, ..)| name)).current_dir(&dir);
+    om.env("no_proxy", "127.0.0.1").env("NO_PROXY", "127.0.0.1").stdin(std::process::Stdio::null());
+    // The password is asked for at the terminal of the session, and this one has none.
+    unsafe {
+        om.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let run = om.output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    for (name, line, said) in lines {
+        // The two headers in either order.
+        let mut sent: Vec<String> = std::fs::read_to_string(dir.join(name)).unwrap().split(" | ").map(str::to_string).collect();
+        sent.sort_by_key(|header| header.starts_with("Basic"));
+        assert_eq!(sent.join(" | "), said, "{line}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The `diff` of a recipe reads what the ontology it is handed imports where the build's
 /// catalog says, and asks no server for it: the import stands at an address that hangs up
 /// on whoever asks, and nobody does.

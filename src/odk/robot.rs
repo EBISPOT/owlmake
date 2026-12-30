@@ -2101,10 +2101,11 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             switch("--include-annotations", true, false);
             let collapse_import_closure = switch("--collapse-import-closure", true, false).unwrap_or(false) && merge;
             let ancestors = has("--ancestors");
+            let errors = val("--errors");
             if before && after {
                 Step::Refused { message: "MERGE ERROR merge-before and merge-after cannot be combined".into() }
             } else {
-                Step::Op(Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force })
+                Step::Op(Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force, errors })
             }
         }
         "rename" => Step::Op(Op::Rename {

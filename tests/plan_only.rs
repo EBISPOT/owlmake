@@ -8607,6 +8607,74 @@ fn serve(body: &'static str) -> u16 {
     port
 }
 
+/// A configuration may keep its mirrors by default and say so of each in the half of `else`
+/// (`MIR=false`, as LSDAO's has it). A run that turns them on, on its command line or by the
+/// make a recipe starts, fetches each mirror and cuts its module from what came; one that does
+/// not says the line of the `else`, fetches nothing, and leaves the mirror there is.
+#[test]
+fn a_run_that_turns_the_mirrors_on_fetches_them_where_the_default_has_them_off() {
+    let root = scratch("mirrors_off_by_default");
+    let ont = root.join("src/ontology");
+    let (port, asked) = serve_mirrors();
+    let makefile = format!(
+        "ONT = x\nSRC = x-edit.owl\nIMP=false# whether to make the imports\nMIR=false# whether to fetch\nROBOT = robot\n\
+         IMPORTS = a b\nTMPDIR = tmp\nMIRRORDIR = mirror\nIMPORTDIR = imports\nOBOBASE = http://127.0.0.1:{port}\n\
+         .PHONY: all_imports refresh-imports mirror-a mirror-b\n\
+         all_imports: $(patsubst %, $(IMPORTDIR)/%_import.owl, $(IMPORTS))\n\
+         refresh-imports:\n\t$(MAKE) IMP=true MIR=true all_imports -B\n\
+         $(IMPORTDIR)/%_import.owl: $(MIRRORDIR)/%.owl\n\
+         \tif [ $(IMP) = true ]; then $(ROBOT) remove -i $< --term http://x/B convert --format ofn --output $@; fi\n\
+         .PRECIOUS: $(IMPORTDIR)/%_import.owl\n\
+         ifeq ($(strip $(MIR)),true)\n\
+         .PRECIOUS: $(MIRRORDIR)/a.owl $(MIRRORDIR)/b.owl\n\
+         mirror-a: | $(TMPDIR)\n\
+         \tcurl -L $(OBOBASE)/a.owl --create-dirs -o $(TMPDIR)/a-download.owl --retry 4 --max-time 200 && \\\n\
+         \t$(ROBOT) convert -i $(TMPDIR)/a-download.owl -o $(TMPDIR)/$@.owl\n\
+         mirror-b: | $(TMPDIR)\n\
+         \t$(ROBOT) convert -I $(OBOBASE)/b.owl -o $(TMPDIR)/$@.owl\n\
+         $(MIRRORDIR)/%.owl: mirror-% | $(MIRRORDIR)\n\
+         \tif [ -f $(TMPDIR)/mirror-$*.owl ]; then if cmp -s $(TMPDIR)/mirror-$*.owl $@ ; then echo \"Mirror identical, ignoring.\"; \
+         else echo \"Mirrors different, updating.\" &&\\\n\t\tcp $(TMPDIR)/mirror-$*.owl $@; fi; fi\n\
+         else\n\
+         $(MIRRORDIR)/%.owl:\n\t@echo \"Not refreshing $@ because the mirrors are off (MIR=$(MIR)).\"\n\
+         endif\n\
+         $(TMPDIR) $(MIRRORDIR):\n\tmkdir -p $@\n"
+    );
+    let there = "Ontology(<http://x/there.owl>\nDeclaration(Class(<http://x/There>))\n)\n";
+    let lay = || {
+        let _ = std::fs::remove_dir_all(&root);
+        write(&ont.join("Makefile"), &makefile);
+        write(&ont.join("x-edit.owl"), "Ontology(<http://x/x.owl>)\n");
+        for name in ["mirror/a.owl", "mirror/b.owl", "imports/a_import.owl", "imports/b_import.owl"] {
+            write(&ont.join(name), there);
+        }
+        let out = bin().args(["make", "--regenerate", "--plan-only", "-C"]).arg(&ont).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        std::fs::remove_file(ont.join("Makefile")).unwrap();
+    };
+    let on: [&[&str]; 2] = [&["refresh-imports"], &["IMP=true", "MIR=true", "all_imports", "-B"]];
+    let off: [&[&str]; 2] = [&["all_imports", "-B"], &["IMP=true", "MIR=false", "all_imports", "-B"]];
+    for (args, fetches) in on.into_iter().map(|args| (args, true)).chain(off.into_iter().map(|args| (args, false))) {
+        lay();
+        asked.lock().unwrap().clear();
+        let out = bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{args:?}: {said}");
+        let mut paths = asked.lock().unwrap().clone();
+        paths.sort();
+        assert_eq!(paths, if fetches { vec!["/a.owl", "/b.owl"] } else { vec![] }, "{args:?}: {said}");
+        for id in ["a", "b"] {
+            let mirror = std::fs::read_to_string(ont.join(format!("mirror/{id}.owl"))).unwrap();
+            assert_eq!(mirror.contains(&format!("fetched from /{id}.owl")), fetches, "{args:?}: {said}\n{mirror}");
+            assert_eq!(mirror == there, !fetches, "{args:?}: {said}");
+            assert_eq!(said.contains(&format!("Not refreshing mirror/{id}.owl")), !fetches, "{args:?}: {said}");
+            let module = std::fs::read_to_string(ont.join(format!("imports/{id}_import.owl"))).unwrap();
+            assert_eq!(module.contains(&format!("fetched from /{id}.owl")), fetches, "{args:?}: {said}\n{module}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The mirror of an import that is made from a file is up to date while it is newer than
 /// the file, whether or not a run says `MIR=true`, and a `mirror-<id>` beside it, which
 /// it is not made from, changes nothing of that. GNU Make does nothing here either.
@@ -12340,6 +12408,60 @@ fn an_artefact_that_needs_no_definitions_is_made_without_them() {
     assert!(!definitions.exists(), "a mapping set was asked for, and the definitions were made");
     om("cl-base.owl");
     assert!(definitions.is_file(), "the base artefact needs the definitions");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The rule for the pattern definitions may merge more than the modules owlmake generates: ZP's
+/// merges the labels of the patterns its classes match, made on the way from modules in a
+/// folder of their own, which that folder's rules make. Each is made first and merged, and the
+/// definitions are made again where one is newer.
+#[test]
+fn what_else_the_pattern_definitions_are_merged_of_is_made_and_merged() {
+    let root = scratch("definitions_merged_with_more");
+    let ont = root.join("src/ontology");
+    pattern_fixture(&root, "http://127.0.0.1:9/uberon.owl");
+    std::fs::remove_file(root.join("owlmake.yaml")).unwrap();
+    write(
+        &ont.join("Makefile"),
+        "SRC = cl-edit.owl\nPATTERNDIR = ../patterns\n\
+         TABLES = $(wildcard $(PATTERNDIR)/data/default/*.tsv)\n\
+         MODULES = $(TABLES:%.tsv=%.ofn)\n\
+         FOUND = $(patsubst %.tsv,%.ofn,$(wildcard $(PATTERNDIR)/data/found/*.tsv))\n\
+         cl.owl: $(SRC) $(PATTERNDIR)/definitions.owl\n\
+         \trobot merge $(addprefix -i ,$^) -o $@\n\
+         $(MODULES): $(SRC) $(TABLES)\n\
+         \tdosdp-tools generate --infile=$(PATTERNDIR)/data/default --template=$(PATTERNDIR)/dosdp-patterns \
+         --batch-patterns=\"$(notdir $(TABLES:%.tsv=%))\" --ontology=$< --obo-prefixes=true --outfile=$(PATTERNDIR)/data/default\n\
+         $(PATTERNDIR)/data/found/%.ofn: $(PATTERNDIR)/data/found/%.tsv\n\
+         \trobot template --prefix 'X: http://x.org/' --template $< -o $@\n\
+         tmp/found.owl: $(FOUND)\n\
+         \tmkdir -p tmp && robot merge $(addprefix -i ,$^) -o $@\n\
+         $(PATTERNDIR)/definitions.owl: $(MODULES) tmp/found.owl\n\
+         \trobot merge $(addprefix -i ,$^) annotate --ontology-iri http://x.org/definitions.owl -o definitions.ofn && \
+         mv definitions.ofn $@\n",
+    );
+    let table = root.join("src/patterns/data/found/labels.tsv");
+    write(&table, "ID\tLabel\nID\tLABEL\nX:1\tfound first\n");
+    let om = |args: &[&str]| {
+        let out = bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+        assert!(out.status.success(), "{args:?}:\n{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    om(&["--regenerate", "--plan-only"]);
+    std::fs::remove_file(ont.join("Makefile")).unwrap();
+    let definitions = root.join("src/patterns/definitions.owl");
+    let said = om(&["-n", "../patterns/definitions.owl"]);
+    assert!(said.contains("--input tmp/found.owl"), "the dry run merges the modules alone:\n{said}");
+    assert!(!definitions.exists(), "a dry run made the definitions");
+    om(&["../patterns/definitions.owl"]);
+    let made = std::fs::read_to_string(&definitions).unwrap();
+    assert!(made.contains("CL_1000001") && made.contains("found first"), "{made}");
+    write(&table, "ID\tLabel\nID\tLABEL\nX:1\tfound later\n");
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+    std::fs::File::options().append(true).open(&table).unwrap().set_modified(later).unwrap();
+    om(&["../patterns/definitions.owl"]);
+    let made = std::fs::read_to_string(&definitions).unwrap();
+    assert!(made.contains("CL_1000001") && made.contains("found later") && !made.contains("found first"), "{made}");
     let _ = std::fs::remove_dir_all(&root);
 }
 

@@ -256,7 +256,7 @@ impl MakeModel {
     /// so does one that a run names in any other way ([`MakeModel::named_by_a_run`]).
     pub(in crate::odk) fn expand_needs_for(&self, s: &str, of_a_run: bool, why: &dyn Fn() -> crate::odk::gate::Structural) -> String {
         let before = self.in_needs.replace(of_a_run);
-        let expanded = self.read_as(true, || self.expand_inner(s, &Autos::default(), 0));
+        let expanded = self.expand_names(s, why);
         self.in_needs.set(before);
         if !holds_command(&expanded) {
             return expanded;
