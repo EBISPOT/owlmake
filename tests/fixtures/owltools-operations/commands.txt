@@ -45,3 +45,5 @@ importer.owl	--use-catalog edit.ofn --extract-bridge-ontologies -d OUT.d -s x &&
 changes.tsv	--use-catalog edit.ofn --verify-changes -p before.ofn -o OUT --id-prefix-filter X: --check-missing-labels
 explained.txt	--use-catalog edit.ofn --run-reasoner -r elk -u -e | grep UNSAT > OUT
 unsatisfiable-removed.ofn	--use-catalog edit.ofn --run-reasoner -r elk -x -o -f ofn OUT
+relative-id.ofn	--use-catalog edit.ofn --set-ontology-id -v v/1 /mondo/x.owl -o -f ofn OUT
+relative-id-alone.owl	--use-catalog edit.ofn --set-ontology-id x.owl -o OUT
