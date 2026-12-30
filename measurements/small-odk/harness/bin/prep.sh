@@ -6,7 +6,7 @@ for r in "$@"; do
   c=clones/$r; IFS=$'\t' read -r repo rel v y _ < <(awk -F'\t' -v r="$r" '{n=split($1,a,"/")} a[n]==r' survey.tsv)
   [ -n "$rel" ] || { echo "$r: not in the survey"; continue; }
   bin/prist.sh $r; [ -e prist/$r.image ] || continue
-  T=trees/$r/plan; mkdir -p $T $T.up $T.wk results/$r; mount -t overlay overlay -o lowerdir=$W/$c,upperdir=$W/$T.up,workdir=$W/$T.wk $W/$T || continue
+  rm -f plans/$r.yaml plans/$r.binary; T=trees/$r/plan; mkdir -p $T $T.up $T.wk results/$r; mount -t overlay overlay -o lowerdir=$W/$c,upperdir=$W/$T.up,workdir=$W/$T.wk $W/$T || continue
   t0=$(date +%s.%N)
   docker run --rm -v ${OM_BIN:-$W/om/om}:/usr/local/bin/om:ro -v $W/$T:/work -w /work/$rel --network none ombare om make --regenerate --plan-only > plans/$r.out 2> results/$r/plan.err; x=$?
   t1=$(date +%s.%N)

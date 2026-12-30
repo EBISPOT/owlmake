@@ -21,7 +21,11 @@ def lines(c, s, f):
     p = f"/home/user/small-odk/trees/{repo}/{c}.{s}.up/{f}"
     if not os.path.isfile(p): return None
     b = open(p, "rb").read(); b = gzip.decompress(b) if f.endswith(".gz") else b
-    return sorted(G.sub("_", l) for l in b.decode("utf-8", "replace").split("\n"))
+    t = b.decode("utf-8", "replace")
+    if f.endswith(".json"): t = re.sub(r"\n+", "\n", STAMP.sub(r"\n\1 \2\n", t))
+    return sorted(G.sub("_", l) for l in t.split("\n"))
+# one property of a JSON graph that holds the minute of the run, on one line
+STAMP = re.compile(r'\s*("pred" : "[^"]*",)\s*("val" : "\d\d:\d\d:\d{4} \d\d:\d\d")\s*\}, \{\s*')
 BAN = re.compile(r"^# (?:Annotation Property|Object Property|Data Property|Class|Individual|Datatype)[^:]*: (\S+) \((.*)\)$")
 LABELS = None
 def import_labels():
@@ -35,6 +39,9 @@ def import_labels():
             for m in re.finditer(r'^AnnotationAssertion\(rdfs:label <?([^ >]+)>? "((?:[^"\\]|\\.)*)"', open(f, encoding="utf-8", errors="replace").read(), re.M):
                 LABELS.add((re.split(r"[#/:]", m[1])[-1], m[2]))
     return LABELS
+def timeless(ls):
+    """the lines without the minute of the run; two steps that state it in one minute state one thing"""
+    t = [CLOCK.sub("\1", l) for l in ls]; return sorted([l for l in t if "\1" not in l] + sorted({l for l in t if "\1" in l}))
 def one_of_its_labels(c, f):
     """whether two functional-syntax files differ in nothing but the label a comment shows of a term with several"""
     t = []
@@ -74,7 +81,7 @@ for c in cases:
             if u is not None and u == lines(c, "om", f): s += "_lines_same"  # in another order, or with other numbers for unnamed nodes
             elif s == "differs_reference_too" and f.endswith(".tsv") and u and sorted(" ".join(sorted(re.split(r'[\s"|]+', l))) for l in u) == sorted(" ".join(sorted(re.split(r'[\s"|]+', l))) for l in lines(c, "om", f) or []): s += "_values_same"  # the values a query joins, in another order
             elif f.endswith(".info") and u and [l for l in u if not l.startswith("time:")] == [l for l in lines(c, "om", f) if not l.startswith("time:")]: s += "_time"  # when a file was downloaded
-            elif u and [CLOCK.sub("@", l) for l in u] == [CLOCK.sub("@", l) for l in lines(c, "om", f) or []]: s += "_time"  # the minute of the run
+            elif u and timeless(u) == timeless(lines(c, "om", f) or []): s += "_time"  # the minute of the run
             elif one_of_its_labels(c, f): s += "_label"  # one of a term's own labels in a comment
         n[s] = n.get(s, 0) + 1
         rows.append([s, f, a[0] if a else "", b[0] if b else "", a[2] if a else "", b[2] if b else "", r[2] if r and s != "same" else ""])
