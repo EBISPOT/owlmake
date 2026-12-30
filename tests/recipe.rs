@@ -6582,6 +6582,36 @@ fn a_robot_that_bash_would_read_by_itself_is_refused() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// What `sudo` starts has more rights than owlmake, which is not told of it. It has those rights
+/// all the same, it runs owlmake's command where that is what it is given, and a step that may
+/// come to another is refused by name. Root has no more rights to gain, and nothing of this is
+/// asked of a run as root.
+#[test]
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+fn a_program_with_more_rights_keeps_them_and_starts_no_other_robot() {
+    let answers = |args: &[&str]| {
+        let out = std::process::Command::new(args[0]).args(&args[1..]).output();
+        out.ok().filter(|out| out.status.success()).map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    };
+    if answers(&["id", "-u"]).as_deref() == Some("0") || answers(&["sudo", "-n", "id", "-u"]).as_deref() != Some("0") {
+        return;
+    }
+    let (root, path) = with_decoys("decoys-with-sudo", "#!/bin/sh\n");
+    program(&root, "own.sh", "#!/bin/sh\nsudo -n id -u\nT=tools; sudo -n $T/robot --version\n");
+    program(&root, "w.sh", "#!/bin/sh\ntools/robot --version\n");
+    let makefile = "own.txt:\n\t./own.sh > $@\nscript.txt:\n\tsudo -n ./w.sh > $@ || true\nline.txt:\n\tsudo -n sh -c 'robot --version' > $@\n";
+    std::fs::write(root.join("Makefile"), makefile).unwrap();
+    let (ok, said) = make_with_path(&root, &path, &["own.txt"]);
+    let own = format!("0\nowlmake {}\n", env!("CARGO_PKG_VERSION"));
+    assert!(ok && std::fs::read_to_string(root.join("own.txt")).unwrap() == own, "{said}");
+    for goal in ["script.txt", "line.txt"] {
+        let (ok, said) = make_with_path(&root, &path, &[goal]);
+        assert!(!ok && said.contains("has more rights than owlmake"), "{goal}: {said}");
+    }
+    assert!(!root.join("marker").exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A path that something of a recipe has as text is the path: a program of that name is
 /// owlmake's where it is started, and nowhere else.
 #[test]
