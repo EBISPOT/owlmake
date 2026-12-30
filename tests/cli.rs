@@ -20443,6 +20443,95 @@ fn owltools_gives_an_extracted_property_its_label_as_a_shorthand() {
     let _ = std::fs::remove_file(&out);
 }
 
+/// Run `line`, what follows `owltools` on a shell's line, in a copy of
+/// `tests/fixtures/owltools-operations`, with OUT the file `name`: what it says on
+/// standard error, and the folder.
+fn owltools_operation(name: &str, line: &str) -> (std::process::Output, std::path::PathBuf) {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-operations");
+    let dir = tmp(&format!("owltools-operation-{name}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for file in std::fs::read_dir(&fixtures).unwrap().map(|file| file.unwrap()) {
+        if !file.file_name().to_string_lossy().contains(".owltools.") {
+            std::fs::copy(file.path(), dir.join(file.file_name())).unwrap();
+        }
+    }
+    let ran = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(format!("\"$OM\" owltools {}", line.replace("OUT", name)))
+        .env("OM", env!("CARGO_BIN_EXE_om"))
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    (ran, dir)
+}
+
+/// Each operation of `owltools` on the command lines of
+/// `tests/fixtures/owltools-operations/commands.txt`, which are those the ontology
+/// repositories have. The files are what the real `owltools` writes
+/// (`scripts/gen_owltools_operations_fixture.sh`).
+#[test]
+fn owltools_does_what_the_repositories_ask_of_it() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-operations");
+    let commands = std::fs::read_to_string(fixtures.join("commands.txt")).unwrap();
+    let mut wrong = Vec::new();
+    for line in commands.lines() {
+        let (name, rest) = line.split_once('\t').unwrap();
+        let (stem, extension) = name.rsplit_once('.').unwrap();
+        let (ran, dir) = owltools_operation(name, rest);
+        let written = std::fs::read_to_string(dir.join(name)).unwrap_or_default();
+        let recorded = std::fs::read_to_string(fixtures.join(format!("{stem}.owltools.{extension}"))).unwrap();
+        if written != recorded {
+            wrong.push(format!("{name}: {}", String::from_utf8_lossy(&ran.stderr)));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// `owltools` refuses what it does not do, by its name: a subset by properties that
+/// would lose an axiom it was not told to, and a `-o` among the options of `--bpvo`
+/// that names no file.
+#[test]
+fn owltools_says_what_it_does_not_do() {
+    for (line, said) in [
+        ("--use-catalog edit.ofn --make-subset-by-properties BFO:0000050 -o OUT", "`-f` removes them, `-n` keeps them"),
+        ("--use-catalog edit.ofn --bpvo -p BFO:0000050 --replace -o -f ttl OUT", "names the file of the view"),
+        ("--use-catalog edit.ofn --bpvo -p BFO:0000050 --filter-unused --replace -o OUT", "--filter-unused is not supported"),
+        ("--use-catalog edit.ofn --extract-module -d X:2 // -o OUT", "--extract-module -d is not supported"),
+        ("--use-catalog edit.ofn --remove-axioms -t Nothing -o OUT", "`Nothing` is no type of axiom"),
+        ("--catalog-xml none.xml edit.ofn -o OUT", "there is no file none.xml"),
+    ] {
+        let (ran, dir) = owltools_operation("refused.owl", line);
+        let error = String::from_utf8_lossy(&ran.stderr);
+        assert!(!ran.status.success() && error.contains(said), "{line}: {error}");
+        assert!(!dir.join("refused.owl").exists(), "{line}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// `owltools --external-mappings-files` writes a file for each database, with a line
+/// for each class that is not obsolete and has a cross-reference to it, by reference
+/// and class. As the real `owltools` writes them, but for the time.
+#[test]
+fn owltools_lists_the_cross_references_to_each_database() {
+    let (ran, dir) = owltools_operation(
+        "unused",
+        "--use-catalog edit.ofn --external-mappings-files -o . --label-prefix X: --externals EC RHEA //",
+    );
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+    let ec = read("ec2go");
+    let (made, lines) = ec.split_once('\n').unwrap();
+    assert!(made.starts_with("! Generated on 2") && made.ends_with("Z from the ontology 'x' with data version: '2026'"), "{made}");
+    assert_eq!(
+        lines,
+        "!\nEC:1.10 > X:part of lower ; X:5\nEC:1.2.3 > X:middle ; X:3\nEC:1.2.3 > X:lower ; X:4\n"
+    );
+    assert_eq!(read("rhea2go").lines().skip(1).collect::<Vec<_>>(), ["!"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `owltools --extract-mingraph` makes a new ontology of the class graph: the
 /// subclass and equivalence axioms, the labels, and the object properties those
 /// axioms use. `--idspace` keeps the classes of one id space and those above
