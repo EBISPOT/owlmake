@@ -1,0 +1,25 @@
+format-version: 1.2
+idspace: o http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Term]
+id: X:1
+alt_id: R:2
+comment: R:2
+subset: R:2
+xref: R:2
+property_value: A:1 R:2
+consider: R:2
+
+[Typedef]
+id: R:1
+is_a: r_two ! relates to
+is_obsolete: true
+replaced_by: R:2
+consider: R:2
+
+[Typedef]
+id: r_two
+name: relates to
+xref: R:2
+

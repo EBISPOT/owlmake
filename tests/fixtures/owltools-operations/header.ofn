@@ -1,0 +1,9 @@
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(X:=<http://purl.obolibrary.org/obo/X_>)
+Ontology(<http://purl.obolibrary.org/obo/header.owl>
+Annotation(rdfs:comment "a comment")
+Annotation(rdfs:comment "3"^^xsd:integer)
+Annotation(X:said X:1)
+Declaration(Class(X:1))
+)

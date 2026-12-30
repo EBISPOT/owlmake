@@ -3183,7 +3183,7 @@ fn write_to_with<W: Write>(
             if respelled {
                 let mut document = String::from_utf8(document)?;
                 if let Some((_, spelling)) = spelled {
-                    document = spelling.spell(&document);
+                    document = lexical_literals::without_header_datatypes(&model.ont, spelling.spell(&document));
                 }
                 if !bare.is_empty() {
                     document = headings::shorten(&document, &bare);

@@ -15,7 +15,7 @@ use horned_owl::model::{
     DisjointClasses, Import, MutableOntology as _, ObjectPropertyExpression as OPE, OntologyID,
 };
 
-use crate::cmd::owltools_ops::{entities_of, owltools_labels, write_ontology};
+use crate::cmd::owltools_ops::{entities_of, owltools_labels, text_of, write_ontology};
 use crate::cmd::owltools_subset::{extract_ontology_subset, Gaps, Subset};
 use crate::io::obo::iri_identifier;
 use crate::io::Format;
@@ -134,11 +134,49 @@ pub(crate) fn create_slim(model: &Model, support: &[&Model], slim: &Slim) -> Res
 
 /// `--create-taxon-disjoint-over-in-taxon --root ID [-s] [-o FILE]`: an ontology that
 /// says of every two taxa directly under the same one, from `root` down, that they are
-/// disjoint, and that being in the one is disjoint with being in the other. It imports
-/// NCBITaxon's `taxslim.owl`. With `itself`, each taxon is in itself.
-pub(crate) fn taxon_disjoints(model: &Model, root: &str, itself: bool) -> Result<Model> {
+/// disjoint, and that being in the one is disjoint with being in the other
+/// ([`disjoint_taxa`]). It imports NCBITaxon's `taxslim.owl`.
+pub(crate) fn taxon_disjoints(model: &Model, taxa: &Taxa) -> Result<Model> {
     const SUBSETS: &str = "http://purl.obolibrary.org/obo/ncbitaxon/subsets/";
-    let root = crate::io::obo::expand_obo_id(root);
+    let build = &model.build;
+    let mut ont = crate::model::Onto::new();
+    ont.insert(Component::OntologyID(OntologyID {
+        iri: Some(build.iri(format!("{SUBSETS}taxslim-disjoint-over-in-taxon.owl"))),
+        viri: None,
+    }));
+    ont.insert(Component::Import(Import(build.iri(format!("{SUBSETS}taxslim.owl")))));
+    for axiom in disjoint_taxa(model, taxa)? {
+        ont.insert(axiom);
+    }
+    let mut out = Model::from_parts(ont, Default::default());
+    out.new_document_format();
+    // What it imports is not read, and is `model` where that is what `model` is called.
+    match crate::build::model_ontology_id(model).0.filter(|iri| crate::cmd::imports_of(&out).contains(iri)) {
+        Some(iri) => {
+            let mut held = crate::identity::Held::of(out.ont.iter());
+            let source = crate::model::ImportSource { iri, path: None, direct: true };
+            crate::cmd::lend_import(&mut out, &mut held, source, model);
+            crate::cmd::finish_lending(&mut out);
+        }
+        None => out.leave_imports_unread(),
+    }
+    Ok(out)
+}
+
+/// Which taxa `--create-taxon-disjoint-over-in-taxon` goes through, and what it says of them.
+pub(crate) struct Taxa {
+    /// `-r|--root`: the taxon it starts from.
+    pub root: String,
+    /// `-s`: each taxon is in itself.
+    pub itself: bool,
+    /// `--compact`: the taxa under one are disjoint in one axiom, and not two by two.
+    pub compact: bool,
+}
+
+/// The axioms by which every two taxa directly under the same one, from the root down, are
+/// disjoint, and being in the one is with being in the other.
+pub(crate) fn disjoint_taxa(model: &Model, taxa: &Taxa) -> Result<Vec<Component<Str>>> {
+    let root = crate::io::obo::expand_obo_id(&taxa.root);
     let own = || model.ont.iter().filter(|ac| !model.imported_components.contains(*ac));
     if !own().any(|ac| matches!(&ac.component, Component::DeclareClass(c) if *c.0 .0 == *root)) {
         anyhow::bail!("owltools --create-taxon-disjoint-over-in-taxon: there is no class <{root}>");
@@ -158,19 +196,11 @@ pub(crate) fn taxon_disjoints(model: &Model, root: &str, itself: bool) -> Result
         ope: OPE::ObjectProperty(in_taxon.clone()),
         bce: Box::new(class(iri)),
     };
-    let mut ont = crate::model::Onto::new();
-    ont.insert(Component::OntologyID(OntologyID {
-        iri: Some(build.iri(format!("{SUBSETS}taxslim-disjoint-over-in-taxon.owl"))),
-        viri: None,
-    }));
-    ont.insert(Component::Import(Import(build.iri(format!("{SUBSETS}taxslim.owl")))));
-    ont.insert(Component::DeclareObjectProperty(DeclareObjectProperty(in_taxon.clone())));
-    ont.insert(Component::AnnotationAssertion(crate::cmd::owltools_ops::text_of(
-        build,
-        in_taxon.0.as_ref(),
-        crate::cmd::owltools_ops::RDFS_LABEL,
-        "in taxon".to_string(),
-    )));
+    let label = crate::cmd::owltools_ops::RDFS_LABEL;
+    let mut axioms = vec![
+        Component::DeclareObjectProperty(DeclareObjectProperty(in_taxon.clone())),
+        Component::AnnotationAssertion(text_of(build, in_taxon.0.as_ref(), label, "in taxon".to_string())),
+    ];
     let mut waiting: VecDeque<&str> = VecDeque::from([root.as_str()]);
     let mut done: HashSet<&str> = HashSet::new();
     while let Some(taxon) = waiting.pop_front() {
@@ -179,29 +209,22 @@ pub(crate) fn taxon_disjoints(model: &Model, root: &str, itself: bool) -> Result
         }
         let siblings: Vec<&str> = below.get(taxon).into_iter().flatten().copied().collect();
         waiting.extend(&siblings);
-        for (i, a) in siblings.iter().enumerate() {
-            for b in &siblings[i + 1..] {
-                ont.insert(Component::DisjointClasses(DisjointClasses(vec![class(a), class(b)])));
-                ont.insert(Component::DisjointClasses(DisjointClasses(vec![within(a), within(b)])));
+        let mut disjoint = |of: &[&str]| {
+            axioms.push(Component::DisjointClasses(DisjointClasses(of.iter().map(|taxon| class(taxon)).collect())));
+            axioms.push(Component::DisjointClasses(DisjointClasses(of.iter().map(|taxon| within(taxon)).collect())));
+        };
+        if !taxa.compact {
+            for (i, a) in siblings.iter().enumerate() {
+                siblings[i + 1..].iter().for_each(|b| disjoint(&[a, b]));
             }
+        } else if siblings.len() > 1 {
+            disjoint(&siblings);
         }
-        if itself {
-            ont.insert(Component::SubClassOf(horned_owl::model::SubClassOf { sub: class(taxon), sup: within(taxon) }));
+        if taxa.itself {
+            axioms.push(Component::SubClassOf(horned_owl::model::SubClassOf { sub: class(taxon), sup: within(taxon) }));
         }
     }
-    let mut out = Model::from_parts(ont, Default::default());
-    out.new_document_format();
-    // What it imports is not read, and is `model` where that is what `model` is called.
-    match crate::build::model_ontology_id(model).0.filter(|iri| crate::cmd::imports_of(&out).contains(iri)) {
-        Some(iri) => {
-            let mut held = crate::identity::Held::of(out.ont.iter());
-            let source = crate::model::ImportSource { iri, path: None, direct: true };
-            crate::cmd::lend_import(&mut out, &mut held, source, model);
-            crate::cmd::finish_lending(&mut out);
-        }
-        None => out.leave_imports_unread(),
-    }
-    Ok(out)
+    Ok(axioms)
 }
 
 /// `--extract-bridge-ontologies -s ID [-d DIR] [-x]`: write, for each set of other

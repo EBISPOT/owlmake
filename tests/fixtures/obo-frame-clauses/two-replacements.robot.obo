@@ -1,0 +1,12 @@
+format-version: 1.2
+ontology: x
+
+[Term]
+id: X:1
+name: one
+
+[Term]
+id: X:2
+name: two
+alt_id: X:3
+
