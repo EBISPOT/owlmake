@@ -2193,6 +2193,14 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         })
         .collect();
     add_only_there(&only_there, &mut prerequisites);
+    // A name with no rule that a line has phony under a switch alone, or for a case of a
+    // parameter, is a target here as it is there: what it is follows from the run.
+    let is_stated = |name: &String, of: &[ArtefactPlan]| of.iter().any(|a| a.target == *name);
+    let mut by_a_line: Vec<&String> = make.phony.iter().filter(|name| make.is_phony_by_a_switch(name, None)).collect();
+    by_a_line.retain(|name| make.rule_for(name).is_none() && !name.starts_with("mirror-"));
+    by_a_line.retain(|name| !is_stated(name, &artefacts) && !is_stated(name, &prerequisites));
+    by_a_line.sort();
+    prerequisites.extend(by_a_line.into_iter().map(|name| without_a_rule(make, name)));
     let named: Vec<String> = artefacts.iter().chain(&prerequisites).map(|a| a.target.clone()).collect();
     let mut pattern_targets = patterned;
     patterns::state_single_names(repo, make, &robot_prefix, &named, &mut pattern_targets);
@@ -2222,14 +2230,18 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     );
     under_other_values.extend(joint);
     only_there.extend(together);
-    // A name with no rule that a line has phony under a switch alone, or for a case of a
-    // parameter, is a target here as it is there: what it is follows from the run.
-    let is_stated = |name: &String, of: &[ArtefactPlan]| of.iter().any(|a| a.target == *name);
-    let mut by_a_line: Vec<&String> = make.phony.iter().filter(|name| make.is_phony_by_a_switch(name, None)).collect();
-    by_a_line.retain(|name| make.rule_for(name).is_none() && !name.starts_with("mirror-"));
-    by_a_line.retain(|name| !is_stated(name, &artefacts) && !is_stated(name, &prerequisites));
-    by_a_line.sort();
-    prerequisites.extend(by_a_line.into_iter().map(|name| without_a_rule(make, name)));
+    // Where one entry of a target says that it is phony, each says of its own runs whether it is,
+    // as those of a plan file do already.
+    let of_a_file = repo.spec.is_some();
+    let says_so = |a: &&mut ArtefactPlan| !of_a_file && a.says_of_itself_that_it_is_phony();
+    for a in artefacts.iter_mut().chain(&mut prerequisites).filter(says_so) {
+        a.phony = make.phony.contains(&a.target);
+        for branch in &mut a.branches {
+            if let Some(half) = under_other_values.iter().find(|half| branch.switches() == Some(&half.values)) {
+                branch.phony = half.repo.make.phony.contains(&a.target);
+            }
+        }
+    }
     {
         let mut halves: Vec<&OtherHalf> = under_other_values.iter().chain(&of_files).collect();
         halves.retain(|half| half.described || !half.turns_one_on());
@@ -2514,13 +2526,18 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             // `owlmake.yaml` differ between two runs over the same repo.
             // One that a switch has a part in, and not in its rule, says of itself in which runs
             // it is phony ([`ArtefactPlan::phony`]).
-            let says_so: std::collections::HashSet<&str> =
-                artefacts.iter().chain(&prerequisites).filter(|a| a.phony).map(|a| a.target.as_str()).collect();
-            let mut v: Vec<String> = make.phony.iter().filter(|name| !says_so.contains(name.as_str())).cloned().collect();
+            let says_so: std::collections::HashSet<&str> = artefacts
+                .iter()
+                .chain(&prerequisites)
+                .filter(|a| a.says_of_itself_that_it_is_phony())
+                .map(|a| a.target.as_str())
+                .collect();
             // And each name that is phony under a switch's other value alone. A run that has no
             // rule for one, and no line that calls it phony, has it as the plan states the
             // target: with no rule ([`crate::spec::bind_switches`]).
-            v.extend(only_there.iter().filter(|t| t.phony).map(|t| t.target.target.clone()));
+            let there = only_there.iter().filter(|t| t.phony).map(|t| &t.target.target);
+            let names = make.phony.iter().chain(there).filter(|name| !says_so.contains(name.as_str()));
+            let mut v: Vec<String> = names.cloned().collect();
             v.sort();
             v.dedup();
             v
@@ -5716,7 +5733,8 @@ fn targets_only_there(
     // under one of the values: there it is made by doing nothing, and here it is a file.
     let has_no_rule = |name: &&String| !name.starts_with("mirror-") && [make, alt].iter().all(|m| m.rule_for(name).is_none());
     let mut names: Vec<&String> = make.phony.symmetric_difference(&alt.phony).filter(has_no_rule).collect();
-    names.retain(|name| !out.iter().any(|t| t.target.target == **name));
+    let stated = |name: &String| artefacts.iter().chain(prerequisites).chain(out.iter().map(|t| &t.target)).any(|a| a.target == *name);
+    names.retain(|name| !stated(name));
     names.sort();
     for name in names {
         let mut stated = without_a_rule(make, name);

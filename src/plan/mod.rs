@@ -1095,6 +1095,12 @@ impl OwnRule {
 }
 
 impl ArtefactPlan {
+    /// Whether the target says itself in which runs it is phony ([`ArtefactPlan::phony`]), and
+    /// [`Plan::phony`] does not.
+    pub fn says_of_itself_that_it_is_phony(&self) -> bool {
+        self.phony || self.branches.iter().any(|branch| branch.phony)
+    }
+
     /// Whether a recipe of the target gives a variable a value for the recipes run after it
     /// ([`RecipeVariables::gives`]).
     pub fn gives_variables(&self) -> bool {
