@@ -369,11 +369,12 @@ fn cmd_parse(rest: &[String]) -> Result<i32> {
         eprintln!("sssom parse: --non-embedded-mode is not supported; writing an embedded TSV");
     }
     let metadata = p.val("metadata").map(PathBuf::from);
-    let mut ms = read_set(&input, p.val("input_format"), metadata.as_deref(), p.flag("propagate", true))?;
-
-    // Predicate filter (repeatable) keeps only listed predicates.
+    let (format, propagate) = (p.val("input_format"), p.flag("propagate", true));
     let preds = p.multi("mapping_predicate_filter");
-    if !preds.is_empty() {
+    let mut ms = read_set_for(&input, format, metadata.as_deref(), propagate, &preds)?;
+
+    // Predicate filter (repeatable): a graph is read by it, a table keeps the rows it lists.
+    if !preds.is_empty() && io::format_of(&input, format) != "obographs-json" {
         ms.mappings.retain(|m| m.get("predicate_id").map(|v| preds.contains(v)).unwrap_or(false));
         Table::read(&ms).into_set(&mut ms);
     }
@@ -394,7 +395,18 @@ fn cmd_parse(rest: &[String]) -> Result<i32> {
 /// and the rows are in order (see [`Table::read`]). A command that writes the set writes
 /// all of that.
 fn read_set(path: &Path, format: Option<&str>, metadata: Option<&Path>, propagate: bool) -> Result<MappingSet> {
-    let mut ms = io::read_path_without_null_markers(path, format, metadata)?;
+    read_set_for(path, format, metadata, propagate, &[])
+}
+
+/// [`read_set`], where the mappings of an OBO Graphs document are those of `predicates`.
+fn read_set_for(
+    path: &Path,
+    format: Option<&str>,
+    metadata: Option<&Path>,
+    propagate: bool,
+    predicates: &[String],
+) -> Result<MappingSet> {
+    let mut ms = io::read_path_without_null_markers(path, format, metadata, predicates)?;
     for (prefix, namespace) in SSSOM_BUILT_IN {
         ms.curie_map.insert(prefix.to_string(), namespace.to_string());
     }
@@ -459,7 +471,7 @@ fn cmd_validate(rest: &[String]) -> Result<i32> {
         false,
     )?;
     let input = require_input(&p, "validate")?;
-    let mut ms = io::read_path_without_null_markers(&input, None, None)?;
+    let mut ms = io::read_path_without_null_markers(&input, None, None, &[])?;
     if p.flag("propagate", true) {
         // What the set states for all its mappings is still stated by the set.
         let stated = ms.metadata.clone();

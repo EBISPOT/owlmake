@@ -896,6 +896,37 @@ fn parse_obographs_json() {
     assert!(!out.contains("HP:0000000"), "is_a edge skipped: {out}");
 }
 
+/// `-F` names the predicates whose links are taken from a graph, in place of the mapping
+/// predicates: as a CURIE, an IRI, or a file with one on each line. The rows of the first two
+/// are those `sssom` 0.4.16 writes.
+#[test]
+fn parse_takes_the_links_of_the_predicates_it_is_given() {
+    let json = r#"{"graphs":[{"nodes":[{"id":"http://purl.obolibrary.org/obo/HP_0000001","lbl":"big limb","meta":{"xrefs":[{"val":"MP:0000009"}]}},{"id":"http://purl.obolibrary.org/obo/OBA_0000001","lbl":"limb size"}],"edges":[{"sub":"http://purl.obolibrary.org/obo/HP_0000001","pred":"http://purl.obolibrary.org/obo/BFO_0000051","obj":"http://purl.obolibrary.org/obo/OBA_0000001"},{"sub":"http://purl.obolibrary.org/obo/HP_0000001","pred":"http://purl.obolibrary.org/obo/RO_0002162","obj":"http://purl.obolibrary.org/obo/OBA_0000001"},{"sub":"http://purl.obolibrary.org/obo/HP_0000001","pred":"is_a","obj":"http://purl.obolibrary.org/obo/HP_0000000"}],"equivalentNodesSets":[{"nodeIds":["http://purl.obolibrary.org/obo/HP_0000001","http://purl.obolibrary.org/obo/MP_0000002"]}]}]}"#;
+    let graph = tmp("links.json", json);
+    let listed = tmp("predicates.txt", "BFO:0000051\nrdfs:subClassOf\n");
+    let parse = |predicates: &[&str]| {
+        let mut args = vec!["sssom", "parse", graph.to_str().unwrap(), "-I", "obographs-json"];
+        args.extend(predicates.iter().flat_map(|p| ["-F", *p]));
+        run(&args, None)
+    };
+    let rows = |predicates: &[&str]| {
+        let (out, err, rc) = parse(predicates);
+        assert_eq!(rc, 0, "{err}");
+        let rows = out.lines().filter(|l| !l.starts_with('#')).skip(1);
+        rows.map(str::to_string).collect::<Vec<_>>()
+    };
+    let part = "HP:0000001\tbig limb\tBFO:0000051\tOBA:0000001\tlimb size\tsemapv:UnspecifiedMatching";
+    let xref = "HP:0000001\tbig limb\toboInOwl:hasDbXref\tMP:0000009\t\tsemapv:UnspecifiedMatching";
+    let above = "HP:0000001\tbig limb\trdfs:subClassOf\tHP:0000000\t\tsemapv:UnspecifiedMatching";
+    assert_eq!(rows(&["BFO:0000051"]), [part]);
+    assert_eq!(rows(&["http://purl.obolibrary.org/obo/BFO_0000051", "oboInOwl:hasDbXref"]), [part, xref]);
+    assert_eq!(rows(&[listed.to_str().unwrap()]), [part, above]);
+
+    let (_, err, rc) = parse(&["nonsense"]);
+    assert_eq!(rc, 1, "{err}");
+    assert!(err.contains("`nonsense` is no predicate"), "{err}");
+}
+
 #[test]
 fn parse_alignment_xml() {
     let xml = "\
