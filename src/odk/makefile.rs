@@ -615,6 +615,9 @@ pub struct MakeModel {
     taken: std::cell::RefCell<std::collections::HashSet<String>>,
     /// The values each of them had, in every resolution of the one configuration.
     held: Shared<std::collections::BTreeMap<String, std::collections::BTreeSet<String>>>,
+    /// The variables whose value is taken so in the runs this resolution is for, by it or by
+    /// one under other values of its switches.
+    taken_in_these_runs: Shared<std::collections::BTreeSet<String>>,
     /// The variables an assignment inside a conditional on a switch gives a
     /// value, in either half, or an `undefine` there takes from it, each as
     /// [`read_in`] names one: the switch may give each another value, so the plan
@@ -5281,6 +5284,7 @@ impl MakeModel {
                 let compared = compared.is_some();
                 let tested = depth == 0 && self.tested.borrow().iter().any(|n| n == name);
                 if !compared && !tested && self.taken.borrow_mut().insert(name.to_string()) {
+                    self.taken_in_these_runs.borrow_mut().insert(name.to_string());
                     let mut held = self.held.borrow_mut();
                     held.entry(name.to_string()).or_default().insert(value.trim_start().to_string());
                 }
@@ -5304,7 +5308,14 @@ impl MakeModel {
                     false => value,
                 }
             }
-            None => self.unassigned(name),
+            None => {
+                let compared = self.comparing.borrow().iter().any(|(n, _)| n == name);
+                let tested = depth == 0 && self.tested.borrow().iter().any(|n| n == name);
+                if !compared && !tested {
+                    self.taken_in_these_runs.borrow_mut().insert(name.to_string());
+                }
+                self.unassigned(name)
+            }
         }
     }
 
@@ -5583,7 +5594,7 @@ impl MakeModel {
             }};
         }
         putting_back!(
-            tested_with taken held inputs_read inputs_read_above read read_by unknown_functions undecided uncarried
+            tested_with taken held taken_in_these_runs inputs_read inputs_read_above read read_by unknown_functions undecided uncarried
             by_recipes looked_up read_unassigned goals_read params reads ending_blanks engine_switches
             left_with_a_blank read_before_a_stem read_early tests defaults computed untold replaced_by_command_line
             named_in_needs files_needed
@@ -11703,6 +11714,10 @@ impl MakeModel {
             first.held.borrow_mut().entry(name.clone()).or_default().extend(values.iter().cloned());
         }
         self.held = first.held.share();
+        if self.assumed == first.assumed {
+            first.taken_in_these_runs.borrow_mut().extend(self.taken_in_these_runs.borrow().iter().cloned());
+            self.taken_in_these_runs = first.taken_in_these_runs.share();
+        }
         for (name, compared) in self.tested_with.borrow().iter() {
             first.tested_with.borrow_mut().entry(name.clone()).or_default().extend(compared);
         }
@@ -11757,6 +11772,17 @@ impl MakeModel {
     /// Whether something of this resolution reads the variable `name`.
     pub(super) fn looks_up(&self, name: &str) -> bool {
         self.looked_up.borrow().contains(name)
+    }
+
+    /// How the conditionals tell the values of the variable `name` apart in the runs this
+    /// resolution is for, where that is all it is read for: `None` where something takes its
+    /// text, or a line adds to it.
+    pub(super) fn told_by_conditionals_alone(&self, name: &str) -> Option<crate::plan::SwitchWords> {
+        let is_taken = self.taken_in_these_runs.borrow().contains(name);
+        let mut compared = self.compared_with.get(name).cloned().unwrap_or_default();
+        [&self.tests, &self.tested_with].into_iter().filter_map(|by| by.borrow().get(name).cloned()).for_each(|by| compared.extend(&by));
+        let is_the_value = !is_taken && !compared.beside_others && !self.adds_to_the_runs(name);
+        (is_the_value && !compared.by_no_conditional()).then(|| crate::plan::SwitchWords::of(compared, Default::default()))
     }
 
     /// Whether the variable `name` is what a line marked `override` assigns it, whatever a run
@@ -11921,12 +11947,17 @@ impl MakeModel {
     /// none that a line reads above the one that assigns it, and none that a line adds to
     /// (`V += 1`).
     pub(super) fn assigns_alone(&self, name: &str) -> bool {
-        let given = [hold(HeldKind::Param, name, ""), format!("$({name}{ADDED_TO})")];
-        let is_added_to = |var: &Variable| given.iter().any(|given| var.value.contains(given.as_str()));
         !Self::is_run_input(name)
-            && self.vars.get(name).is_some_and(|var| !is_added_to(var))
+            && self.vars.contains_key(name)
+            && !self.adds_to_the_runs(name)
             && !self.defaulted.contains(name)
             && !self.read_unassigned.borrow().contains(name)
+    }
+
+    /// Whether a line adds to what a run gives the variable `name`, or to its default.
+    fn adds_to_the_runs(&self, name: &str) -> bool {
+        let given = [hold(HeldKind::Param, name, ""), format!("$({name}{ADDED_TO})")];
+        self.vars.get(name).is_some_and(|var| given.iter().any(|given| var.value.contains(given.as_str())))
     }
 
     /// The parameters that this resolution assigns no value, and that decide nothing of the

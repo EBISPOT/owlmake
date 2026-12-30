@@ -1703,19 +1703,23 @@ fn make_defaults(plan: &mut Plan, assigned: &[(String, String)]) -> Result<()> {
     Ok(())
 }
 
-/// The value `run` gives the variable `name` of `plan`: on its command line, or in its
-/// environment where that gives the variable one.
-fn value_given(plan: &Plan, run: &MakeVars, name: &str) -> Option<String> {
-    // One that the build assigns for the runs of the cases of this one is not the environment's.
+/// What `plan` states of its variables for the cases of its parameters that `run` is of.
+fn cases_of_the_run<'p>(plan: &'p Plan, run: &'p MakeVars) -> impl Iterator<Item = &'p crate::plan::AssignedCase> {
     let is_the_runs = |(of, case): &(String, crate::plan::Case)| {
         plan.parameters.get(of).is_some_and(|parameter| {
             let (value, by) = run_value(of, parameter, &run.all);
             parameter.case(&value, by, &str::to_string) == *case
         })
     };
-    let of_the_run = |case: &&crate::plan::AssignedCase| case.of.cases().is_some_and(|cases| cases.iter().all(is_the_runs));
-    let mut of_the_run = plan.assigned_cases.iter().filter(of_the_run);
-    let is_assigned = plan.assigned.contains_key(name) || of_the_run.any(|case| matches!(case.assigned.get(name), Some(Some(_))));
+    plan.assigned_cases.iter().filter(move |case| case.of.cases().is_some_and(|cases| cases.iter().all(is_the_runs)))
+}
+
+/// The value `run` gives the variable `name` of `plan`: on its command line, or in its
+/// environment where that gives the variable one.
+fn value_given(plan: &Plan, run: &MakeVars, name: &str) -> Option<String> {
+    // One that the build assigns for the runs of the cases of this one is not the environment's.
+    let is_assigned_there = |case: &crate::plan::AssignedCase| matches!(case.assigned.get(name), Some(Some(_)));
+    let is_assigned = plan.assigned.contains_key(name) || cases_of_the_run(plan, run).any(is_assigned_there);
     let by_environment = |p: &&crate::plan::Parameter| !p.command_line_only && !is_assigned;
     let in_environment = || {
         let parameter = plan.parameters.get(name).filter(by_environment)?;
@@ -1730,6 +1734,10 @@ fn value_given(plan: &Plan, run: &MakeVars, name: &str) -> Option<String> {
 fn refuse_values_not_stated(plan: &Plan, run: &MakeVars) -> Result<()> {
     for name in plan.switches() {
         let Some((value, from)) = run.gives(plan, name) else { continue };
+        // One held to a default in such a run is asked for there ([`run_parameters`]).
+        if cases_of_the_run(plan, run).any(|case| case.fixed.contains_key(name) || case.left_to_the_run.contains(name)) {
+            continue;
+        }
         let words = plan.words_of(name);
         let stated = plan.stated_values(name);
         let half = stated.iter().find(|stated| words.turned_on_by(stated) == words.turned_on_by(&value));
@@ -2386,22 +2394,20 @@ fn run_parameters(
     let is_assigned = |name: &String| plan.assigned_cases.iter().any(|case| matches!(case.assigned.get(name), Some(Some(_))) && is_the_runs(&case.of));
     // One that they hold to a default is the parameter it is held to there.
     let of_the_run = plan.assigned_cases.iter().filter(|case| is_the_runs(&case.of));
-    let fixed: std::collections::BTreeMap<&String, &String> = of_the_run.flat_map(|case| &case.fixed).collect();
-    for (name, default) in &fixed {
+    let fixed: Vec<_> = of_the_run.flat_map(|case| case.fixed.iter().map(move |(name, default)| (name, default, case))).collect();
+    for (name, default, case) in &fixed {
         let Some((_, value)) = values.iter().find(|(n, _)| n == *name) else { continue };
         let from = match given.get(*name) {
             Some(Named::OnTheCommandLine) => "the command line",
             Some(Named::InTheEnvironment) => "the environment",
             None => continue,
         };
-        // A switch may have any value there that the build does not tell from the default.
-        let is_as_good = plan.switches().contains(name.as_str()) && plan.words_of(name).alike(default, value);
-        if crate::plan::is_another_value(default, value) && !is_as_good {
+        if !case.is_as_good(name, default, value) {
             let there = crate::plan::Parameter { fixed: true, default: default.to_string(), ..Default::default() };
             return Err(decided_under_another(name, value, from, &there));
         }
     }
-    if let Some((_, refused)) = held.into_iter().find(|(name, _)| !is_assigned(name) && !fixed.contains_key(name)) {
+    if let Some((_, refused)) = held.into_iter().find(|(name, _)| !is_assigned(name) && !fixed.iter().any(|(held, ..)| held == name)) {
         return Err(refused);
     }
     // Two texts a plan tells apart may be one in this run, and it says what each builds and

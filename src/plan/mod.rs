@@ -649,6 +649,27 @@ pub struct AssignedCase {
     /// none being assigned but a default: it is held to that default, which this gives, as
     /// [`SwitchVariables::fixed`] does.
     pub fixed: std::collections::BTreeMap<String, String>,
+    /// How the conditionals tell the values of one of `fixed` apart there, where nothing else
+    /// reads it: a run may give it any value that they do not tell from the default.
+    pub told_by: std::collections::BTreeMap<String, SwitchWords>,
+    /// The switches of other runs, whose text the build of those holds, that the configuration
+    /// leaves to the run there: it may give one any value, and the cases of the parameter say
+    /// what that builds.
+    pub left_to_the_run: std::collections::BTreeSet<String>,
+}
+
+impl AssignedCase {
+    /// The case of the runs that `of` selects, with nothing said of them yet.
+    pub fn of(of: BranchOf) -> AssignedCase {
+        let (assigned, fixed, told_by, left_to_the_run) = Default::default();
+        AssignedCase { of, assigned, fixed, told_by, left_to_the_run }
+    }
+
+    /// Whether a run of these that gives the variable `name` the value `given` is the one the
+    /// plan states, which has it as `default` there ([`AssignedCase::fixed`]).
+    pub fn is_as_good(&self, name: &str, default: &str, given: &str) -> bool {
+        !is_another_value(default, given) || self.told_by.get(name).is_some_and(|words| words.alike(default, given))
+    }
 }
 
 impl Plan {
@@ -774,10 +795,15 @@ impl Plan {
         let mut of_the_run = Vec::new();
         for case in &mut self.assigned_cases {
             let BranchOf::Together { run, switches } = &case.of else { continue };
-            let (assigned, fixed) = (std::mem::take(&mut case.assigned), std::mem::take(&mut case.fixed));
-            if switches.iter().all(|(flag, value)| on(flag) == is_on(value)) {
-                of_the_run.push(AssignedCase { of: (**run).clone(), assigned, fixed });
-            }
+            let is_so = switches.iter().all(|(flag, value)| on(flag) == is_on(value));
+            let stated = AssignedCase {
+                of: (**run).clone(),
+                assigned: std::mem::take(&mut case.assigned),
+                fixed: std::mem::take(&mut case.fixed),
+                told_by: std::mem::take(&mut case.told_by),
+                left_to_the_run: std::mem::take(&mut case.left_to_the_run),
+            };
+            of_the_run.extend(is_so.then_some(stated));
         }
         self.assigned_cases.extend(of_the_run);
     }
@@ -790,10 +816,12 @@ impl Plan {
         let assigned: Vec<(String, Option<String>)> = selected.flat_map(|case| case.assigned.clone()).collect();
         self.assigned.extend(assigned.iter().cloned());
         let selected = self.assigned_cases.iter().filter(|case| selects(&case.of));
-        for (name, default) in selected.flat_map(|case| &case.fixed) {
+        for (name, default, told_by) in selected.flat_map(|case| case.fixed.iter().map(|(name, value)| (name, value, &case.told_by))) {
             self.assigned.remove(name);
             let parameter = self.parameters.entry(name.clone()).or_default();
-            (parameter.fixed, parameter.computed, parameter.default) = (true, false, default.clone());
+            // Which values such a run may give one that conditionals alone read is asked of it
+            // before ([`AssignedCase::is_as_good`]).
+            (parameter.fixed, parameter.computed, parameter.default) = (!told_by.contains_key(name), false, default.clone());
         }
         assigned.into_iter().filter_map(|(name, value)| value.map(|_| name)).collect()
     }

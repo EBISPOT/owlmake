@@ -98,7 +98,26 @@ pub(super) fn run_by_run<T: Clone>(
     out
 }
 
+/// What a plan has to state of the values of switches for every case of its parameters
+/// (`missing`, as [`Ways::to_state`] gives it for each reading that states others than the plan's
+/// own), where that is what each of `all` builds under them. `None` where one of those builds
+/// something else: a run is built by what a plan says of its switches, whatever its cases are.
+pub(super) fn stated_for_all<T: Clone>(
+    missing: Option<Vec<Vec<(Values, T)>>>,
+    all: impl Iterator<Item = Ways<T>> + Clone,
+    alike: &dyn Fn(&T, &T) -> bool,
+) -> Option<Vec<(Values, T)>> {
+    let missing: Vec<(Values, T)> = missing?.into_iter().flatten().collect();
+    let is_so_of_all = |(values, what): &(Values, T)| all.clone().all(|ways| alike(what, ways.with(values)));
+    missing.iter().all(is_so_of_all).then_some(missing)
+}
+
 impl<T: Clone> Ways<T> {
+    /// What this builds under `values`.
+    fn with(&self, values: &Values) -> &T {
+        self.under.get(values).unwrap_or(&self.alone)
+    }
+
     /// The values of switches that this has to state something of for a plan to say what both
     /// build under other values, with what it is: none where it states that as it is. A run is
     /// built by what a plan says of its switches, whatever the cases of its parameters.
@@ -120,8 +139,8 @@ impl<T: Clone> Ways<T> {
         }
         let mut missing = Vec::new();
         for values in named {
-            let here = self.under.get(values).unwrap_or(&self.alone);
-            if !alike(here, other.under.get(values).unwrap_or(&other.alone)) {
+            let here = self.with(values);
+            if !alike(here, other.with(values)) {
                 return None;
             }
             if !self.under.contains_key(values) {
@@ -195,5 +214,19 @@ mod tests {
         assert_eq!(said(&ways("none", &[]), &ways("given", &[])), Some(vec![]));
         // Of two switches the one left out may be what the other makes it.
         assert_eq!(said(&ways("none", &[("IMP", "given"), ("MIR", "given")]), &ways("given", &[("IMP", "given")])), None);
+    }
+
+    /// What one reading builds under a value of a switch is stated for every run only where each
+    /// of the others builds that under it.
+    #[test]
+    fn what_a_switch_makes_is_stated_for_all_where_it_is_so_of_all() {
+        let imp: Values = [("IMP".to_string(), "false".to_string())].into();
+        let missing = || Some(vec![vec![], vec![(imp.clone(), "none".to_string())]]);
+        let stated = |others: &[(&str, &[(&str, &str)])]| {
+            let all = others.iter().map(|(alone, under)| ways(alone, under));
+            stated_for_all(missing(), all, &|a, b| a == b).map(|stated| stated.len())
+        };
+        assert_eq!(stated(&[("given", &[("IMP", "none")]), ("none", &[])]), Some(1));
+        assert_eq!(stated(&[("given", &[("IMP", "none")]), ("other", &[])]), None);
     }
 }

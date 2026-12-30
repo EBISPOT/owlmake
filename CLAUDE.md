@@ -387,7 +387,9 @@ What a conditional on a parameter makes of the variables is stated in the same w
 `ifeq ($(X),a)` and `V = 2` in its `else`, `X=a V=1` names the value `V` has there and builds,
 and `X=a V=2` is refused by the name of `V`, though `V` is `2` in a run that names nothing. A
 variable that one half assigns and the other leaves to the run, or gives a default, takes a
-value of the run's environment in the runs of the other half alone.
+value of the run's environment in the runs of the other half alone. Where a rule or a conditional
+reads it, such a run is held to the default, and where conditionals alone do, to any value that
+they do not tell from the default (`told_by`).
 
 A switch turned off takes away the rules that stand under it and no others. With
 `IMP=false` a module or a file cut from a mirror whose rule stands outside the switch

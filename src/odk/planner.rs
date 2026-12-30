@@ -487,10 +487,11 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
         let goal_of = |i: usize| halves::Ways::of_goal(&plan_of(i).default_targets, &plan_of(i).default_target_cases);
         let mut goals = goals;
         let of_the_goal: Vec<usize> = (1..combinations).filter(|i| of_these(*i, goal_depends)).collect();
-        let missing: Option<Vec<_>> =
-            of_the_goal.iter().map(|i| goal_of(0).to_state(&goal_of(*i), &|one, other| one == other)).collect();
+        let same = |one: &Vec<String>, other: &Vec<String>| one == other;
+        let missing: Option<Vec<_>> = of_the_goal.iter().map(|i| goal_of(0).to_state(&goal_of(*i), &same)).collect();
+        let missing = halves::stated_for_all(missing, of_the_goal.iter().map(|i| goal_of(*i)), &same);
         let stated: Vec<(BranchOf, Vec<String>)> = match missing {
-            Some(missing) => missing.into_iter().flatten().map(|(values, targets)| (BranchOf::Switches(values), targets)).collect(),
+            Some(missing) => missing.into_iter().map(|(values, targets)| (BranchOf::Switches(values), targets)).collect(),
             None => {
                 goals.clear();
                 let runs = of_the_goal.into_iter().filter(|i| is_run(*i, goal_depends));
@@ -520,6 +521,7 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             let runs: Vec<usize> = (1..combinations).filter(|i| of_these(*i, depends) && is_run(*i, depends)).collect();
             let differ = (0..combinations).filter(|i| switches(*i) != switches(0));
             let missing: Option<Vec<_>> = differ.map(|i| ways(0).to_state(&ways(i), &halves::build_alike)).collect();
+            let missing = halves::stated_for_all(missing, runs.iter().map(|i| ways(*i)), &halves::build_alike);
             let mut of_target: Vec<Branch> = Vec::new();
             let Some(missing) = missing else {
                 let others: Vec<_> = runs.iter().map(|i| (BranchOf::Parameters(of_cases(*i, depends)), ways(*i))).collect();
@@ -528,7 +530,7 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
                 branches.push((target.clone(), stated.into_iter().map(|(of, branch)| Branch { of, ..branch }).collect()));
                 continue;
             };
-            for (values, branch) in missing.into_iter().flatten() {
+            for (values, branch) in missing {
                 let of = BranchOf::Switches(values);
                 if !of_target.iter().any(|b| b.of == of) {
                     of_target.push(Branch { of, ..branch });

@@ -9,7 +9,7 @@
 //! [`Plan::assigned_cases`]: crate::plan::Plan::assigned_cases
 
 use super::{MakeModel, Reading};
-use crate::plan::{AssignedCase, BranchOf, Case, Plan, SwitchVariables};
+use crate::plan::{AssignedCase, BranchOf, Case, Plan, SwitchVariables, SwitchWords};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Values of switches, by name.
@@ -88,7 +88,7 @@ pub(super) fn stated_for(of: &BranchOf, said: Variables, there: Variables, is_on
         true => of.clone(),
         false => BranchOf::Together { run: Box::new(of.clone()), switches },
     };
-    out.into_iter().map(|(switches, assigned)| AssignedCase { of: of(switches), assigned, fixed: BTreeMap::new() }).collect()
+    out.into_iter().map(|(switches, assigned)| AssignedCase { assigned, ..AssignedCase::of(of(switches)) }).collect()
 }
 
 /// State in `plan` what its variables are for the runs of each case of its parameters:
@@ -166,19 +166,43 @@ pub(super) fn state_by_case(
             let is_a_switch = |name: &str| readings.iter().any(|reading| reading.switches.contains_key(name));
             let held = names.iter().filter(|name| is_one(name) && is_held(name) && is_a_switch(name) && is_a_default(name));
             let fixed: Values = held.map(|name| (name.to_string(), make.default_of_assigned(name))).collect();
+            let told = fixed.keys().filter_map(|name| Some((name.clone(), make.told_by_conditionals_alone(name)?)));
+            let told_by: BTreeMap<String, SwitchWords> = told.collect();
             if !(unsaid.is_empty() && fixed.is_empty()) {
                 match stated.iter_mut().find(|case| case.of == of) {
                     Some(case) => {
                         case.assigned.extend(unsaid);
-                        case.fixed = fixed;
+                        (case.fixed, case.told_by) = (fixed, told_by);
                     }
-                    None => stated.insert(0, AssignedCase { of, assigned: unsaid, fixed }),
+                    None => stated.insert(0, AssignedCase { assigned: unsaid, fixed, told_by, ..AssignedCase::of(of) }),
                 }
             }
             if !stated.is_empty() {
                 deciding.extend(depends.iter().copied());
             }
             out.extend(stated);
+        }
+    }
+    // One whose values the plan tells by the cases of its parameter may be a switch in the runs it
+    // is assigned for. Where the build of those holds its text, a value that is none of theirs is
+    // still one that the others may give.
+    let is_told_by_case = |name: &str| plan.parameters.get(name).is_some_and(|parameter| !parameter.fixed);
+    let is_held_somewhere = |name: &String| {
+        let words = readings.iter().filter_map(|reading| reading.switches.get(name)?.1.as_ref());
+        words.into_iter().any(|words| !words.held.is_empty())
+    };
+    for (name, depends) in told_apart.iter().filter(|(name, _)| is_told_by_case(name) && is_held_somewhere(name)) {
+        for (reading, cases) in readings.iter().enumerate().filter_map(|(i, reading)| Some((reading, cases(i, depends)?))) {
+            if reading.assigns.contains(name) || reading.switches.contains_key(name) {
+                continue;
+            }
+            let of = BranchOf::Parameters(cases);
+            let at = out.iter().position(|case| case.of == of).unwrap_or_else(|| {
+                out.push(AssignedCase::of(of));
+                out.len() - 1
+            });
+            out[at].left_to_the_run.insert(name.clone());
+            deciding.extend(depends.iter().copied());
         }
     }
     plan.assigned_cases.extend(out);
@@ -210,7 +234,7 @@ pub(super) fn of_a_set(of: &BranchOf, values: &Values, plan: &Plan, there: &Plan
     let base_differs = |name: &str| plan.assigned.get(name) != there.assigned.get(name);
     let held: Assigned = in_cases.filter(|name| is_one(name) && (!alike(name) || base_differs(name))).map(|name| (name.clone(), None)).collect();
     if !held.is_empty() {
-        out.push(AssignedCase { of: of.clone(), assigned: held, fixed: BTreeMap::new() });
+        out.push(AssignedCase { assigned: held, ..AssignedCase::of(of.clone()) });
     }
     out
 }

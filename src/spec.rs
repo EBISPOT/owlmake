@@ -1691,18 +1691,28 @@ pub struct AssignedCaseSpec {
     /// default, with that default: a run that gives it another value there is refused.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub fixed: std::collections::BTreeMap<String, String>,
+    /// How the conditionals of the configuration tell the values of one of `fixed` apart there,
+    /// where nothing else reads it: a run may give it any value that they do not tell from the
+    /// default.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub told_by: std::collections::BTreeMap<String, crate::plan::SwitchWords>,
+    /// The switches of other runs, whose text the build of those holds, that the configuration
+    /// leaves to such a run: it may give one any value.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub left_to_the_run: std::collections::BTreeSet<String>,
 }
 
 impl AssignedCaseSpec {
     fn from_case(case: &crate::plan::AssignedCase) -> AssignedCaseSpec {
         let Selects { assigned: assigned_by, given, under, .. } = Selects::of(&case.of);
-        AssignedCaseSpec { assigned_by, given, under, assigned: case.assigned.clone(), fixed: case.fixed.clone() }
+        let crate::plan::AssignedCase { assigned, fixed, told_by, left_to_the_run, .. } = case.clone();
+        AssignedCaseSpec { assigned_by, given, under, assigned, fixed, told_by, left_to_the_run }
     }
 
     fn into_case(self) -> crate::plan::AssignedCase {
-        let Self { assigned_by, given, under, assigned, fixed } = self;
+        let Self { assigned_by, given, under, assigned, fixed, told_by, left_to_the_run } = self;
         let of = Selects { assigned: assigned_by, given, under, ..Selects::default() }.into_branch_of();
-        crate::plan::AssignedCase { of, assigned, fixed }
+        crate::plan::AssignedCase { of, assigned, fixed, told_by, left_to_the_run }
     }
 }
 
@@ -9180,8 +9190,9 @@ mod format_floor_tests {
         //
         // What the variables of the configuration are for a run of other cases of a parameter,
         // or for one that a recipe gives values, is stated in a key of its own
-        // (`assigned_cases`). An older build refuses a file with a key it does not know, so the
-        // floor stays.
+        // (`assigned_cases`), with how conditionals tell a value apart there (`told_by`) and which
+        // switches are the run's to give (`left_to_the_run`). An older build refuses a file with a
+        // key it does not know, so the floor stays.
         //
         // An `each:` may take one of a pattern's names (`only`), and a word of a capture may be
         // how many there are (`count`). Neither takes a key an older build does not know, so that
@@ -9204,7 +9215,7 @@ mod format_floor_tests {
         // (`keep_deprecated`) and links the new ones to them (`minted_from_property`). As
         // for `netrc`, the floor stays, and the release that ships them is the version to
         // raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "5fdb872517df9f6c";
+        const PLAN_SCHEMA_DIGEST: &str = "5cec30faeaba5319";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -9625,11 +9636,18 @@ mod round_trip_tests {
                 let switches = [("BRI".to_string(), "false".to_string())].into();
                 let assigned = |value: Option<&str>| [("TABLE".to_string(), value.map(str::to_string))].into();
                 let fixed = [("EXTRA".to_string(), "b.txt".to_string())];
+                let told_by = [("EXTRA".to_string(), crate::plan::SwitchWords::default())];
                 let together = BranchOf::Together { run: Box::new(given()), switches };
                 vec![
-                    AssignedCase { of: given(), assigned: assigned(Some("fast.tsv")), fixed: fixed.into() },
-                    AssignedCase { of: together, assigned: assigned(None), fixed: Default::default() },
-                    AssignedCase { of: by_a_recipe, assigned: assigned(Some("data.tsv")), fixed: Default::default() },
+                    AssignedCase {
+                        fixed: fixed.into(),
+                        told_by: told_by.into(),
+                        left_to_the_run: ["QUICK".to_string()].into(),
+                        assigned: assigned(Some("fast.tsv")),
+                        ..AssignedCase::of(given())
+                    },
+                    AssignedCase { assigned: assigned(None), ..AssignedCase::of(together) },
+                    AssignedCase { assigned: assigned(Some("data.tsv")), ..AssignedCase::of(by_a_recipe) },
                 ]
             },
         };
