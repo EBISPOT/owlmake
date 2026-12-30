@@ -1,0 +1,3 @@
+$ bash -e /home/user/mondo/tools/prep/pattern.sh
+make pattern_docs IMP=true MIR=false
+! make GITHUB_ACTION=true IMP=false PAT=false sparql_test_edit matches
