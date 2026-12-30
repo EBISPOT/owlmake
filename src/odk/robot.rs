@@ -910,7 +910,9 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
                 }
                 steps.extend(chain);
             }
-        } else if let Some(op) = FileOp::of_command(&toks, &command.redirections) {
+        } else if let Some(op) = FileOp::of_command(&toks, &command.redirections)
+            .filter(|op| !(redirected && matches!(op, FileOp::Print { .. }) && has_the_release_as_a_word(sub)))
+        {
             // cp/mv/rm/mkdir/touch → a native, declarative file operation.
             steps.push(Step::File(op));
         } else if redirected {
@@ -3464,6 +3466,14 @@ pub(crate) fn is_refused_by_the_shell(line: &str) -> bool {
 /// Quote-aware whitespace tokenizer.
 pub(crate) fn tokenize(s: &str) -> Vec<String> {
     tokenize_quoted(s).into_iter().map(|(t, _)| t).collect()
+}
+
+/// Whether a word of the command `line`, in no quotes, is the release version or the day and
+/// nothing else. A run may give either no text, and a shell then has one word less.
+fn has_the_release_as_a_word(line: &str) -> bool {
+    use crate::plan::{VERSION_REF, VERSION_TODAY};
+    let is_one = |word: &str| !word.is_empty() && word.replace(VERSION_REF, "").replace(VERSION_TODAY, "").is_empty();
+    tokenize_quoted(line).iter().any(|(word, quoted)| !quoted && is_one(word))
 }
 
 /// As [`tokenize`], but also reports whether each token contained any QUOTED

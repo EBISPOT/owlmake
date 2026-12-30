@@ -1,0 +1,6 @@
+x {param:Y} {version} 4
+k {today} {today} {today}
+{version} {today} {stem} {each:name} {capture:1} {file:a} {!version} {curdir} {version}
+{"{version}": 1}
+a{today}b {today}
+{version} {today}
