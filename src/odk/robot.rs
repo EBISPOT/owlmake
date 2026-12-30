@@ -1982,9 +1982,15 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             // `allocate-definitive-ids` chains it into `convert`, so it has to
             // thread the model on.
             "mint" => Step::Op(Op::Mint {
-                temp_id_prefix: val("--temp-id-prefix").unwrap_or_default(),
-                id_range_name: val("--id-range-name").unwrap_or_default(),
-                id_ranges: val("--id-ranges").into_iter().collect(),
+                temp_id_prefix: val("--temp-id-prefix").unwrap_or_else(|| crate::cmd::mint::TEMPORARY.to_string()),
+                minted_id_prefix: val("--minted-id-prefix"),
+                min_id: val("--min-id"),
+                max_id: val("--max-id"),
+                pad_width: val("--pad-width"),
+                id_range_name: val("--id-range-name"),
+                id_ranges: val("--id-range-file").into_iter().collect(),
+                minted_from_property: val("--minted-from-property"),
+                keep_deprecated: has("--keep-deprecated"),
             }),
             // owlmake has these as CLI commands but not as pipeline ops, so they
             // run from the recipe's command line. OBA releases

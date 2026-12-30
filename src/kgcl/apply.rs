@@ -308,22 +308,8 @@ impl<'m> Patcher<'m> {
 
     /// What the ontology says of `node` in annotations, in the order it holds them.
     fn assertions_of(&self, node: &str) -> Vec<&'m Axiom> {
-        let Some(found) = self.assertions.get(node) else { return Vec::new() };
-        if found.len() < 2 {
-            return found.clone();
-        }
-        let order = self.model.natural_order();
-        let mut found = found.clone();
-        found.sort();
-        let hash = |ac: &&Axiom| match &ac.component {
-            Component::AnnotationAssertion(ax) => {
-                crate::owlapi_hash::annotation_assertion_hash(node, ax.ann.ap.0.as_ref(), &ax.ann.av, &ac.ann, order)
-            }
-            _ => 0,
-        };
-        let hashes: Vec<i32> = found.iter().map(hash).collect();
-        let order = crate::owlapi_hash::subject_assertion_order(&hashes, found.len(), self.assertions_total);
-        order.into_iter().map(|at| found[at]).collect()
+        let found = self.assertions.get(node).cloned().unwrap_or_default();
+        in_the_order_held(self.model, node, found, self.assertions_total)
     }
 
     /// The edits that put the new text of `change` in each of `found`, annotations of `node`,
@@ -604,6 +590,30 @@ impl<'m> Patcher<'m> {
         }
         removed.extend(in_others.into_values().filter(|(_, needed)| !needed).flat_map(|(others, _)| others));
     }
+}
+
+/// The assertions about `node`, all of them, in the order `model` holds them, which has
+/// `total` in all.
+pub(crate) fn in_the_order_held<'m>(
+    model: &Model,
+    node: &str,
+    mut found: Vec<&'m Axiom>,
+    total: usize,
+) -> Vec<&'m Axiom> {
+    if found.len() < 2 {
+        return found;
+    }
+    let order = model.natural_order();
+    found.sort();
+    let hash = |ac: &&Axiom| match &ac.component {
+        Component::AnnotationAssertion(ax) => {
+            crate::owlapi_hash::annotation_assertion_hash(node, ax.ann.ap.0.as_ref(), &ax.ann.av, &ac.ann, order)
+        }
+        _ => 0,
+    };
+    let hashes: Vec<i32> = found.iter().map(hash).collect();
+    let order = crate::owlapi_hash::subject_assertion_order(&hashes, found.len(), total);
+    order.into_iter().map(|at| found[at]).collect()
 }
 
 /// The axioms the ontology itself states.

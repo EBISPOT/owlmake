@@ -47,7 +47,7 @@ pub enum Command {
     MergeEquivalentSets(cmd::merge_equivalent_sets::Args),
     /// Remove the axioms of a second ontology from the first.
     Unmerge(cmd::unmerge::Args),
-    /// Allocate definitive IDs for temporary ones from a named ID range
+    /// Allocate definitive IDs for temporary ones from a range of IDs
     /// (KGCL `kgcl:mint`; the `allocate-definitive-ids` target).
     Mint(cmd::mint::Args),
     /// Print every axiom mentioning an entity that matches a pattern — the

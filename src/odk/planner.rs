@@ -3657,12 +3657,12 @@ fn plan_rule_alone(
             }
         };
         line_steps.iter_mut().for_each(robot::require_backtick_tools);
-        // A `mint` line that names no `--id-ranges` draws from the single
+        // A `mint` line that states no range and no `--id-range-file` draws from the single
         // `*-idranges.owl` beside the edit file, and the plan states that
         // pattern: which file it names is read when the plan is resolved, from
         // the ontology directory whatever directory `om` is run from.
         for step in &mut line_steps {
-            if let Step::Op(Op::Mint { id_ranges, .. }) = step {
+            if let Step::Op(Op::Mint { minted_id_prefix: None, id_ranges, .. }) = step {
                 if id_ranges.is_empty() {
                     id_ranges.push(crate::plan::Each::of(ID_RANGES, &[]).stand_in(make.next_reading()));
                 }

@@ -9465,7 +9465,17 @@ fn run_op(
             )?;
             model
         }
-        Op::Mint { temp_id_prefix, id_range_name, id_ranges } => {
+        Op::Mint {
+            temp_id_prefix,
+            minted_id_prefix,
+            min_id,
+            max_id,
+            pad_width,
+            id_range_name,
+            id_ranges,
+            minted_from_property,
+            keep_deprecated,
+        } => {
             // The writer must not materialise declaration stubs for classes the
             // imports already declare, so hand it the closure signature — the
             // standalone command does the same from its own `-i`, which a threaded
@@ -9479,23 +9489,34 @@ fn run_op(
             // one: a plan that names none, or several, does not say which IDs to
             // draw.
             let ranges = match id_ranges.as_slice() {
-                [one] => repo.dir.join(one),
+                _ if minted_id_prefix.is_some() => None,
+                [one] => Some(repo.dir.join(one)),
                 [] => bail!(
                     "mint: there is no ID-range file to draw from: the command names none with \
-                     `--id-ranges`, and no file beside the edit file is named `*-idranges.owl`"
+                     `--id-range-file`, and no file beside the edit file is named `*-idranges.owl`"
                 ),
                 several => bail!(
-                    "mint: more than one ID-range file to draw from: {}; name one with `--id-ranges`",
+                    "mint: more than one ID-range file to draw from: {}; name one with `--id-range-file`",
                     several.join(", ")
                 ),
+            };
+            let number = |option: &str, value: &Option<String>| -> Result<Option<i64>> {
+                let Some(value) = value else { return Ok(None) };
+                value.parse().map(Some).with_context(|| format!("mint: {option} {value} is no number"))
             };
             let args = cmd::mint::Args {
                 input: None,
                 output: None,
                 format: None,
                 temp_id_prefix: temp_id_prefix.clone(),
+                minted_id_prefix: minted_id_prefix.clone(),
+                min_id: number("--min-id", min_id)?,
+                max_id: number("--max-id", max_id)?,
+                pad_width: number("--pad-width", pad_width)?.map(|digits| usize::try_from(digits).unwrap_or(0)),
+                id_range_file: ranges,
                 id_range_name: id_range_name.clone(),
-                id_ranges: Some(ranges),
+                minted_from_property: minted_from_property.clone(),
+                keep_deprecated: *keep_deprecated,
                 common: Default::default(),
             };
             cmd::mint::step(Some(model), &args)?

@@ -523,10 +523,26 @@ impl<'a> Lines<'a, '_> {
                 o.all("--root-phenotype-file", root_files);
                 ("upheno:extract-upheno-relations", &[])
             }
-            Op::Mint { temp_id_prefix, id_range_name, id_ranges } => {
+            Op::Mint {
+                temp_id_prefix,
+                minted_id_prefix,
+                min_id,
+                max_id,
+                pad_width,
+                id_range_name,
+                id_ranges,
+                minted_from_property,
+                keep_deprecated,
+            } => {
                 o.option("--temp-id-prefix", temp_id_prefix);
-                o.option("--id-range-name", id_range_name);
-                o.all("--id-ranges", id_ranges);
+                o.one("--minted-id-prefix", minted_id_prefix);
+                o.one("--min-id", min_id);
+                o.one("--max-id", max_id);
+                o.one("--pad-width", pad_width);
+                o.one("--id-range-name", id_range_name);
+                o.all("--id-range-file", id_ranges);
+                o.one("--minted-from-property", minted_from_property);
+                o.flag("--keep-deprecated", *keep_deprecated);
                 ("kgcl:mint", &[])
             }
             Op::Collapse { precious, precious_files, threshold } => {
@@ -1081,7 +1097,8 @@ mod tests {
             "robot uberon:merge-species -i a.owl -b b.tsv -t NCBITaxon:1 -s '(x)' -p RO:1 -q RO:2 -x -g -G -d -o c.owl",
             "robot flybase:rewrite-def -i a.owl -s -d -D --no-ids --include-obsolete -f FB --add-annotation 'a b' \
              --add-annotation-iri 'c d' -o c.owl",
-            "robot kgcl:mint -i a.owl --temp-id-prefix http://example.org/T_ --id-range-name bot --id-ranges i.owl -o c.owl",
+            "robot kgcl:mint -i a.owl --temp-id-prefix http://example.org/T_ --id-range-name bot --id-range-file i.owl -o c.owl",
+            "robot kgcl:mint -i a.owl --temp-id-prefix http://example.org/T_ --minted-id-prefix http://example.org/X_ --min-id 1 --max-id 9 --pad-width 4 --minted-from-property http://example.org/from --keep-deprecated -o c.owl",
             "robot upheno:extract-upheno-relations -i a.owl -r U:1 -t U:2 -T t.txt -p U:3 -P p.txt -o c.owl",
             "robot merge -i a.owl uberon:create-species-subset --taxon NCBITaxon:9606 --write-tags-to t.ofn -o c.owl",
             "robot odk:extract-orcids -i a.owl --orcid-file o.owl --property dc:creator annotate -O http://example.org/o -o c.owl",
