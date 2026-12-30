@@ -684,6 +684,11 @@ pub fn cast(term: &Term, datatype: NamedNodeRef<'_>, dialect: Dialect) -> Option
                 as_written(if text.parse::<Decimal>().is_ok_and(|n| !n.is_zero()) { "true" } else { "false" })
             }
             (None, None) if [xsd::DOUBLE, xsd::FLOAT].contains(&from) => None,
+            (None, None) if from == xsd::STRING => match text {
+                "1" | "true" => as_written("true"),
+                "0" | "false" => as_written("false"),
+                _ => None,
+            },
             (None, None) => as_written(text),
         },
         xsd::DECIMAL => match (floating, boolean) {

@@ -538,9 +538,13 @@ false
 "-3"^^<http://www.w3.org/2001/XMLSchema#anyURI>
 
 
+
+false
+true
 "1"^^<http://www.w3.org/2001/XMLSchema#boolean>
 "1"^^<http://www.w3.org/2001/XMLSchema#boolean>
 true
+
 
 false
 true
