@@ -66,6 +66,12 @@ behaviours! {
     GraphLosesNestedAnnotations("Annotations of a synonym or a definition, in OBO Graphs JSON"): Fault(Loses), Robot, &[V1_6];
         "Leaves out what annotates the axiom of a synonym, a cross-reference or another property value, such as its source.";
         "Writes it as the `meta` of that element.";
+    XmlDeclaresAnyPrefix("Prefixes XML cannot declare, in RDF/XML"): Fault(Invalid), Robot, EVERY;
+        "Declares every prefix of the ontology, also `1n` or an `xml` of another namespace, and no XML reader takes the file.";
+        "Leaves such a prefix out, and makes another where a property needs one.";
+    XmlHoldsAnyCharacter("Characters XML does not have, in RDF/XML and OWL/XML"): Fault(Invalid), Robot, EVERY;
+        "Writes a control character of a text as it is, and no XML reader takes the file.";
+        "Fails and names the character and where it stands, since no XML document can hold it.";
     UpdateDropsPrefixes("Prefixes after `query --update`"): Convention, Robot, &[V1_6];
         "Writes only the prefixes a name of the updated ontology uses.";
         "Keeps the prefixes of the document.";

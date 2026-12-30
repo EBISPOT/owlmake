@@ -17,7 +17,7 @@ is not valid for its format, or refuses a valid input. A **convention** is where
 the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.6 has ROBOT 1.9.8, 1.6.1 has
 1.9.10 and 1.7 has 1.9.11. A file that states a release before 1.6 has what is listed for 1.6 as well.
 
-The list has 49 entries, 24 faults and 25 conventions.
+The list has 51 entries, 26 faults and 25 conventions.
 
 ## ROBOT
 
@@ -48,6 +48,20 @@ The list has 49 entries, 24 faults and 25 conventions.
 
 - The tool: Leaves out what annotates the axiom of a synonym, a cross-reference or another property value, such as its source.
 - owlmake: Writes it as the `meta` of that element.
+
+### Prefixes XML cannot declare, in RDF/XML
+
+*fault: writes an invalid file; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Declares every prefix of the ontology, also `1n` or an `xml` of another namespace, and no XML reader takes the file.
+- owlmake: Leaves such a prefix out, and makes another where a property needs one.
+
+### Characters XML does not have, in RDF/XML and OWL/XML
+
+*fault: writes an invalid file; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes a control character of a text as it is, and no XML reader takes the file.
+- owlmake: Fails and names the character and where it stands, since no XML document can hold it.
 
 ### Prefixes after `query --update`
 

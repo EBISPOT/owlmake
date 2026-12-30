@@ -8,3 +8,8 @@
 1.6 1.6.1 1.7|deleted.ofn|robot kgcl:apply -i terms.ofn --catalog catalog-v001.xml -k "delete EX:0000003" -o deleted.ofn
 1.6 1.6.1 1.7|definition.ofn|robot kgcl:apply -i terms.ofn --catalog catalog-v001.xml -k "remove definition for EX:0000001" -o definition.ofn
 -|synonym.ofn|robot kgcl:apply -i terms.ofn --catalog catalog-v001.xml -k "remove synonym 'a' for EX:0000001" -o synonym.ofn
+1.6 1.6.1 1.7|control.owl|robot convert -i control.ofn -o control.owl
+1.6 1.6.1 1.7|control.owx|robot convert -i control.ofn -o control.owx
+1.6 1.6.1 1.7|digit-prefix.owl|robot --add-prefix '1n: http://example.org/n/' convert -i plain.ofn -o digit-prefix.owl
+1.6 1.6.1 1.7|xml-prefix.owl|robot --add-prefix 'xml: http://example.org/n/' convert -i plain.ofn -o xml-prefix.owl
+1.6 1.6.1 1.7|named.owl|robot --add-prefix '1n: http://example.org/n/' convert -i named.ofn -o named.owl
