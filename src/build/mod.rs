@@ -4979,16 +4979,19 @@ fn is_precious(
 /// one that the run left as it was stays.
 ///
 /// What owlmake makes by its own engines, a mirror or the stage of an import, stays where it
-/// was there before the run (`there_before`).
+/// was there before the run (`there_before`). So does one that the run failed to make, for want
+/// of what it is made from, but for a run that goes on past what fails (`goes_on`).
 pub fn sweep_transients(
     repo: &crate::odk::OdkRepo,
     plan: &Plan,
     goals: &[String],
     there_before: &[String],
+    goes_on: bool,
     dry_run: bool,
 ) {
     let mut removed: Vec<&String> = Vec::new();
     let built = repo.built.lock().unwrap();
+    let failed = repo.failed.lock().unwrap();
     let targets: std::collections::HashSet<&str> =
         plan.prerequisites.iter().chain(&plan.artefacts).filter(|a| !a.missing_rule).map(|a| a.target.as_str()).collect();
     let stays = |target: &String| {
@@ -4999,7 +5002,10 @@ pub fn sweep_transients(
             true => repo.claims.found(target),
             false => repo.folders.is_said_of(target) == Some(true),
         };
-        is_its_own || (crate::emulation::Behaviour::FilesOnTheWayStay.is_reproduced() && repo.claims.has_left(target))
+        let was_not_reached = !goes_on && failed.contains(target) && there_before.contains(target);
+        is_its_own
+            || was_not_reached
+            || (crate::emulation::Behaviour::FilesOnTheWayStay.is_reproduced() && repo.claims.has_left(target))
     };
     // A mirror is claimed as its import's, under a name no file has.
     let mirrors: Vec<String> = plan

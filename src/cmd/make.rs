@@ -1009,7 +1009,10 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
                 build::without_a_rule(t, None),
                 known_targets(&repo, &full_plan)?
             ),
-            Kind::File { needed_by } if args.plan_only => return Err(build::without_a_rule(t, Some(needed_by))),
+            // That a bare build fails for want of one is for that build to say.
+            Kind::File { needed_by } if args.plan_only && !defaulted => {
+                return Err(build::without_a_rule(t, Some(needed_by)))
+            }
             Kind::Unsupported(why) => {
                 bail!("`{t}` is an ODK-infrastructure target owlmake does not run ({why})")
             }
@@ -1028,7 +1031,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         println!("{plan}");
         for (t, kind) in &kinds {
             match kind {
-                Kind::Artefact | Kind::Source => {}
+                Kind::Artefact | Kind::Source | Kind::File { .. } => {}
                 Kind::Steps { .. } => status!("make: `{t}` would run its own steps once what it needs is made"),
                 _ => status!("make: `{t}` would run as a non-artefact target"),
             }
@@ -1315,7 +1318,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // intermediates however the plan classifies them. What a goal needs is none:
     // `all: out.txt` keeps no `out.txt` the build says it removes. A build that failed
     // removes them too.
-    build::sweep_transients(&repo, &full_plan, &goals, &there_before, dry_run);
+    build::sweep_transients(&repo, &full_plan, &goals, &there_before, keep_going, dry_run);
     if let Some(e) = ended_by {
         return Err(e);
     }
@@ -3158,7 +3161,7 @@ fn splice(
     let name = t.replace('-', "_");
     if matches!(name.as_str(), "all" | "prepare_release" | "prepare_release_fast") {
         match release_entry(plan, t) {
-            Some(a) if name == "all" && waits_for_the_others(plan, a) => {
+            Some(a) if name == "all" && waits_for_the_others(repo, plan, a) => {
                 add(out, Goal::Target(a.target.clone()));
                 return Ok(());
             }
@@ -3211,12 +3214,16 @@ fn splice(
 }
 
 /// Whether something `a` needs is on the way to others, so that it is made once the others
-/// are, and nothing of the release is among them.
-fn waits_for_the_others(plan: &Plan, a: &crate::plan::ArtefactPlan) -> bool {
+/// are, and nothing of the release is among them. Where nothing makes one of the others and it
+/// is not there, `a` fails for want of that when its turn comes, with what stands before it made.
+fn waits_for_the_others(repo: &OdkRepo, plan: &Plan, a: &crate::plan::ArtefactPlan) -> bool {
     let is_on_the_way = |need: &String| {
         !plan.is_phony(need) && plan_entry(plan, need).is_some_and(|a| a.intermediate || plan.transient_targets.contains(&a.target))
     };
-    a.needs.iter().any(is_on_the_way) && !a.needs.iter().any(|need| is_artefact(plan, need))
+    let can_be_had = |need: &String| {
+        !matches!(classify(plan, need), Kind::Unknown) || repo.dir.join(need).exists() || is_a_name_alone(plan, need)
+    };
+    a.needs.iter().any(is_on_the_way) && a.needs.iter().all(can_be_had) && !a.needs.iter().any(|need| is_artefact(plan, need))
 }
 
 /// The plan's own target under the release name `t`, spelled as given or with
