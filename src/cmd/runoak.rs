@@ -33,7 +33,7 @@ pub fn main(args: &[String]) -> i32 {
 }
 
 /// The commands that are run.
-pub(crate) const COMMANDS: &[&str] = &["ontology-metadata", "diff", "annotate", "lexmatch", "diff-via-mappings"];
+pub(crate) const COMMANDS: &[&str] = &["ontology-metadata", "diff", "annotate", "lexmatch", "diff-via-mappings", "statistics"];
 
 /// The options that go ahead of any command, each with whether a value follows it.
 const GLOBAL: &[(&str, bool)] = &[("--input", true), ("--stacktrace", false)];
@@ -51,6 +51,7 @@ fn options_of(command: &str) -> &'static [(&'static str, bool)] {
         "annotate" => &[("--matches-whole-text", false), ("--text-file", true), ("--output", true), ("--output-type", true)],
         "lexmatch" => &[("--output", true)],
         "diff-via-mappings" => &[("--other-ontology", true), ("--mapping-input", true), ("--output", true)],
+        "statistics" => &[("--has-prefix", true)],
         _ => &[],
     }
 }
@@ -157,6 +158,10 @@ fn of_a_database(command: &str, input: &str, given: &Given) -> anyhow::Result<()
             let other = given.needed("--other-ontology")?;
             oak::diff_via_mappings::report(input, &other, &given.needed("--mapping-input")?)?
         }
+        "statistics" => match given.options.iter().filter(|(name, _)| name == "--has-prefix").count() {
+            1 => oak::statistics::report(input, &given.needed("--has-prefix")?)?,
+            count => anyhow::bail!("`statistics` is of one `--has-prefix`, and {count} are given"),
+        },
         _ => unreachable!("`{command}` is none of the commands"),
     };
     match given.value("--output") {

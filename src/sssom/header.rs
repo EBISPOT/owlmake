@@ -17,7 +17,7 @@ const INDENT: usize = 2;
 /// for is written as a date; where not `unicode`, a character outside ASCII is written as
 /// its escape.
 pub fn to_yaml(header: &Mapping, is_date: impl Fn(&str) -> bool, unicode: bool) -> String {
-    let mut out = Yaml { text: String::new(), column: 0, unicode };
+    let mut out = Yaml { text: String::new(), column: 0, unicode, sorted: true };
     for (key, value) in header {
         match (key, value) {
             (Value::String(slot), Value::String(date)) if is_date(slot) => {
@@ -26,6 +26,15 @@ pub fn to_yaml(header: &Mapping, is_date: impl Fn(&str) -> bool, unicode: bool) 
             }
             _ => out.entry(key, value, 0),
         }
+    }
+    out.text
+}
+
+/// `document` as YAML, every key where it stands and a character outside ASCII as its escape.
+pub(crate) fn to_yaml_in_order(document: &Mapping) -> String {
+    let mut out = Yaml { text: String::new(), column: 0, unicode: false, sorted: false };
+    for (key, value) in document {
+        out.entry(key, value, 0);
     }
     out.text
 }
@@ -44,6 +53,8 @@ struct Yaml {
     /// The column the next character stands in.
     column: usize,
     unicode: bool,
+    /// Whether the keys of a mapping are put in order.
+    sorted: bool,
 }
 
 impl Yaml {
@@ -91,10 +102,11 @@ impl Yaml {
                     }
                 }
             }
-            // The keys of a mapping are in order.
             Value::Mapping(entries) => {
                 let mut entries: Vec<_> = entries.iter().collect();
-                entries.sort_by_key(|(key, _)| super::value_to_cell(key));
+                if self.sorted {
+                    entries.sort_by_key(|(key, _)| super::value_to_cell(key));
+                }
                 for (i, (key, value)) in entries.into_iter().enumerate() {
                     if i > 0 {
                         self.pad(indent);

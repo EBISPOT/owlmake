@@ -20075,6 +20075,33 @@ fn runoak_diff_via_mappings_compares_the_relations_of_mapped_terms() {
     runoak_refuses(&folder, &[&line[..], &["--intra"]].concat(), "unsupported option `--intra`");
 }
 
+/// What `runoak statistics` of the ODK writes, but for the time of the run: the report has its
+/// day. A mapping to a term counts as one, and the report names no user.
+#[test]
+fn runoak_statistics_counts_the_terms_of_a_prefix() {
+    let folder = runoak_folder("runoak-statistics");
+    let line = ["runoak", "-i", "sqlite:left.owl", "statistics", "--has-prefix", "OBA"];
+    let without_time = |report: &str| -> String {
+        let (time, rest): (Vec<&str>, Vec<&str>) =
+            report.split_inclusive('\n').partition(|line| line.starts_with("  started_at_time: '20"));
+        assert_eq!(time.len(), 1);
+        rest.concat()
+    };
+    for (release, emulated) in [("1.6", &OF_ODK_1_6), ("1.7", &OF_ODK_1_7)] {
+        let written = runoak(&folder, &[&emulated[..], &line].concat());
+        assert_eq!(without_time(&written), without_time(&runoak_recorded(release, "statistics.yml")));
+        assert!(written.contains("T00:00:00'\n"));
+    }
+    let of_iris = "  skos:exactMatch:\n    facet: skos:exactMatch\n    filtered_count: ";
+    let recorded = without_time(&runoak_recorded("1.7", "statistics.yml"));
+    let expected = recorded.replace("  acted_on_behalf_of: root\n", "").replace(&format!("{of_iris}0"), &format!("{of_iris}1"));
+    assert_eq!(expected.len() + "  acted_on_behalf_of: root\n".len(), recorded.len());
+    assert_eq!(without_time(&runoak(&folder, &line)), expected);
+
+    runoak_refuses(&folder, &line[..4], "`statistics` is of one `--has-prefix`, and 0 are given");
+    runoak_refuses(&folder, &[&line[..], &["--group-by-prefix"]].concat(), "unsupported option `--group-by-prefix`");
+}
+
 /// The reference count of a term is the number of classes that refer to it, itself among
 /// them, each once however many properties link it to the term: by a property and the
 /// ones above it, by two that have nothing to do with each other, or as a subclass too.
