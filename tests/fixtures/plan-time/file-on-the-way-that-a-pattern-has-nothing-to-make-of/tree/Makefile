@@ -5,6 +5,7 @@
 IMPORTS = z
 
 out.txt:
+	echo there > g.b
 	echo old > f.c
 	echo old > mirror/z.owl
 	echo old > imports/z_import.owl
