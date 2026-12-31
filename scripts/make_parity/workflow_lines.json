@@ -1,0 +1,108 @@
+{
+ "cl": {"from": "obophenotype/cell-ontology", "at": "afd122b65", "lines": [
+  {"file": "allocate-definitive-ids.yml", "line": "make allocate-definitive-ids"},
+  {"file": "diff.yml", "line": "make IMP=FALSE PAT=FALSE MIR=FALSE cl-base.owl", "env": {"DEFAULT_BRANCH": "${{ github.event.repository.default_branch }}"}},
+  {"file": "qc.yml", "line": "make test IMP=false PAT=false MIR=false", "env": {"ROBOT_JAVA_ARGS": "-Xmx12G", "DEFAULT_BRANCH": "master"}}
+ ]},
+ "oba": {"from": "obophenotype/bio-attribute-ontology", "at": "e316892c8", "lines": [
+  {"file": "dosdp.yml", "line": "make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true ../patterns/definitions.owl"},
+  {"file": "dosdp.yml", "line": "make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false MIR=false"},
+  {"file": "qc.yml", "line": "make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false", "env": {"DEFAULT_BRANCH": "master"}}
+ ]},
+ "ro": {"from": "oborel/obo-relations", "at": "00baebc0e", "lines": [
+  {"file": "qc.yml", "line": "make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false", "env": {"DEFAULT_BRANCH": "master"}},
+  {"file": "template.yml", "line": "make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' merge_template"}
+ ]},
+ "hpo": {"from": "obophenotype/human-phenotype-ontology", "at": "abcc5b026", "lines": [
+  {"file": "deploy.yml", "line": "make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true prepare_release_fast -B"},
+  {"file": "deploy.yml", "line": "make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true hpoa_clean -B"},
+  {"file": "deploy.yml", "line": "make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true hpoa -B"},
+  {"file": "imports.yml", "line": "docker run -v $PWD/../../:/work -w /work/src/ontology -e ROBOT_JAVA_ARGS='-Xmx10G' -e JAVA_OPTS='-Xmx10G' --rm obolibrary/odklite:v1.7 make GITHUB_ACTION=true refresh-imports"},
+  {"file": "imports.yml", "line": "docker run -v $PWD/../../:/work -w /work/src/ontology -e ROBOT_JAVA_ARGS='-Xmx10G' -e JAVA_OPTS='-Xmx10G' --rm obolibrary/odklite:v1.7 make IMP=false IMP_LARGE=false GITHUB_ACTION=true ../patterns/definitions.owl"},
+  {"file": "ontology_diff.yml", "line": "make IMP=FALSE PAT=FALSE MIR=FALSE hp.obo -B"},
+  {"file": "qc.yml", "line": "make no_line_breaks"},
+  {"file": "qc.yml", "line": "make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' qc IMP=false PAT=false", "env": {"DEFAULT_BRANCH": "master"}}
+ ]},
+ "vbo": {"from": "monarch-initiative/vertebrate-breed-ontology", "at": "9676070be", "lines": [
+  {"file": "dadis-initial.yml", "line": "make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true IMP=false MIR=false dadis-transboundary-sync", "env": {"DADIS_API_KEY": "${{ secrets.DADIS_API_KEY }}"}},
+  {"file": "dadis-initial.yml", "line": "make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true IMP=false MIR=false dadis-local-sync", "env": {"DADIS_API_KEY": "${{ secrets.DADIS_API_KEY }}"}},
+  {"file": "qc.yml", "line": "make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false", "env": {"DEFAULT_BRANCH": "master"}}
+ ]},
+ "ecto": {"from": "EnvironmentOntology/environmental-exposure-ontology", "at": "bccfb90b0", "lines": [
+  {"file": "qc.yml", "line": "make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false", "env": {"DEFAULT_BRANCH": "master"}}
+ ]},
+ "mondo": {"from": "monarch-initiative/mondo", "at": "fb49f93ed", "lines": [
+  {"file": "diff.yaml", "line": "make IMP=false PAT=false MIR=false GITHUB_ACTION=true all_release_reports"},
+  {"file": "docs.yaml", "line": "make pattern_docs -B"},
+  {"file": "external_content.yaml", "line": "make GITHUB_ACTION=true IMP=false PAT=false update-external-content-incl-rare -B"},
+  {"file": "external_content.yaml", "line": "make GITHUB_ACTION=true IMP=false PAT=false test -B", "env": {"DEFAULT_BRANCH": "master"}},
+  {"file": "github-issue-stats.yml", "line": "make github-issue-stats FROM_DATE=${{ inputs.from_date }} TO_DATE=${{ inputs.to_date }}", "env": {"GITHUB_TOKEN": "${{ secrets.GITHUB_TOKEN }}"}},
+  {"file": "github-issue-stats.yml", "line": "make github-issue-stats", "env": {"GITHUB_TOKEN": "${{ secrets.GITHUB_TOKEN }}"}},
+  {"file": "main.yaml", "line": "make NORM"},
+  {"file": "merge_template.yml", "line": "make GITHUB_ACTION=true IMP=false PAT=false update-doid-mappings -B"},
+  {"file": "merge_template.yml", "line": "make GITHUB_ACTION=true IMP=false PAT=false update-ordo-mappings -B"},
+  {"file": "merge_template.yml", "line": "make GITHUB_ACTION=true IMP=false PAT=false update-omim-mappings -B"},
+  {"file": "merge_template.yml", "line": "make GITHUB_ACTION=true IMP=false PAT=false update-ncit-mappings -B"},
+  {"file": "merge_template.yml", "line": "make GITHUB_ACTION=true IMP=false PAT=false update-icd10cm-mappings -B"},
+  {"file": "merge_template.yml", "line": "make GITHUB_ACTION=true IMP=false PAT=false update-icd10who-mappings -B"},
+  {"file": "obsoletes.yaml", "line": "make GITHUB_ACTION=true IMP=false PAT=false update_deprecated_mappings -B"},
+  {"file": "obsoletes.yaml", "line": "make GITHUB_ACTION=true IMP=false PAT=false test -B"},
+  {"file": "omim-genes.yaml", "line": "make GITHUB_ACTION=true IMP=false PAT=false update-omim-genes -B"},
+  {"file": "subclass.yaml", "line": "make GITHUB_ACTION=true IMP=false PAT=false update-subclass-sync -B"},
+  {"file": "synonyms.yaml", "line": "make GITHUB_ACTION=true IMP=false PAT=false update-synonyms-sync -B"},
+  {"file": "translations.yaml", "line": "make GITHUB_ACTION=true IMP=false PAT=false update-mondo-japanese-translation -B"},
+  {"file": "translations.yaml", "line": "make GITHUB_ACTION=true IMP=false PAT=false validate-translations"},
+  {"file": "update-redundant-status.yaml", "line": "make GITHUB_ACTION=true IMP=false PAT=false MIR=false remove_redundant_subclass_annotations -B"},
+  {"file": "update-redundant-status.yaml", "line": "make GITHUB_ACTION=true IMP=false PAT=false MIR=false add_redundant_subclass_annotations -B"},
+  {"file": "update-redundant-status.yaml", "line": "make GITHUB_ACTION=true IMP=false PAT=false MIR=false NORM"},
+  {"file": "update-redundant-status.yaml", "line": "make GITHUB_ACTION=true IMP=false PAT=false MIR=false test -B"},
+  {"file": "update-stats-mondo-web.yaml", "line": "make all-metrics-tables"}
+ ]},
+ "upheno": {"from": "obophenotype/upheno", "at": "758c1e431", "lines": [
+  {"file": "qc.yml", "line": "make prepare_dosdp_patterns_for_generation"},
+  {"file": "qc.yml", "line": "make IMP=false MIR=false test", "env": {"DEFAULT_BRANCH": "master", "ROBOT_JAVA_ARGS": "-Xmx12G"}}
+ ]},
+ "zp": {"from": "obophenotype/zebrafish-phenotype-ontology", "at": "0044473b5", "lines": [
+  {"file": "qc.yml", "line": "make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false", "env": {"DEFAULT_BRANCH": "master"}},
+  {"file": "release.yml", "line": "make TODAY=${{ steps.date.outputs.date }} IMP=false PAT=false MIR=false COMP=false prepare_release_fast", "env": {"ROBOT_JAVA_ARGS": "-Xmx10G", "JAVA_OPTS": "-Xmx10G"}},
+  {"file": "release.yml", "line": "make zfin_exports", "env": {"ROBOT_JAVA_ARGS": "-Xmx10G", "JAVA_OPTS": "-Xmx10G"}},
+  {"file": "zfin-update.yml", "line": "make refresh_zfin_data", "env": {"ROBOT_JAVA_ARGS": "-Xmx10G", "JAVA_OPTS": "-Xmx10G"}},
+  {"file": "zfin-update.yml", "line": "make -B zp_labels.csv", "env": {"ROBOT_JAVA_ARGS": "-Xmx10G", "JAVA_OPTS": "-Xmx10G"}},
+  {"file": "zfin-update.yml", "line": "make IMP=false PAT=true MIR=false COMP=false zp_pipeline_prepare_data", "env": {"ROBOT_JAVA_ARGS": "-Xmx10G", "JAVA_OPTS": "-Xmx10G"}},
+  {"file": "zfin-update.yml", "line": "make IMP=false PAT=true MIR=false COMP=true templates patterns", "env": {"ROBOT_JAVA_ARGS": "-Xmx10G", "JAVA_OPTS": "-Xmx10G"}},
+  {"file": "zfin-update.yml", "line": "make IMP=true PAT=false MIR=true COMP=false refresh-merged", "env": {"ROBOT_JAVA_ARGS": "-Xmx10G", "JAVA_OPTS": "-Xmx10G"}},
+  {"file": "zfin-update.yml", "line": "make IMP=false PAT=true MIR=false COMP=true patterns", "env": {"ROBOT_JAVA_ARGS": "-Xmx10G", "JAVA_OPTS": "-Xmx10G"}},
+  {"file": "zfin-update.yml", "line": "make IMP=false PAT=false MIR=false test", "env": {"ROBOT_JAVA_ARGS": "-Xmx10G", "JAVA_OPTS": "-Xmx10G"}}
+ ]},
+ "uberon": {"from": "obophenotype/uberon", "at": "edc9de075", "lines": [
+  {"file": "allocate-definitive-ids.yml", "line": "make allocate-definitive-ids"},
+  {"file": "check-modified-inferences.yml", "line": "make all_robot_plugins"},
+  {"file": "diff.yml", "line": "make BRI=false MIR=false PAT=false IMP=false COMP=true uberon-base.owl", "env": {"DEFAULT_BRANCH": "${{ github.event.repository.default_branch }}"}},
+  {"file": "qc.yml", "line": "make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GH_ACTION=true BRI=true MIR=false IMP=false test > TESTLOG.log", "env": {"DEFAULT_BRANCH": "master", "ROBOT_JAVA_ARGS": "-Xmx6G"}},
+  {"file": "subset_report.yml", "line": "docker run -v $PWD/../../:/work -w /work/src/ontology -e ROBOT_JAVA_ARGS='-Xmx9G' -e JAVA_OPTS='-Xmx9G' --rm obolibrary/odklite make BRI=false MIR=false PAT=false IMP=false subsets/human-view.owl subsets/mouse-view.owl > TESTLOG.log", "env": {"STATUS": 1}}
+ ]},
+ "efo": {"from": "EBISPOT/efo", "at": "00dd3dc2d", "lines": [
+  {"file": "allocate-definitive-ids.yml", "line": "make imports/mondo_import.owl", "env": {"ROBOT_PLUGINS_DIRECTORY": "/tools/robot-plugins"}},
+  {"file": "allocate-definitive-ids.yml", "line": "make allocate-definitive-ids ROBOT=\"robot --catalog catalog-v001.xml\"", "env": {"ROBOT_PLUGINS_DIRECTORY": "/tools/robot-plugins"}},
+  {"file": "qc.yml", "line": "make mirror/mondo.owl"},
+  {"file": "qc.yml", "line": "make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' ROBOT_JAVA_ARGS=-Xmx6g gh_actions", "env": {"DEFAULT_BRANCH": "master"}},
+  {"file": "release-notes-check.yml", "line": "make ROBOT_JAVA_ARGS=-Xmx6G imports/mondo_import.owl"},
+  {"file": "release-notes-check.yml", "line": "make ROBOT_JAVA_ARGS=-Xmx6G build/efo.owl"},
+  {"file": "release-notes-check.yml", "line": "make ROBOT_JAVA_ARGS=-Xmx6G all_reports label_synonym_dup_check"},
+  {"file": "release-notes-check.yml", "line": "make ROBOT_JAVA_ARGS=-Xmx6G release_notes PREVIOUS_VERSION=\"$PREV_VERSION\" RELEASE_DATE=\"$RELEASE_DATE\""}
+ ]},
+ "pato": {"from": "pato-ontology/pato", "at": "5c883f50b", "lines": [
+  {"file": "build.yml", "line": "make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true prepare_release_fast"},
+  {"file": "diff.yml", "line": "make IMP=FALSE PAT=FALSE MIR=FALSE pato.owl"},
+  {"file": "imports.yaml", "line": "make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true refresh-imports"},
+  {"file": "imports.yaml", "line": "make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true recreate-components"},
+  {"file": "qc.yml", "line": "make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false", "env": {"DEFAULT_BRANCH": "master"}}
+ ]},
+ "maxo": {"from": "monarch-initiative/MAxO", "at": "f32b31b29", "lines": [
+  {"file": "qc.yml", "line": "make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false", "env": {"DEFAULT_BRANCH": "master"}}
+ ]},
+ "lsdao": {"from": "EBISPOT/lsdao", "at": "830c437c0", "lines": [
+  {"file": "main.yml", "line": "./run.sh make all"},
+  {"file": "qc.yml", "line": "make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false", "env": {"DEFAULT_BRANCH": "main"}}
+ ]}
+}

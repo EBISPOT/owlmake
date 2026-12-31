@@ -75,6 +75,43 @@ On 2699d231:
 
 `both` and `int` came out whole on it (4,752 and 3,640), as did `way` (3,132); `asks` 12,264 and `nor` 1,852.
 
+## The sets of `run_values.py`
+
+What a run names on its command line, has in its environment and asks for. `build_run_values.py` builds these the same
+three ways, with the environment of each run its own. It tells a target that was refused before anything was written
+(`refused`) from one that failed after (`stops`) and from a Makefile no plan was written of (`no-plan`), and counts apart
+the builds that fail on both sides (`fails`).
+
+```sh
+cd <repo>/scripts/make_parity
+python3 run_values.py                                                                      # the sets
+python3 build_run_values.py run origin --om <repo>/target/fast/om --into origin.new.json
+python3 build_run_values.py run halves --every 4 --om <repo>/target/fast/om --into halves.new.json
+python3 build_run_values.py count origin.new.json origin.old.json                          # beside another binary's results
+python3 build_run_values.py list origin.new.json files                                     # which, and what differs
+python3 build_run_values.py show origin half/both V=1 --om <repo>/target/fast/om --plan    # one run, with the plan
+```
+
+The table of what came out as make's is taken with these scripts and follows.
+
+`files` and `silent` are what must not grow: the build says nothing. The 544 of `one-file` are files on the way that make
+keeps or removes otherwise (#1293). What is refused, and why, is in #1294.
+
+## The lines of the workflows
+
+`workflow_lines.json` holds the 78 `make` lines of the workflows of fourteen repositories, as they write them.
+`workflow_lines.py` says each with `om make -n` from the plan alone, in a bare environment and in a GitHub runner's, and
+compares two binaries by the exit status and by what is printed. Run both on one day: some lines print the date.
+
+```sh
+python3 workflow_lines.py run OM REPOS new && python3 workflow_lines.py run OM.OLD REPOS old
+python3 workflow_lines.py compare old new                                                  # 156 runs, … differ
+python3 workflow_lines.py collect REPOS                                                    # what the workflows have since
+```
+
+REPOS holds a checkout of each under its name in the file, as for `plans.sh`. One line fails in both environments: RO's
+`merge_template`, which RO has no rule for.
+
 ## A mirror's rule and `MIR`
 
 A run with `MIR=false` has one of two mirrors, and the plan says which:
