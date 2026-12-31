@@ -94,8 +94,8 @@ fn an_emulated_release_has_the_faults_of_its_tools() {
 
 /// Without emulation each command writes the correct result, which is none of the tools'.
 /// The two files with a character XML has not are refused, by the character, a mapping set
-/// whose header states a key twice, by the key, and an OBO file with a date there is not, by
-/// the date.
+/// whose header states a key twice, by the key, an OBO file with a date there is not, by the
+/// date, and an `rdfs:Class` under `--strict`, by the statement.
 #[test]
 fn nothing_emulated_has_none_of_the_faults() {
     let mut wrong = Vec::new();
@@ -105,6 +105,7 @@ fn nothing_emulated_has_none_of_the_faults() {
             let named = [
                 "no XML document can hold the character U+0001",
                 "duplicate entry with key \"A\"",
+                "<http://example.org/B> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2000/01/rdf-schema#Class>.",
                 "the header date is no date of the form dd:MM:yyyy HH:mm: 32:13:2020 10:11",
             ];
             assert!(named.iter().any(|named| said.contains(named)), "`{}`: {said}", case.command);
@@ -290,6 +291,56 @@ fn a_refused_obo_file_is_not_there() {
             .unwrap();
         assert!(!ran.status.success() && String::from_utf8_lossy(&ran.stderr).contains("multiple name tags"));
         assert_eq!(std::fs::metadata(&written).ok().map(|file| file.len()), left, "{emulated:?}");
+    }
+}
+
+/// What is written in Manchester syntax, Turtle and OWL/XML without emulation reads back as
+/// the ontology it was written of, each statement with its annotations. An address with a
+/// space in it reads back with a `%20`.
+#[test]
+fn what_nothing_emulated_writes_reads_back() {
+    let axioms = |of: &Path| {
+        let out = scratch::dir().join("emulation-read-back.ofn");
+        let ran = Command::new(env!("CARGO_BIN_EXE_om")).args(["convert", "-i"]).arg(of).arg("-o").arg(&out).output().unwrap();
+        assert!(ran.status.success(), "{}: {}", of.display(), String::from_utf8_lossy(&ran.stderr));
+        // A document of these syntaxes declares the entities of the vocabulary it uses.
+        let of_the_vocabulary = ["(AnnotationProperty(rdfs:", "(Datatype(rdf:"];
+        let is_an_axiom = |line: &&str| {
+            line.starts_with(|c: char| c.is_ascii_uppercase())
+                && !line.starts_with("Prefix(")
+                && !of_the_vocabulary.iter().any(|entity| line.contains(entity))
+        };
+        let document = std::fs::read_to_string(out).unwrap().replace("/a b>", "/a%20b>").replace("/b c>", "/b%20c>");
+        document.lines().filter(is_an_axiom).map(String::from).collect::<Vec<_>>()
+    };
+    for file in [
+        "manchester-annotations.omn",
+        "manchester-inverse.omn",
+        "manchester-individuals.omn",
+        "addresses.omn",
+        "addresses.owx",
+        "addresses.ttl",
+    ] {
+        let input = fixture().join("inputs").join(file).with_extension("ofn");
+        assert_eq!(axioms(&fixture().join("owlmake").join(file)), axioms(&input), "{file}");
+    }
+}
+
+/// What a format has no place for is named: how many axioms of which kind, and the first.
+#[test]
+fn what_a_format_has_no_place_for_is_named() {
+    for (input, output, said) in [
+        ("graph-definitions.ofn", "json", "leaves out 4 axiom(s): 4 EquivalentClasses (first: EquivalentClasses(<http://example.org/A> "),
+        ("graph-parents.ofn", "json", "leaves out a part of 1 axiom(s) (first: SubClassOf(<http://example.org/D> "),
+        ("graph-labels.ofn", "json", "leaves out the language or the datatype of 7 value(s)"),
+        ("graph-inverse.ofn", "json", "leaves out 1 axiom(s): 1 ObjectPropertyDomain (first: ObjectPropertyDomain(ObjectInverseOf("),
+        ("addresses.ofn", "ttl", "cannot hold the address <http://example.org/b c>; it is written as <http://example.org/b%20c>"),
+    ] {
+        let out = scratch::dir().join(format!("emulation-named.{output}"));
+        let input = fixture().join("inputs").join(input);
+        let ran = Command::new(env!("CARGO_BIN_EXE_om")).args(["convert", "-i"]).arg(&input).arg("-o").arg(&out).output().unwrap();
+        let stderr = String::from_utf8_lossy(&ran.stderr);
+        assert!(ran.status.success() && stderr.contains(said), "{}: {stderr}", input.display());
     }
 }
 

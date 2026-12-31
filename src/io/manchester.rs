@@ -105,9 +105,11 @@ fn axioms_of(
     text: &str,
     cfg: ParserConfiguration<RcStr>,
 ) -> std::result::Result<(InOrder, horned_owl::curie::PrefixMapping), horned_owl::error::HornedError> {
-    let (text, declared) = with_annotated_declarations_apart(text);
+    let (text, inverses) = with_inverses_apart(text);
+    let (text, declared) = with_annotated_declarations_apart(&text);
     let (read, prefixes): (InOrder, _) = horned_owl::io::omn::read(with_bare_classes_apart(&text).as_bytes(), cfg)?;
-    Ok((InOrder(as_declared(read, &declared, &prefixes)), prefixes))
+    let read = InOrder(as_declared(read, &declared, &prefixes));
+    Ok((InOrder(of_inverses(read, &inverses, &prefixes)), prefixes))
 }
 
 /// Refuse a document that uses a name nothing says is of the kind it is used as.
@@ -732,6 +734,119 @@ fn declaration(keyword: &str, iri: horned_owl::model::IRI<RcStr>) -> Component<R
         "Datatype:" => Component::DeclareDatatype(m::DeclareDatatype(m::Datatype(iri))),
         _ => Component::DeclareNamedIndividual(m::DeclareNamedIndividual(m::NamedIndividual(iri))),
     }
+}
+
+/// The namespace of the properties that stand for the inverse of one.
+const INVERSE: &str = "urn:owlmake:inverse#";
+
+/// `text` with a property of its own ([`INVERSE`]) for each `inverse (p)` that an
+/// `InverseOf:` section names, or whose frame has one, where the parser takes a name alone:
+/// `ObjectProperty: inverse (p) InverseOf: q` is `ObjectProperty: inverse (p)
+/// ObjectProperty: <urn:owlmake:inverse#0> InverseOf: q ObjectProperty: inverse (p)`. With
+/// it come the names of the properties whose inverses they stand for, by their numbers.
+///
+/// Every line keeps its number.
+fn with_inverses_apart(text: &str) -> (String, Vec<String>) {
+    // What ends a frame: another one, or an axiom that stands in none.
+    const OPENS: [&str; 13] = [
+        "Class:", "ObjectProperty:", "DataProperty:", "AnnotationProperty:", "Datatype:", "Individual:", "Rule:",
+        "EquivalentClasses:", "DisjointClasses:", "EquivalentProperties:", "DisjointProperties:", "SameIndividual:",
+        "DifferentIndividuals:",
+    ];
+    let tokens = tokens(text);
+    let word = |i: usize| tokens.get(i).map_or("", |&(_, s, e)| &text[s..e]);
+    let is = |i: usize, keyword: &str| {
+        matches!(tokens.get(i), Some((Token::Word, ..))) && word(i).eq_ignore_ascii_case(keyword)
+    };
+    // The name in the `inverse (p)`, or the `inverse p`, at `i`, and where what is written ends.
+    let inverse = |i: usize| match (is(i, "inverse"), word(i + 1), word(i + 3)) {
+        (true, "(", ")") => Some((word(i + 2), i + 4)),
+        (true, name, _) if !name.is_empty() && name != "(" => Some((name, i + 2)),
+        _ => None,
+    };
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0usize;
+    let mut names: Vec<String> = Vec::new();
+    // What the frame is of, where that is an inverse: its name, and how it is written.
+    let mut subject: Option<(&str, &str)> = None;
+    let mut i = 0usize;
+    while i < tokens.len() {
+        if OPENS.iter().any(|keyword| is(i, keyword)) {
+            let of = inverse(i + 1).filter(|_| is(i, "ObjectProperty:"));
+            subject = of.map(|(name, end)| (name, &text[tokens[i + 1].1..tokens[end - 1].2]));
+        }
+        if !is(i, "InverseOf:") {
+            i += 1;
+            continue;
+        }
+        if let Some((name, _)) = subject {
+            out.push_str(&text[last..tokens[i].1]);
+            out.push_str(&format!("ObjectProperty: <{INVERSE}{}> ", names.len()));
+            last = tokens[i].1;
+            names.push(name.to_string());
+        }
+        let mut at = i + 1;
+        loop {
+            let item = end_of_annotations(at, &word, &mut |_| {});
+            let end = match inverse(item) {
+                Some((name, end)) => {
+                    out.push_str(&text[last..tokens[item].1]);
+                    out.push_str(&format!("<{INVERSE}{}>", names.len()));
+                    out.extend(text[tokens[item].1..tokens[end - 1].2].chars().filter(|&c| c == '\n'));
+                    last = tokens[end - 1].2;
+                    names.push(name.to_string());
+                    end
+                }
+                None => item + 1,
+            };
+            at = end + 1;
+            if word(end) != "," {
+                i = end;
+                break;
+            }
+        }
+        if let Some((_, written)) = subject {
+            let end = tokens.get(i).map_or(text.len(), |token| token.1);
+            out.push_str(&text[last..end]);
+            out.push_str(&format!(" ObjectProperty: {} ", written.replace('\n', " ")));
+            last = end;
+        }
+    }
+    out.push_str(&text[last..]);
+    (out, names)
+}
+
+/// The axioms `read` from a document of [`with_inverses_apart`], with the inverse of each of
+/// `names` for the property that stands for it, which has no declaration.
+fn of_inverses(
+    read: InOrder,
+    names: &[String],
+    prefixes: &horned_owl::curie::PrefixMapping,
+) -> Vec<AnnotatedComponent<RcStr>> {
+    if names.is_empty() {
+        return read.0;
+    }
+    let build = Build::new_rc();
+    let named = |iri: &str| iri.strip_prefix(INVERSE).and_then(|at| at.parse::<usize>().ok()).and_then(|at| names.get(at));
+    let of = |ope: OPE<RcStr>| match &ope {
+        OPE::ObjectProperty(p) => named(p.0.as_ref())
+            .map(|name| OPE::InverseObjectProperty(build.object_property(resolve_name(prefixes, name))))
+            .unwrap_or(ope),
+        OPE::InverseObjectProperty(_) => ope,
+    };
+    let stands_for_one = |ac: &AnnotatedComponent<RcStr>| {
+        matches!(&ac.component, Component::DeclareObjectProperty(p) if named(p.0 .0.as_ref()).is_some())
+    };
+    read.into_iter()
+        .filter(|ac| !stands_for_one(ac))
+        .map(|ac| match ac.component {
+            Component::InverseObjectProperties(InverseObjectProperties(p, q)) => AnnotatedComponent {
+                component: Component::InverseObjectProperties(InverseObjectProperties(of(p), of(q))),
+                ann: ac.ann,
+            },
+            _ => ac,
+        })
+        .collect()
 }
 
 /// The namespace of the classes that stand for an entity whose declaration is annotated.
