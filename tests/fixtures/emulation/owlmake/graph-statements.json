@@ -1,0 +1,65 @@
+{
+  "graphs" : [ {
+    "id" : "http://example.org/o.owl",
+    "nodes" : [ {
+      "id" : "http://example.org/A",
+      "type" : "CLASS",
+      "meta" : {
+        "basicPropertyValues" : [ {
+          "pred" : "http://example.org/note",
+          "val" : "noted",
+          "xrefs" : [ "EX:1" ]
+        } ]
+      }
+    }, {
+      "id" : "http://example.org/B",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/r",
+      "type" : "PROPERTY",
+      "propertyType" : "OBJECT"
+    }, {
+      "id" : "http://example.org/s",
+      "type" : "PROPERTY",
+      "propertyType" : "OBJECT"
+    }, {
+      "id" : "http://example.org/size",
+      "type" : "PROPERTY",
+      "propertyType" : "DATA"
+    }, {
+      "id" : "http://example.org/width",
+      "type" : "PROPERTY",
+      "propertyType" : "DATA"
+    }, {
+      "id" : "http://example.org/note",
+      "type" : "PROPERTY",
+      "propertyType" : "ANNOTATION"
+    }, {
+      "id" : "http://example.org/remark",
+      "type" : "PROPERTY",
+      "propertyType" : "ANNOTATION"
+    }, {
+      "id" : "_:genid2147483648",
+      "meta" : {
+        "comments" : [ "unnamed" ]
+      }
+    } ],
+    "edges" : [ {
+      "sub" : "_:genid2147483648",
+      "pred" : "type",
+      "obj" : "http://example.org/A"
+    }, {
+      "sub" : "http://example.org/width",
+      "pred" : "subPropertyOf",
+      "obj" : "http://example.org/size"
+    }, {
+      "sub" : "http://example.org/note",
+      "pred" : "subPropertyOf",
+      "obj" : "http://example.org/remark"
+    } ],
+    "domainRangeAxioms" : [ {
+      "predicateId" : "http://example.org/size",
+      "domainClassIds" : [ "http://example.org/A" ]
+    } ]
+  } ]
+}

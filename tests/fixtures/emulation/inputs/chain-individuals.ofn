@@ -1,0 +1,14 @@
+Prefix(:=<http://x/>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(efo:=<http://www.ebi.ac.uk/efo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Ontology(<http://x/chain.owl>
+
+SubObjectPropertyOf(obo:RO_0004027 efo:EFO_0000784)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0004027 obo:BFO_0000050) obo:RO_0004027)
+InverseObjectProperties(efo:EFO_0000784 efo:EFO_0000785)
+ObjectPropertyAssertion(obo:RO_0004027 :blepharitis :eyelid)
+ObjectPropertyAssertion(obo:BFO_0000050 :eyelid :head)
+ClassAssertion(:Head :head)
+EquivalentClasses(:HeadDisorder ObjectSomeValuesFrom(efo:EFO_0000784 :Head))
+)

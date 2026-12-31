@@ -1,0 +1,112 @@
+Prefix(:=<http://x/o.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x/o.owl>
+
+Declaration(Class(<http://x/c#A>))
+Declaration(Class(<http://x/c#B>))
+Declaration(Class(<http://x/c#C>))
+Declaration(Class(<http://x/c#D>))
+Declaration(Class(<http://x/c#Def0>))
+Declaration(Class(<http://x/c#Def1>))
+Declaration(Class(<http://x/c#Def2>))
+Declaration(Class(<http://x/c#Def3>))
+Declaration(Class(<http://x/c#Def4>))
+Declaration(Class(<http://x/c#E>))
+Declaration(Class(<http://x/c#F>))
+Declaration(Class(<http://x/c#Ran>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/RO_0002902>))
+Declaration(ObjectProperty(<http://www.ebi.ac.uk/efo/EFO_0000886>))
+Declaration(ObjectProperty(<http://x/overlaps>))
+Declaration(ObjectProperty(<http://x/part_of>))
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://www.ebi.ac.uk/efo/EFO_0000886> (<http://www.ebi.ac.uk/efo/EFO_0000886>)
+
+SubObjectPropertyOf(<http://www.ebi.ac.uk/efo/EFO_0000886> <http://purl.obolibrary.org/obo/RO_0002902>)
+InverseObjectProperties(<http://www.ebi.ac.uk/efo/EFO_0000886> <http://x/overlaps>)
+
+# Object Property: <http://x/overlaps> (<http://x/overlaps>)
+
+InverseObjectProperties(<http://x/overlaps> <http://x/part_of>)
+
+# Object Property: <http://x/part_of> (<http://x/part_of>)
+
+ObjectPropertyRange(<http://x/part_of> <http://x/c#Ran>)
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://x/c#A> (<http://x/c#A>)
+
+SubClassOf(<http://x/c#A> owl:Thing)
+SubClassOf(<http://x/c#A> ObjectSomeValuesFrom(<http://www.ebi.ac.uk/efo/EFO_0000886> <http://x/c#F>))
+SubClassOf(<http://x/c#A> ObjectAllValuesFrom(<http://x/part_of> <http://x/c#Def0>))
+
+# Class: <http://x/c#B> (<http://x/c#B>)
+
+SubClassOf(<http://x/c#B> <http://x/c#Def4>)
+SubClassOf(<http://x/c#B> ObjectSomeValuesFrom(<http://x/part_of> <http://x/c#E>))
+
+# Class: <http://x/c#C> (<http://x/c#C>)
+
+SubClassOf(<http://x/c#C> <http://x/c#Def2>)
+SubClassOf(<http://x/c#C> ObjectSomeValuesFrom(<http://x/overlaps> <http://x/c#F>))
+
+# Class: <http://x/c#D> (<http://x/c#D>)
+
+SubClassOf(<http://x/c#D> owl:Thing)
+SubClassOf(<http://x/c#D> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/RO_0002902> <http://x/c#F>))
+
+# Class: <http://x/c#Def0> (<http://x/c#Def0>)
+
+EquivalentClasses(<http://x/c#Def0> ObjectSomeValuesFrom(<http://www.ebi.ac.uk/efo/EFO_0000886> <http://x/c#A>))
+SubClassOf(<http://x/c#Def0> owl:Thing)
+
+# Class: <http://x/c#Def1> (<http://x/c#Def1>)
+
+SubClassOf(<http://x/c#Def1> owl:Thing)
+
+# Class: <http://x/c#Def2> (<http://x/c#Def2>)
+
+EquivalentClasses(<http://x/c#Def2> ObjectSomeValuesFrom(<http://x/overlaps> <http://x/c#F>))
+SubClassOf(<http://x/c#Def2> <http://x/c#Ran>)
+
+# Class: <http://x/c#Def3> (<http://x/c#Def3>)
+
+EquivalentClasses(<http://x/c#Def3> ObjectSomeValuesFrom(<http://x/overlaps> <http://x/c#B>))
+SubClassOf(<http://x/c#Def3> <http://x/c#Def1>)
+SubClassOf(<http://x/c#Def3> <http://x/c#Ran>)
+
+# Class: <http://x/c#Def4> (<http://x/c#Def4>)
+
+EquivalentClasses(<http://x/c#Def4> ObjectSomeValuesFrom(<http://www.ebi.ac.uk/efo/EFO_0000886> <http://x/c#E>))
+SubClassOf(<http://x/c#Def4> owl:Thing)
+
+# Class: <http://x/c#E> (<http://x/c#E>)
+
+SubClassOf(<http://x/c#E> owl:Thing)
+SubClassOf(<http://x/c#E> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/RO_0002902> <http://x/c#F>))
+
+# Class: <http://x/c#F> (<http://x/c#F>)
+
+SubClassOf(<http://x/c#F> owl:Thing)
+
+# Class: <http://x/c#Ran> (<http://x/c#Ran>)
+
+SubClassOf(<http://x/c#Ran> owl:Thing)
+
+
+SubClassOf(ObjectSomeValuesFrom(<http://x/overlaps> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/RO_0002902> <http://x/c#E>)) <http://x/c#Def1>)
+SubObjectPropertyOf(ObjectPropertyChain(<http://purl.obolibrary.org/obo/RO_0002902> <http://purl.obolibrary.org/obo/RO_0002902> <http://purl.obolibrary.org/obo/RO_0002902>) <http://x/part_of>)
+SubObjectPropertyOf(ObjectPropertyChain(<http://purl.obolibrary.org/obo/RO_0002902> <http://www.ebi.ac.uk/efo/EFO_0000886>) <http://purl.obolibrary.org/obo/RO_0002902>)
+)

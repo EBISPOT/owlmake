@@ -1,0 +1,41 @@
+{
+  "graphs" : [ {
+    "id" : "http://example.org/o.owl",
+    "meta" : {
+      "basicPropertyValues" : [ {
+        "pred" : "http://www.w3.org/2000/01/rdf-schema#seeAlso",
+        "val" : "_:genid2147483648"
+      } ]
+    },
+    "nodes" : [ {
+      "id" : "http://example.org/A",
+      "type" : "CLASS",
+      "meta" : {
+        "basicPropertyValues" : [ {
+          "pred" : "http://www.w3.org/2000/01/rdf-schema#seeAlso",
+          "val" : "_:genid2147483648"
+        } ]
+      }
+    }, {
+      "id" : "http://example.org/B",
+      "type" : "CLASS"
+    }, {
+      "id" : "_:genid2147483648"
+    } ],
+    "edges" : [ {
+      "sub" : "http://example.org/A",
+      "pred" : "is_a",
+      "obj" : "http://example.org/B",
+      "meta" : {
+        "basicPropertyValues" : [ {
+          "pred" : "http://www.w3.org/2000/01/rdf-schema#seeAlso",
+          "val" : "_:genid2147483648"
+        } ]
+      }
+    }, {
+      "sub" : "_:genid2147483648",
+      "pred" : "type",
+      "obj" : "http://example.org/A"
+    } ]
+  } ]
+}

@@ -1,0 +1,121 @@
+Prefix(:=<http://x/o.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x/o.owl>
+
+Declaration(Class(<http://x/c#A>))
+Declaration(Class(<http://x/c#B>))
+Declaration(Class(<http://x/c#C>))
+Declaration(Class(<http://x/c#D>))
+Declaration(Class(<http://x/c#Def0>))
+Declaration(Class(<http://x/c#Def1>))
+Declaration(Class(<http://x/c#Def2>))
+Declaration(Class(<http://x/c#Def3>))
+Declaration(Class(<http://x/c#Dom>))
+Declaration(Class(<http://x/c#E>))
+Declaration(Class(<http://x/c#F>))
+Declaration(Class(<http://x/c#G>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/BFO_0000058>))
+Declaration(ObjectProperty(<http://www.ebi.ac.uk/efo/EFO_0000987>))
+Declaration(ObjectProperty(<http://x/ej>))
+Declaration(ObjectProperty(<http://x/q>))
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://purl.obolibrary.org/obo/BFO_0000058> (<http://purl.obolibrary.org/obo/BFO_0000058>)
+
+EquivalentObjectProperties(<http://purl.obolibrary.org/obo/BFO_0000058> <http://x/q>)
+SubObjectPropertyOf(<http://purl.obolibrary.org/obo/BFO_0000058> <http://x/q>)
+InverseObjectProperties(<http://purl.obolibrary.org/obo/BFO_0000058> <http://x/ej>)
+
+# Object Property: <http://www.ebi.ac.uk/efo/EFO_0000987> (<http://www.ebi.ac.uk/efo/EFO_0000987>)
+
+InverseObjectProperties(<http://www.ebi.ac.uk/efo/EFO_0000987> <http://x/q>)
+ObjectPropertyDomain(<http://www.ebi.ac.uk/efo/EFO_0000987> <http://x/c#Dom>)
+
+# Object Property: <http://x/ej> (<http://x/ej>)
+
+SubObjectPropertyOf(<http://x/ej> <http://purl.obolibrary.org/obo/BFO_0000058>)
+SubObjectPropertyOf(<http://x/ej> <http://x/q>)
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://x/c#A> (<http://x/c#A>)
+
+SubClassOf(<http://x/c#A> <http://x/c#Def1>)
+SubClassOf(<http://x/c#A> <http://x/c#Def2>)
+SubClassOf(<http://x/c#A> <http://x/c#Dom>)
+SubClassOf(<http://x/c#A> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/BFO_0000058> <http://x/c#G>))
+
+# Class: <http://x/c#B> (<http://x/c#B>)
+
+SubClassOf(<http://x/c#B> <http://x/c#Def3>)
+SubClassOf(<http://x/c#B> ObjectSomeValuesFrom(<http://x/ej> <http://x/c#C>))
+
+# Class: <http://x/c#C> (<http://x/c#C>)
+
+SubClassOf(<http://x/c#C> <http://x/c#Def2>)
+SubClassOf(<http://x/c#C> <http://x/c#Dom>)
+SubClassOf(<http://x/c#C> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/BFO_0000058> <http://x/c#E>))
+
+# Class: <http://x/c#D> (<http://x/c#D>)
+
+SubClassOf(<http://x/c#D> <http://x/c#Def2>)
+SubClassOf(<http://x/c#D> <http://x/c#Dom>)
+SubClassOf(<http://x/c#D> ObjectSomeValuesFrom(ObjectInverseOf(<http://x/q>) <http://x/c#F>))
+
+# Class: <http://x/c#Def0> (<http://x/c#Def0>)
+
+EquivalentClasses(<http://x/c#Def0> ObjectSomeValuesFrom(ObjectInverseOf(<http://x/ej>) <http://x/c#B>))
+SubClassOf(<http://x/c#Def0> <http://x/c#Def2>)
+SubClassOf(<http://x/c#Def0> <http://x/c#Dom>)
+
+# Class: <http://x/c#Def1> (<http://x/c#Def1>)
+
+SubClassOf(<http://x/c#Def1> owl:Thing)
+
+# Class: <http://x/c#Def2> (<http://x/c#Def2>)
+
+SubClassOf(<http://x/c#Def2> owl:Thing)
+
+# Class: <http://x/c#Def3> (<http://x/c#Def3>)
+
+EquivalentClasses(<http://x/c#Def3> ObjectSomeValuesFrom(<http://x/ej> <http://x/c#C>))
+SubClassOf(<http://x/c#Def3> <http://x/c#Def2>)
+SubClassOf(<http://x/c#Def3> <http://x/c#Dom>)
+
+# Class: <http://x/c#Dom> (<http://x/c#Dom>)
+
+SubClassOf(<http://x/c#Dom> owl:Thing)
+
+# Class: <http://x/c#E> (<http://x/c#E>)
+
+SubClassOf(<http://x/c#E> <http://x/c#Def2>)
+SubClassOf(<http://x/c#E> <http://x/c#Dom>)
+SubClassOf(<http://x/c#E> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/BFO_0000058> <http://x/c#F>))
+
+# Class: <http://x/c#F> (<http://x/c#F>)
+
+SubClassOf(<http://x/c#F> <http://x/c#Def2>)
+SubClassOf(<http://x/c#F> <http://x/c#Dom>)
+SubClassOf(<http://x/c#F> ObjectSomeValuesFrom(<http://www.ebi.ac.uk/efo/EFO_0000987> <http://x/c#G>))
+SubClassOf(<http://x/c#F> ObjectSomeValuesFrom(<http://x/q> <http://x/c#G>))
+
+# Class: <http://x/c#G> (<http://x/c#G>)
+
+SubClassOf(<http://x/c#G> owl:Thing)
+
+
+SubClassOf(ObjectSomeValuesFrom(<http://x/q> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/BFO_0000058> <http://x/c#A>)) <http://x/c#Def1>)
+SubClassOf(ObjectSomeValuesFrom(<http://x/q> ObjectSomeValuesFrom(<http://x/ej> <http://x/c#G>)) <http://x/c#Def2>)
+SubObjectPropertyOf(ObjectPropertyChain(<http://x/q> <http://purl.obolibrary.org/obo/BFO_0000058>) <http://x/q>)
+)

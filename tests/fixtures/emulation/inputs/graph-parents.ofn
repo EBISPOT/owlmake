@@ -1,0 +1,23 @@
+Prefix(:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oboInOwl:=<http://www.geneontology.org/formats/oboInOwl#>)
+
+Ontology(<http://example.org/o.owl>
+Declaration(Class(:A))
+Declaration(Class(:B))
+Declaration(Class(:C))
+Declaration(Class(:D))
+Declaration(Class(:E))
+Declaration(ObjectProperty(:r))
+Declaration(ObjectProperty(:s))
+Declaration(NamedIndividual(:i))
+SubClassOf(Annotation(rdfs:comment "why") :A ObjectIntersectionOf(:B :C))
+SubClassOf(:D ObjectIntersectionOf(:B ObjectSomeValuesFrom(:r :C) ObjectAllValuesFrom(:s :A) ObjectUnionOf(:A :C) ObjectIntersectionOf(:A ObjectSomeValuesFrom(:r :E))))
+# What a class expression says that the graph says of the class already is no second edge.
+SubClassOf(:E :B)
+SubClassOf(:E ObjectIntersectionOf(:B :C))
+ClassAssertion(ObjectIntersectionOf(:B :C) :i)
+)

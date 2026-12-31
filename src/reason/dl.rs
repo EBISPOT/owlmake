@@ -56,7 +56,9 @@ use hermit_rs::hierarchy::{ClassificationProgressMonitor, Hierarchy};
 use hermit_rs::reasoner as hermit;
 
 use crate::dosdp::java::decimal_digit;
+use crate::emulation::Behaviour;
 use crate::model::Model;
+use crate::reason::chains::Chains;
 
 /// Shared progress counters between the classification thread (which updates them
 /// through [`ProgressMonitor`]) and a heartbeat thread (which renders them).
@@ -131,8 +133,12 @@ pub enum Datatypes {
 pub enum Reading {
     /// A SWRL rule is DL-safe: its variables bind named individuals only, so it
     /// adds to what holds of them and to no class. An axiom OWL 2 DL allows no
-    /// anonymous individual in is refused when it has one.
+    /// anonymous individual in is refused when it has one. What a property chain says is
+    /// lost where the build reproduces that ([`Behaviour::HermitLosesChains`]).
     Hermit,
+    /// As [`Reading::Hermit`], with all that a chain says in every build. `owltools` has an
+    /// older HermiT, and what that loses is not what the other does.
+    HermitOfOwltools,
     /// Every SWRL rule and every key is read past, an anonymous individual is a
     /// constant in every axiom, `owl:topDataProperty` has the reading [`TopData`]
     /// gives it, and an integer that is no value of its datatype is refused
@@ -143,7 +149,7 @@ pub enum Reading {
 impl Reading {
     /// Whether a reasoner under this reading reads `component`.
     pub fn reads(self, component: &ho::Component<RcStr>) -> bool {
-        self == Reading::Hermit || !matches!(component, ho::Component::Rule(_) | ho::Component::HasKey(_))
+        self != Reading::JFact || !matches!(component, ho::Component::Rule(_) | ho::Component::HasKey(_))
     }
 }
 
@@ -253,6 +259,8 @@ const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
 pub struct DlReasoner {
     /// The ontology, or what a jfact reasoner refuses it with ([`jfact_refuses`]).
     ont: Result<SetOntology<ArcStr>, String>,
+    /// What the ontology's chains say, where [`Self::ont`] states it without them.
+    chains: Option<Chains>,
     /// The named object properties in the ontology's signature, sorted, with
     /// `owl:topObjectProperty` and `owl:bottomObjectProperty` left out: the
     /// properties [`DlReasoner::object_property_assertions`] retrieves.
@@ -1207,10 +1215,11 @@ fn is_named(iri: &str) -> bool {
 
 impl DlReasoner {
     /// Snapshot `model` for DL reasoning, reading past a datatype outside the
-    /// OWL 2 datatype map and taking each SWRL rule as DL-safe. Cheap: the
-    /// classification itself runs lazily on the first query that needs it.
+    /// OWL 2 datatype map and taking each SWRL rule as DL-safe
+    /// ([`Reading::HermitOfOwltools`]). Cheap: the classification itself runs lazily
+    /// on the first query that needs it.
     pub fn classify(model: &Model) -> DlReasoner {
-        DlReasoner::classify_with(model, Datatypes::Lenient, Reading::Hermit)
+        DlReasoner::classify_with(model, Datatypes::Lenient, Reading::HermitOfOwltools)
     }
 
     /// [`DlReasoner::classify`], treating a datatype outside the OWL 2 datatype
@@ -1223,6 +1232,13 @@ impl DlReasoner {
         let (ont, refusal) = {
             let _hb = crate::progress::Heartbeat::start("reason: hermit-rs converting model");
             to_arc(model, reading)
+        };
+        let (ont, chains) = match ont {
+            Ok(ont) if reading == Reading::Hermit && Behaviour::HermitLosesChains.is_reproduced() => {
+                let (ont, chains) = super::chains::reproduce(ont);
+                (Ok(ont), chains)
+            }
+            ont => (ont, None),
         };
         let mut object_properties: Vec<String> = model
             .ont
@@ -1239,6 +1255,7 @@ impl DlReasoner {
         object_properties.dedup();
         DlReasoner {
             ont,
+            chains,
             object_properties,
             datatypes,
             refusal,
@@ -1309,18 +1326,24 @@ impl DlReasoner {
         let _hb = crate::progress::Heartbeat::start(
             "reason: hermit-rs retrieving object property instances",
         );
+        let mut asked: Vec<String> = properties.iter().cloned().collect();
+        asked.sort();
+        let queried = if asked.is_empty() { &self.object_properties } else { &asked };
+        let with_stand_ins = self.chains.as_ref().map(|chains| chains.of_individuals(self.axioms(), queried));
+        let (axioms, stand_ins) = match &with_stand_ins {
+            Some((axioms, stand_ins)) => (axioms, Some(stand_ins)),
+            None => (self.axioms(), None),
+        };
         let mut index = hermit::ObjectPropertyInstanceIndex::with_configuration(
-            self.axioms(),
+            axioms,
             &answering_configuration(self.datatypes),
         )
         .unwrap_or_else(|e| die(e));
         let build = Build::new_arc();
         let mut out = Vec::new();
-        let mut asked: Vec<String> = properties.iter().cloned().collect();
-        asked.sort();
-        let queried = if asked.is_empty() { &self.object_properties } else { &asked };
         for p in queried {
-            let ope = ho::ObjectPropertyExpression::ObjectProperty(build.object_property(p.clone()));
+            let stand_in = stand_ins.and_then(|stand_ins| stand_ins.get(p)).unwrap_or(p);
+            let ope = ho::ObjectPropertyExpression::ObjectProperty(build.object_property(stand_in.as_str()));
             let pairs = index.object_property_instances(ope).unwrap_or_else(|e| die(e));
             for (from, to) in pairs {
                 if from.0.starts_with(ANONYMOUS) || to.0.starts_with(ANONYMOUS) {

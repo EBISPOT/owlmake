@@ -19,7 +19,7 @@ the version of a vocabulary. The releases are those of the ODK whose tool does i
 release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
 release before 1.5 has what 1.5 has.
 
-The list has 95 entries, 65 faults and 30 conventions.
+The list has 120 entries, 90 faults and 30 conventions.
 
 ## ROBOT
 
@@ -170,6 +170,76 @@ The list has 95 entries, 65 faults and 30 conventions.
 - The tool: Leaves out what annotates the axiom of a synonym, a cross-reference or another property value, such as its source.
 - owlmake: Writes it as the `meta` of that element.
 
+### A definition a graph has no place for, in OBO Graphs JSON
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes the definition without that part: `X = A and R some (B and C)` as `X = A`, which says that the two are the same.
+- owlmake: Leaves the whole definition out, and says so.
+
+### A class or an individual below `A and B`, in OBO Graphs JSON
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes no edge to A or to B.
+- owlmake: Writes an edge to each member of the `and`.
+
+### Statements a graph has a place for, in OBO Graphs JSON
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves out that an annotation property or a data property is below another, the domain of a data property, a definition that is one `some`, an equivalence of two names and a definition, and the annotations of an unnamed individual.
+- owlmake: Writes them, as the edges, the definitions and the property values they are.
+
+### Annotations of a definition or a property chain, in OBO Graphs JSON
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves out what annotates the axiom of a logical definition or a chain, and the cross-references that annotate a property value.
+- owlmake: Writes them as the `meta` and the `xrefs` of that entry.
+
+### Several labels or text definitions of a term, in OBO Graphs JSON
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Keeps the last, in whatever language it is, and loses the others.
+- owlmake: Has one in no language or in English for the label, and the others among the property values.
+
+### Unnamed individuals and inverse properties, in OBO Graphs JSON
+
+*fault: refuses a valid input; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Refuses an ontology that has an axiom or itself annotated with an unnamed individual, or that states the domain or the range of an inverse property.
+- owlmake: Writes the individual's node id as the value, and says that it leaves the domain or the range out.
+
+### Annotations of some axioms, in Manchester syntax
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves out what annotates the definition of a datatype, a disjoint union, that two properties are inverse, and what is above an annotation property, its domain and its range.
+- owlmake: Writes it, ahead of the item it annotates.
+
+### The inverse of an inverse property, in Manchester syntax
+
+*fault: writes an invalid file; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: States that R is the inverse of `inverse (S)` in a frame of `inverse (S)` too, which no reader of the syntax takes.
+- owlmake: States it in the frame of R.
+
+### Addresses with a space, `<` or `>` in them, in Turtle, OWL/XML and Manchester syntax
+
+*fault: writes an invalid file; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes such an address as it is: `<http://example.org/a b>` is no Turtle, and no reader takes the file.
+- owlmake: Writes `<http://example.org/a%20b>`, and says so.
+
+### A name that is only an `rdfs:Class` or an `rdf:Property`, under `--strict`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Declares nothing for `:B a rdfs:Class`, and says nothing of it.
+- owlmake: Fails, and names the statement among those that could not be parsed.
+
 ### Prefixes XML cannot declare, in RDF/XML
 
 *fault: writes an invalid file; ODK 1.6, 1.6.1, 1.7*
@@ -183,6 +253,13 @@ The list has 95 entries, 65 faults and 30 conventions.
 
 - The tool: Writes a control character of a text as it is, and no XML reader takes the file.
 - owlmake: Fails and names the character and where it stands, since no XML document can hold it.
+
+### Property chains and transitive properties, with HermiT
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves out relations that follow from a chain or a transitive property, where another property is above it, equivalent to it or its inverse. Which ones depends on the whole IRIs of the properties: of one ontology, `reason -r hermit` finds that an eyelid disease is a disease of the head when the property that says where a disease is located is `http://x/disease_location`, and not when it is `http://www.ebi.ac.uk/efo/EFO_0000784`.
+- owlmake: Finds every relation that follows.
 
 ### A disjoint union of one class or of none, in functional syntax and in the `owl-axioms` of an OBO file
 
@@ -239,6 +316,97 @@ The list has 95 entries, 65 faults and 30 conventions.
 
 - The tool: Refuses the query.
 - owlmake: Leaves the blanks of the pattern out.
+
+### Classes that are below each other, in `reason`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Removes the axioms that put two classes below each other as redundant, also where no other axiom says that the two are equal.
+- owlmake: Keeps them, unless an axiom states the two equal.
+
+### The parents of a class that is below itself or equal to another, in `reduce`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Removes a parent that a class has as well as the class it is equal to, from both, and every other parent of a class that is stated to be below itself. With `--named-classes-only` it removes what puts two classes below each other.
+- owlmake: Keeps them, unless another parent of the class is below them, or an axiom states the two equal.
+
+### `max` in `relax`
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: States that a class defined by `R max 1 X` is below `R some X`, though it may have none.
+- owlmake: States nothing for it.
+
+### A class defined by itself, in `relax`
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: States that a class defined as `C and R some X` under its own name C is below itself.
+- owlmake: States what the rest of the definition says, `R some X`.
+
+### Relations in a MIREOT module of a branch
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Goes up from the object property of `--branch-from-term` in place of down, and states each relation it comes to as below the one it came from.
+- owlmake: Brings the relations that are below it, each below those the ontology has it below.
+
+### The labels of a MIREOT module with `--intermediates none`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Annotates the term next to the last of a branch, which the module does not hold, in place of the last. It does so of the term next to an upper term too.
+- owlmake: Annotates the terms the module holds.
+
+### `materialize --create-new-ontology true`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes the input as it was, and nothing of what it materialized.
+- owlmake: Writes an ontology that holds what it materialized, and nothing else.
+
+### `reason --annotate-inferred-axioms true` with axioms other than subclass axioms
+
+*fault: refuses a valid input; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Refuses to mark an inferred type, an equivalence or a relation of an individual as inferred, and writes nothing.
+- owlmake: Marks each axiom it infers.
+
+### What an axiom is annotated with before `annotate --axiom-annotation`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Puts the new annotation in the place of every other, so that of several new ones the last is left.
+- owlmake: Adds each to those the axiom has.
+
+### The axioms `annotate --axiom-annotation` takes
+
+*fault: refuses a valid input; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Refuses an ontology that has any axiom but subclass axioms, such as the declaration of a class.
+- owlmake: Annotates every axiom.
+
+### The values of `annotate --axiom-annotation`
+
+*fault: refuses a valid input; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Asks for three, and reads those of all the options together as pairs of a property and a value. A single annotation cannot be given.
+- owlmake: Asks for two, a property and a value, and takes a third as well.
+
+### An address that holds a base twice, in `rename --prefix-mappings`
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Puts the new base in the place of the old one wherever the address has it.
+- owlmake: Puts it at the start of the address, and leaves the rest.
+
+### A term replaced by one that is obsolete itself, in `repair`
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Has the obsolete replacement used in the place of the term.
+- owlmake: Goes on to what replaces that one, until a term is not obsolete. Where there is none, it says so and leaves the term where it is used.
 
 ### Prefixes after `query --update`
 
@@ -362,6 +530,13 @@ The list has 95 entries, 65 faults and 30 conventions.
 
 - The tool: Leaves a class below nothing where the classes it is below are below each other, and writes `R some X` for `R only X` and for `R max 1 X`.
 - owlmake: Writes the class below each of them, `R only X` as it is, and nothing for `R max 1 X`, as `--extract-ontology-subset` does.
+
+### Individuals that are the same or different, in Manchester syntax of `owltools`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves out what annotates that two are the same or different, and states that three are the same as three statements about two.
+- owlmake: Writes each statement as it is, with its annotations.
 
 ## SSSOM-Java (`sssom-cli` and the `sssom:` commands of ROBOT)
 

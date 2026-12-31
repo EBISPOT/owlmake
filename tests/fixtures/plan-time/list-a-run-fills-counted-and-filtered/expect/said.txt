@@ -1,0 +1,2 @@
+4 from b.txt to last.dat
+several
