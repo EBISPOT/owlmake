@@ -97,6 +97,8 @@ pub enum Tool {
     Arq,
     Tsvalid,
     Make,
+    /// The Java of the image, which runs ROBOT, `arq` and others.
+    Java,
 }
 
 impl Tool {
@@ -115,6 +117,7 @@ impl Tool {
             Tool::Arq => "Jena's `arq`",
             Tool::Tsvalid => "tsvalid",
             Tool::Make => "GNU Make",
+            Tool::Java => "Java",
         }
     }
 }
@@ -209,6 +212,7 @@ pub fn set(emulation: Option<Emulation>) {
     for (entry, reproduced) in LIST.iter().zip(&REPRODUCED) {
         reproduced.store(emulation.unwrap_or_default().reproduces(entry.behaviour), Ordering::Relaxed);
     }
+    crate::java_number::follow_emulation();
     *governing = emulation;
 }
 

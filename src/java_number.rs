@@ -6,6 +6,12 @@
 
 pub(crate) use spareval::{double_to_string, float_to_string};
 
+/// Have [`double_to_string`] and [`float_to_string`] print numbers as the Java of the release
+/// does that this process writes as.
+pub(crate) fn follow_emulation() {
+    spareval::print_as_java_11(crate::emulation::Behaviour::DigitsOfJava11.is_reproduced());
+}
+
 /// `s` with what `String.trim` removes gone: every character up to `U+0020`
 /// at either end.
 pub(crate) fn trim(s: &str) -> &str {

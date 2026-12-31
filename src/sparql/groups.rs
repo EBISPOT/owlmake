@@ -12,7 +12,8 @@ use anyhow::{bail, Result};
 use oxigraph::model::{Term, Variable};
 use spargebra::algebra::{AggregateExpression, GraphPattern};
 
-use super::order::{grouped, mentioned, number_rows, Asked, Grouped, Ordered};
+use super::order::{grouped, mentioned, number_rows, Asked, Grouped};
+use super::solutions::{Seen, Solutions, UNBOUND};
 use super::{
     every_row, jena_order as jo, modifiers_of, own_group, term_to_tsv, Answer, OwnGroup,
     QueryTable, Queryable, SolutionModifiers,
@@ -31,7 +32,7 @@ pub(crate) fn groups(q: &Queryable, sparql: &str) -> Result<Option<QueryTable>> 
 
 /// The answer to `asked`, which groups, and whether its rows are in order. They are not
 /// where a value that is grouped on has no reproducible hash.
-pub(super) fn answer(asked: &Asked, modifiers: &SolutionModifiers) -> Result<(Ordered, bool)> {
+pub(super) fn answer(asked: &Asked, modifiers: &SolutionModifiers) -> Result<(Solutions, bool)> {
     // What a group puts together follows the order of its solutions, and so does
     // which of them there are.
     let ordered = modifiers.accumulates || modifiers.cut_inside;
@@ -42,12 +43,12 @@ pub(super) fn answer(asked: &Asked, modifiers: &SolutionModifiers) -> Result<(Or
         }
     }
     let rows = answered(asked, in_order.map_or_else(|| asked.pattern.clone(), |g| g.whole()))?;
-    let in_order = modifiers.sorts || rows.rows.len() < 2;
+    let in_order = modifiers.sorts || rows.len() < 2;
     Ok((rows, in_order))
 }
 
 /// The solutions of `pattern` where the query has its own.
-pub(super) fn answered(asked: &Asked, pattern: GraphPattern) -> Result<Ordered> {
+pub(super) fn answered(asked: &Asked, pattern: GraphPattern) -> Result<Solutions> {
     match asked.q.answer(asked.sparql, |_| pattern)? {
         Answer::Solutions(rows) => Ok(rows),
         _ => bail!("SELECT query expected"),
@@ -59,15 +60,14 @@ struct Groups {
     /// How many columns are the query's own. Those after them are the variables it groups
     /// on and does not show.
     own: usize,
-    columns: Vec<String>,
-    rows: Vec<Vec<Option<Term>>>,
+    found: Solutions,
     /// The column of each variable it groups on, and the name the table of groups has for
     /// it.
     cols: Vec<usize>,
     names: Vec<String>,
     /// The values each group shares, those of the groups left out among them, where the
     /// query leaves any out.
-    all: Option<Vec<Vec<Option<Term>>>>,
+    all: Option<Solutions>,
 }
 
 /// The groups of `pattern`, the query's own or one over solutions in order.
@@ -93,18 +93,18 @@ fn groups_of(asked: &Asked, modifiers: &SolutionModifiers, pattern: GraphPattern
     if modifiers.reduced && variables.len() > own {
         return Ok(None);
     }
-    let Ordered { columns, rows } = answered(asked, every)?;
-    let cols: Vec<usize> = keys.iter().filter_map(|k| columns.iter().position(|c| c == k.as_str())).collect();
+    let found = answered(asked, every)?;
+    let cols: Vec<usize> = keys.iter().filter_map(|k| found.columns.iter().position(|c| c == k.as_str())).collect();
     if cols.len() < keys.len() {
         return Ok(None);
     }
-    let all = count.map(|every_group| answered(asked, every_group)).transpose()?.map(|found| found.rows);
-    Ok(Some(Groups { own, columns, rows, cols, names, all }))
+    let all = count.map(|every_group| answered(asked, every_group)).transpose()?;
+    Ok(Some(Groups { own, found, cols, names, all }))
 }
 
 /// The rows of the query, whose solutions in order are those of `in_order`, as the table of
 /// groups hands them back.
-fn by_slot(asked: &Asked, modifiers: &SolutionModifiers, in_order: Option<&Grouped>) -> Result<Option<Ordered>> {
+fn by_slot(asked: &Asked, modifiers: &SolutionModifiers, in_order: Option<&Grouped>) -> Result<Option<Solutions>> {
     let lots = in_order.map_or_else(|| vec![None], |g| g.lots().into_iter().map(|lot| Some((g, lot))).collect());
     let mut found: Option<Groups> = None;
     for lot in lots {
@@ -113,32 +113,40 @@ fn by_slot(asked: &Asked, modifiers: &SolutionModifiers, in_order: Option<&Group
         match &mut found {
             None => found = Some(more),
             Some(found) => {
-                found.rows.extend(more.rows);
-                found.all.iter_mut().zip(more.all).for_each(|(all, more)| all.extend(more));
+                found.found.append(&more.found);
+                found.all.iter_mut().zip(&more.all).for_each(|(all, more)| all.append(more));
             }
         }
     }
-    let Some(Groups { own, mut columns, rows, cols, names, all }) = found else { return Ok(None) };
+    let Some(Groups { own, mut found, cols, names, all }) = found else { return Ok(None) };
 
     // The values each group shares, in the order of `keys`: of every group, and of the
     // group of each row.
-    let own_keys: Vec<Vec<Option<Term>>> =
-        rows.iter().map(|row| cols.iter().map(|&c| row[c].clone()).collect()).collect();
-    let mut groups = match all {
-        Some(all) => all,
+    let own_keys: Vec<Vec<u32>> = found.rows().map(|row| cols.iter().map(|&c| row[c]).collect()).collect();
+    let mut groups: Vec<Vec<u32>> = match all {
+        Some(all) => {
+            let numbers = found.numbers_of(&all.terms);
+            let number = |cell: &u32| numbers.get(*cell as usize).copied().unwrap_or(UNBOUND);
+            all.rows().map(|row| row.iter().map(number).collect()).collect()
+        }
         None => {
-            let mut seen = HashSet::new();
-            own_keys.iter().filter(|key| seen.insert(*key)).cloned().collect()
+            let mut seen = Seen::default();
+            own_keys.iter().filter(|key| seen.is_new(key)).cloned().collect()
         }
     };
-    let hash = |key: &Vec<Option<Term>>| -> Option<i32> {
+    let names: Vec<i32> = names.iter().map(|name| asked.q.hash_of_name(name)).collect();
+    let mut hash_of: HashMap<u32, Option<i32>> = HashMap::new();
+    let mut hash = |key: &Vec<u32>| -> Option<i32> {
         // An unbound value is not in the key at all.
-        let bound = names.iter().zip(key).filter_map(|(name, term)| Some((name.as_str(), term.as_ref()?)));
-        let entry = |(name, term): (&str, &Term)| Some((asked.q.hash_of_name(name), asked.q.hash_of(term)?));
-        let entries: Option<Vec<(i32, i32)>> = bound.map(entry).collect();
+        let bound = names.iter().zip(key).filter(|(_, cell)| **cell != UNBOUND);
+        let mut entry = |(name, cell): (&i32, &u32)| {
+            let hash = hash_of.entry(*cell).or_insert_with(|| asked.q.hash_of(found.terms.get(*cell)?));
+            Some((*name, (*hash)?))
+        };
+        let entries: Option<Vec<(i32, i32)>> = bound.map(&mut entry).collect();
         Some(jo::binding_hash(&entries?))
     };
-    let Some(mut hashes) = groups.iter().map(hash).collect::<Option<Vec<i32>>>() else { return Ok(None) };
+    let Some(mut hashes) = groups.iter().map(&mut hash).collect::<Option<Vec<i32>>>() else { return Ok(None) };
 
     // The order the groups are first reached in is only worth its cost when a slot
     // is shared.
@@ -148,39 +156,31 @@ fn by_slot(asked: &Asked, modifiers: &SolutionModifiers, in_order: Option<&Group
         let scanned = if in_order.is_none() { grouped(asked).ok().flatten() } else { None };
         if let Some(reached) = in_order.or(scanned.as_ref()).map(|g| &g.first_reached) {
             groups.sort_by_cached_key(|key| {
-                let key: Vec<String> = key.iter().map(|t| t.as_ref().map(term_to_tsv).unwrap_or_default()).collect();
+                let text = |cell: &u32| found.terms.get(*cell).map(term_to_tsv).unwrap_or_default();
+                let key: Vec<String> = key.iter().map(text).collect();
                 reached.get(&key).copied().unwrap_or(usize::MAX)
             });
-            hashes = groups.iter().filter_map(hash).collect();
+            hashes = groups.iter().filter_map(&mut hash).collect();
         }
     }
-    let place: HashMap<&Vec<Option<Term>>, usize> =
+    let place: HashMap<&Vec<u32>, usize> =
         jo::map_order(&hashes).into_iter().enumerate().map(|(place, group)| (&groups[group], place)).collect();
-    let values = columns.iter().position(|c| c == VALUES_ROW);
-    let values_row = |row: &[Option<Term>]| -> Option<usize> {
-        match row[values?].as_ref()? {
+    let values = found.columns.iter().position(|c| c == VALUES_ROW);
+    let values_row = |at: usize| -> Option<usize> {
+        match found.term(at, values?)? {
             Term::Literal(number) => number.value().parse().ok(),
             _ => None,
         }
     };
-    let mut placed: Vec<(Option<usize>, Vec<Option<Term>>)> =
-        own_keys.iter().map(|key| place.get(key).copied()).zip(rows).collect();
-    placed.sort_by_cached_key(|(place, row)| (values_row(row), *place));
+    let mut placed: Vec<usize> = (0..found.len()).collect();
+    placed.sort_by_cached_key(|&at| (values_row(at), place.get(&own_keys[at]).copied()));
 
     // Back to the query's own columns, and to the rows it keeps.
-    columns.truncate(own);
-    let mut seen = HashSet::new();
-    let rows = placed
-        .into_iter()
-        .map(|(_, mut row)| {
-            row.truncate(own);
-            row
-        })
-        .filter(|row| !modifiers.distinct || seen.insert(row.clone()))
-        .skip(modifiers.offset)
-        .take(modifiers.limit.unwrap_or(usize::MAX))
-        .collect();
-    Ok(Some(Ordered { columns, rows }))
+    let mut seen = Seen::default();
+    placed.retain(|&at| !modifiers.distinct || seen.is_new(&found.row(at)[..own]));
+    let kept = placed.into_iter().skip(modifiers.offset).take(modifiers.limit.unwrap_or(usize::MAX));
+    let columns = found.columns[..own].to_vec();
+    Ok(Some(found.picked(columns, kept)))
 }
 
 /// The variable that numbers the rows of a `VALUES` after the query.

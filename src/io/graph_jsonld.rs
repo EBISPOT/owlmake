@@ -141,31 +141,30 @@ enum Value {
 /// The nodes a document holds, in the order of their names: every one the graph
 /// has a triple about, less the cells of the lists that are written as such.
 fn nodes(graph: &JenaGraph) -> Vec<Node> {
-    let mut labels: HashMap<String, usize> = HashMap::new();
-    let mut name = |node: &JNode| match node {
+    let mut labels: HashMap<u32, usize> = HashMap::new();
+    let mut name = |node: u32| match graph.node(node) {
         // A blank node is numbered where the graph first has it.
-        JNode::Bnode(label) => {
+        JNode::Bnode(_) | JNode::Made(..) => {
             let next = labels.len();
-            format!("_:b{}", labels.entry(label.clone()).or_insert(next))
+            format!("_:b{}", labels.entry(node).or_insert(next))
         }
-        JNode::Iri(iri) => iri.clone(),
-        JNode::Lit { lex, .. } => lex.clone(),
+        JNode::Iri(iri) => iri.to_string(),
+        JNode::Lit(literal) => literal.lex.clone(),
     };
-    let about = graph.read_back();
-    let subjects: HashSet<&JNode> = about.iter().map(|(subject, _)| *subject).collect();
     let mut nodes: Vec<Node> = Vec::new();
-    for (subject, triples) in &about {
+    for (subject, triples) in graph.read_back() {
         let mut node = Node { id: name(subject), types: Vec::new(), properties: Vec::new() };
         for (p, o) in triples {
-            let value = match o {
-                JNode::Lit { lex, lang, dt } => literal(lex, lang.as_deref(), dt.as_deref()),
-                o => Value::Node(name(o)),
+            let p = graph.predicate(p);
+            let value = match graph.node(o) {
+                JNode::Lit(held) => literal(&held.lex, held.lang.as_deref(), held.dt.as_deref()),
+                _ => Value::Node(name(o)),
             };
             match value {
-                Value::Node(kind) if p == RDF_TYPE && !subjects.contains(o) => node.types.push(kind),
+                Value::Node(kind) if p == RDF_TYPE && graph.about(o).is_empty() => node.types.push(kind),
                 value => match node.properties.iter_mut().find(|(property, _)| property == p) {
                     Some((_, values)) => values.push(value),
-                    None => node.properties.push((p.clone(), vec![value])),
+                    None => node.properties.push((p.to_string(), vec![value])),
                 },
             }
         }
@@ -287,14 +286,15 @@ impl Context {
     fn of(graph: &JenaGraph, prefixes: &[(String, String)]) -> Context {
         let mut written = Json::Object(Vec::new());
         let mut terms: Vec<(String, Term)> = Vec::new();
-        for (p, o) in graph.read_back().into_iter().flat_map(|(_, triples)| triples) {
+        for (p, o) in graph.read_back().flat_map(|(_, triples)| triples) {
+            let p = graph.predicate(p);
             let name = local_name(p);
             if p == RDF_TYPE || terms.iter().any(|(n, _)| n == name) {
                 continue;
             }
-            let kind = match o {
-                JNode::Lit { lang: Some(_), .. } => None,
-                JNode::Lit { dt, .. } => dt.clone(),
+            let kind = match graph.node(o) {
+                JNode::Lit(literal) if literal.lang.is_some() => None,
+                JNode::Lit(literal) => literal.dt.clone(),
                 _ => Some("@id".to_string()),
             };
             let mut term = Json::Object(vec![("@id".to_string(), Json::text(p))]);
@@ -302,7 +302,7 @@ impl Context {
                 term.set("@type", Json::text(kind));
             }
             written.set(name, term);
-            terms.push((name.to_string(), Term { iri: p.clone(), kind }));
+            terms.push((name.to_string(), Term { iri: p.to_string(), kind }));
         }
         let mut vocab = None;
         for (prefix, namespace) in prefix_map_order(prefixes) {

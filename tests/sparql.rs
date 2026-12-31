@@ -26,7 +26,7 @@ fn select_subclass_edges() {
              SELECT ?a ?b WHERE { ?a rdfs:subClassOf ?b }",
         )
         .unwrap();
-    assert_eq!(table.rows.len(), 2, "two asserted subClassOf edges");
+    assert_eq!(table.rows().len(), 2, "two asserted subClassOf edges");
     assert!(table.columns.contains(&"a".to_string()));
 }
 
@@ -39,7 +39,7 @@ fn ask_and_count() {
              ASK { <http://example.org/A> rdfs:subClassOf <http://example.org/B> }",
         )
         .unwrap();
-    assert_eq!(ask.rows[0][0], "true");
+    assert_eq!(ask.rows()[0][0], "true");
 
     let n = q
         .count("PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
@@ -70,8 +70,8 @@ fn bound(q: &Queryable, class: &str, expr: &str) -> String {
              SELECT ?r WHERE {{ <{NS}{class}> rdfs:label ?l . BIND({expr} AS ?r) }}"
         ))
         .unwrap();
-    assert_eq!(table.tsv_rows.len(), 1, "{expr}");
-    table.tsv_rows[0][0].clone()
+    assert_eq!(table.tsv_rows().len(), 1, "{expr}");
+    table.tsv_rows()[0][0].to_string()
 }
 
 /// `GROUP_CONCAT` joins the text of whatever its argument yields: an IRI as
@@ -115,7 +115,7 @@ AnnotationAssertion(:p :A :B)
                  SELECT (GROUP_CONCAT({argument}; separator=\"|\") AS ?g) WHERE {{ {pattern} }}"
             ))
             .unwrap();
-        let cell = &table.tsv_rows[0][0];
+        let cell = table.tsv_rows()[0][0];
         let text = cell.strip_prefix('"').and_then(|c| c.strip_suffix('"')).unwrap_or_else(|| panic!("{argument}: {cell}"));
         let mut values: Vec<&str> = text.split('|').collect();
         values.sort_unstable();
@@ -127,7 +127,7 @@ AnnotationAssertion(:p :A :B)
                 "PREFIX : <{NS}> SELECT (GROUP_CONCAT({argument}) AS ?g) WHERE {{ {pattern} }}"
             ))
             .unwrap();
-        assert_eq!(table.tsv_rows, [[want]], "{argument}");
+        assert_eq!(table.tsv_rows(), [[want]], "{argument}");
     }
 }
 
@@ -162,7 +162,7 @@ fn replace_reads_a_group_number_as_far_as_it_numbers_a_group() {
                  BIND("[$1|$12]" AS ?with) BIND(REPLACE(?l, "(a)", ?with) AS ?r) }"#,
         )
         .unwrap();
-    assert_eq!(table.tsv_rows, [[r#""[a|a2]""#]]);
+    assert_eq!(table.tsv_rows(), [[r#""[a|a2]""#]]);
 }
 
 /// The same reading in every form of query: a `FILTER`, an `ASK` and a
@@ -176,14 +176,14 @@ fn replace_reads_its_replacement_alike_in_every_query_form() {
                SELECT ?c WHERE { ?c rdfs:label ?l FILTER(REPLACE(?l, "(a)", "$1level") = "alevel") }"#,
         )
         .unwrap();
-    assert_eq!(filtered.tsv_rows, [["<http://example.org/D>"]]);
+    assert_eq!(filtered.tsv_rows(), [["<http://example.org/D>"]]);
     let ask = q
         .query_table(
             r#"PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
                ASK { <http://example.org/D> rdfs:label ?l FILTER(REPLACE(?l, "(a)", "$1level") = "alevel") }"#,
         )
         .unwrap();
-    assert_eq!(ask.rows, [["true"]]);
+    assert_eq!(ask.rows(), [["true"]]);
     let constructed = q
         .construct(
             r#"PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
@@ -214,13 +214,13 @@ fn a_malformed_replacement_fails_the_query_and_a_filter_drops_its_row() {
     let failed = failed.to_string();
     assert!(failed.contains("REPLACE") && failed.contains("`$x`"), "{failed}");
     let dropped = select(r#"?c rdfs:label ?l FILTER(REPLACE(?l, "(a)", "$x") != "")"#).unwrap();
-    assert_eq!(dropped.tsv_rows.len(), 0);
+    assert_eq!(dropped.tsv_rows().len(), 0);
     let unread = select(
         r#"<http://example.org/D> rdfs:label ?l BIND(<http://example.org/D> AS ?c)
            BIND(REPLACE(?l, "(z)", "$x") AS ?r)"#,
     )
     .unwrap();
-    assert_eq!(unread.tsv_rows, [["<http://example.org/D>", r#""a""#]]);
+    assert_eq!(unread.tsv_rows(), [["<http://example.org/D>", r#""a""#]]);
 }
 
 /// Classes labelled with the texts the `REGEX` cases below match: one over two
@@ -252,7 +252,7 @@ fn passing(q: &Queryable, given: &str, expr: &str) -> String {
              SELECT ?c WHERE {{ {given} ?c rdfs:label ?l . FILTER({expr}) }} ORDER BY ?c"
         ))
         .unwrap_or_else(|e| panic!("{expr}: {e}"));
-    table.tsv_rows.iter().map(|row| row[0].trim_end_matches('>').chars().last().unwrap()).collect()
+    table.tsv_rows().iter().map(|row| row[0].trim_end_matches('>').chars().last().unwrap()).collect()
 }
 
 /// `REGEX` and `REPLACE` read a pattern with lookahead, lookbehind,
@@ -287,7 +287,7 @@ fn regex_and_replace_read_lookaround_and_back_references() {
         )
         .unwrap();
     assert_eq!(
-        ordered.tsv_rows,
+        ordered.tsv_rows(),
         [["<http://example.org/E>", "true"], ["<http://example.org/A>", "false"], ["<http://example.org/B>", "true"]]
     );
 }
@@ -336,7 +336,7 @@ fn a_pattern_or_flag_the_query_gives_and_is_refused_fails_the_query() {
     let failure = |body: &str| {
         let query = format!("PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?c WHERE {{ {body} }}");
         match q.query_table(&query) {
-            Ok(table) => panic!("{body} evaluated to {} rows", table.tsv_rows.len()),
+            Ok(table) => panic!("{body} evaluated to {} rows", table.tsv_rows().len()),
             Err(e) => e.to_string(),
         }
     };
@@ -395,7 +395,7 @@ fn a_pattern_or_flag_from_the_data_and_refused_is_that_rows_error() {
         (r#"VALUES ?p { 5 }"#, r#"REPLACE(?l, ?p, "-")"#),
         ("", r#"REGEX(STRLEN(?l), "1")"#),
     ] {
-        assert_eq!(select(given, expr).unwrap().tsv_rows, [[""]], "{expr}");
+        assert_eq!(select(given, expr).unwrap().tsv_rows(), [[""]], "{expr}");
     }
     for (given, expr, names) in [
         (r#"VALUES ?f { "i"@en }"#, r#"REGEX(?l, "a", ?f)"#, "\"i\"@en"),
@@ -433,7 +433,7 @@ AnnotationAssertion(:n :D "123456789012345678901234567890.5"^^xsd:decimal)
                 "PREFIX : <http://example.org/> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> {query}"
             ))
             .unwrap();
-        let rows: Vec<String> = table.tsv_rows.iter().map(|row| row.join(" ")).collect();
+        let rows: Vec<String> = table.tsv_rows().iter().map(|row| row.join(" ")).collect();
         rows.join(" | ").replace("http://example.org/", ":")
     };
     for (expression, value) in [
@@ -496,11 +496,97 @@ fn a_query_gives_its_rows_in_the_same_order_each_time() {
     let rows = || {
         let query = "PREFIX : <http://ex/> PREFIX owl: <http://www.w3.org/2002/07/owl#>
                      SELECT ?a ?c { ?a owl:annotatedSource ?c . { ?c :n ?n } UNION { ?a :s :b } }";
-        Queryable::from_model(&model).unwrap().query_table(query).unwrap().tsv_rows
+        Queryable::from_model(&model).unwrap().query_table(query).unwrap().render(false)
     };
     let first = rows();
-    assert_eq!(first.len(), 46);
+    assert_eq!(first.lines().count(), 47);
     for _ in 0..20 {
         assert_eq!(rows(), first);
     }
+}
+
+/// The rows of a query that puts the solutions of two patterns together by a filter for two
+/// values to be equal are those that the filter lets through of all the pairs there are,
+/// whichever kinds of terms the values are and wherever the query has them from.
+#[test]
+fn a_filter_for_equal_values_gives_the_pairs_that_have_them() {
+    let values = [
+        "\"one\"", "\"One\"", "\"one\"@en", "\"ONE\"@EN", "\"one\"@fr", "1", "1.0", "\"01\"^^xsd:integer", "1.0E0",
+        "\"1\"", "true", "\"true\"", "\"1\"^^xsd:boolean", "\"one\"^^:kind", "\"One\"^^:kind", "\"x\"^^xsd:integer",
+        "\"2020-01-01T00:00:00Z\"^^xsd:dateTime", "\"2020-01-01T01:00:00+01:00\"^^xsd:dateTime", ":C0", ":C1",
+        "[ :n 1 ]", "\"\"", "\"NaN\"^^xsd:double", "2",
+    ];
+    let mut document = String::from(
+        "@prefix : <http://ex/> .\n@prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n<http://ex/o> a owl:Ontology .\n\
+         :p a owl:AnnotationProperty . :q a owl:AnnotationProperty . :r a owl:AnnotationProperty .\n",
+    );
+    for (at, value) in values.iter().enumerate() {
+        document += &format!(":C{at} a owl:Class ; :p {value} .\n");
+        if at % 2 == 0 {
+            document += &format!(":C{at} :q {} ; :r \"{}\" .\n", values[(at * 5 + 1) % values.len()], at % 3);
+        }
+        document += &format!(":D{at} a owl:Class ; :q {} ; :r \"{}\" .\n", values[(at + 3) % values.len()], at % 4);
+    }
+    let model = owlmake::io::load_from(std::io::Cursor::new(document), owlmake::io::Format::Turtle).unwrap();
+    let q = Queryable::from_model(&model).unwrap();
+    let rows = |pattern: &str| {
+        let query = format!("PREFIX : <http://ex/> PREFIX owl: <http://www.w3.org/2002/07/owl#>\nSELECT * WHERE {{ {pattern} }}");
+        let table = q.query_table(&query).unwrap_or_else(|e| panic!("{pattern}: {e:#}"));
+        let mut rows: Vec<String> = table.tsv_rows().iter().map(|row| row.join("\t")).collect();
+        rows.sort_unstable();
+        rows
+    };
+    for (pattern, a, b) in [
+        ("?x :p ?v . ?y :q ?w", "?v", "?w"),
+        ("?x :p ?v . ?y :q ?w", "UCASE(?w)", "UCASE(?v)"),
+        ("?x :p ?v . ?y :q ?w", "STR(?v)", "LCASE(STR(?w))"),
+        ("?x :p ?v . ?y :q ?w", "COALESCE(UCASE(?v), \"none\")", "COALESCE(UCASE(?w), \"none\")"),
+        ("?x :p ?v . ?x :r ?r . ?y :r ?r . ?y :q ?w", "?v", "?w"),
+        ("?x :p ?v . ?y ?q ?w", "?v", "?w"),
+        ("?x :p ?v . ?y :q ?w . BIND(UCASE(?v) AS ?a) BIND(UCASE(?w) AS ?b)", "?a", "?b"),
+        ("?x :p ?v . ?y :q ?w . BIND(IF(BOUND(?v), ?v, 1) AS ?a)", "?a", "?w"),
+        ("?x :p ?v . OPTIONAL { ?x :r ?r } ?y :q ?w", "?v", "?w"),
+        ("?x :p ?v . OPTIONAL { ?x :r ?r } ?y :q ?w . ?y ?s ?r", "?v", "?w"),
+        ("?x :p ?v . OPTIONAL { ?y :q ?w }", "?v", "?w"),
+        ("?x :p ?v . { ?y :q ?w } UNION { ?y :r ?w }", "?v", "?w"),
+        ("?x :p ?v . ?y :q ?w . ?z :r ?r", "STR(?w)", "?r"),
+        ("{ SELECT ?v (COUNT(?x) AS ?n) { ?x :p ?v } GROUP BY ?v } ?y ?q ?w", "?v", "?w"),
+        ("{ SELECT ?q ?u (COUNT(?x) AS ?n) { ?x ?q ?v } GROUP BY ?q (UCASE(?v) AS ?u) } ?y ?q ?w", "?u", "UCASE(?w)"),
+        ("?x :p ?v . ?y :q ?w", "?w + 1", "?v + 1"),
+    ] {
+        // A condition that is no equality is looked at for each pair.
+        let each = rows(&format!("{pattern} FILTER(IF({a} = {b}, true, false))"));
+        assert!(!each.is_empty(), "{pattern} {a} {b}");
+        assert_eq!(rows(&format!("{pattern} FILTER({a} = {b})")), each, "{pattern} {a} = {b}");
+        let each = rows(&format!("{pattern} FILTER(BOUND(?y) && IF({a} = {b}, true, false))"));
+        assert_eq!(rows(&format!("{pattern} FILTER(BOUND(?y) && {a} = {b})")), each, "{pattern} {a} = {b}, of two");
+    }
+}
+
+/// A filter for equal values does not look at every pair of the values: over the labels and
+/// the synonyms of 30,000 classes those are 900 million, and a report asks for them.
+#[test]
+fn a_filter_for_equal_values_does_not_look_at_every_pair() {
+    const CLASSES: usize = 30_000;
+    let mut document = String::from(
+        "@prefix : <http://ex/> .\n@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<http://ex/o> a owl:Ontology .\n\
+         :label a owl:AnnotationProperty . :synonym a owl:AnnotationProperty .\n",
+    );
+    for c in 0..CLASSES {
+        document += &format!(":C{c} a owl:Class ; :label \"The class {c}\" ; :synonym \"the CLASS {}\" .\n", c + 10);
+    }
+    let model = owlmake::io::load_from(std::io::Cursor::new(document), owlmake::io::Format::Turtle).unwrap();
+    let q = Queryable::from_model(&model).unwrap();
+    let start = std::time::Instant::now();
+    for pattern in [
+        "?x :label ?l . ?y :synonym ?s FILTER(LCASE(?l) = LCASE(?s))",
+        "{ SELECT ?p ?l (COUNT(DISTINCT ?x) AS ?n) { VALUES ?p { :label :synonym } ?x ?p ?v } GROUP BY ?p (LCASE(?v) AS ?l) }
+         ?y ?p ?s FILTER(LCASE(?s) = ?l)",
+    ] {
+        let query = format!("PREFIX : <http://ex/> SELECT (COUNT(*) AS ?n) WHERE {{ {pattern} }}");
+        let found: usize = q.query_table(&query).unwrap().rows()[0][0].parse().unwrap();
+        assert_eq!(found, if pattern.starts_with('{') { 2 * CLASSES } else { CLASSES - 10 }, "{pattern}");
+    }
+    assert!(start.elapsed() < std::time::Duration::from_secs(60), "took {:?}", start.elapsed());
 }

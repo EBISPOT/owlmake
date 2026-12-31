@@ -6839,6 +6839,18 @@ fn a_string_typed_in_one_axiom_alone_makes_two_where_it_moves_an_annotation() {
     );
 }
 
+/// So it is with two axioms of one document, in each format that states the datatype of a
+/// string or leaves it out. As ROBOT 1.9.10 converts `alone.ofn`, `alone.owx` and
+/// `alone.omn` of `typed-in-part` (`scripts/gen_typed_in_part_fixture.sh`).
+#[test]
+fn a_document_states_two_axioms_where_a_typed_string_moves_an_annotation() {
+    let cases = ["ofn", "owx", "omn"].map(|format| (format!("alone.{format}"), format!("alone.{format}.robot.ofn")));
+    assert_fixture_writes(
+        "typed-in-part",
+        &cases.each_ref().map(|(input, expected)| ("convert", input.as_str(), expected.as_str())),
+    );
+}
+
 /// A label that two classes have, or two properties, one of the ontology and one of its
 /// import, names the one that comes last in the order a hash set holds the entities of both.
 /// As ROBOT 1.9.10 builds `template-labels` (`scripts/gen_template_labels_fixture.sh`).
@@ -8027,6 +8039,37 @@ fn an_annotation_that_annotates_itself_is_refused() {
     let out = tmp("self-annotation-of-nothing.owl");
     let run = bin().args(["convert", "-i"]).arg(&input).arg("-o").arg(out).output().unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+}
+
+/// Only a named property has an inverse, so a document that asks for that of a blank node is
+/// refused, whatever else it says of either, and is not read without the statement. An
+/// inverse that nothing uses is in nobody's way. As ROBOT 1.9.11 does with each.
+#[test]
+fn the_inverse_of_a_node_with_no_name_is_refused() {
+    let head = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n@prefix : <http://example.org/> .\n\
+                @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+                <http://example.org/o> a owl:Ontology .\n:p a owl:ObjectProperty . :C a owl:Class .\n";
+    let used = |property: &str| {
+        format!(":C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty {property} ; owl:someValuesFrom :C ] .")
+    };
+    let of = |it: &str, of: &str| Some(format!("Only a named property has an inverse, and {it} is said to be that of {of}"));
+    for (name, statements, said) in [
+        ("alone", "_:a owl:inverseOf _:b .".to_string(), of("_:a", "_:b")),
+        ("of-itself", "_:a owl:inverseOf _:a .".to_string(), of("_:a", "_:a")),
+        ("of-an-inverse", "_:a owl:inverseOf _:b . _:b owl:inverseOf :p .".to_string(), of("_:a", "_:b")),
+        ("above-another", "_:a owl:inverseOf _:b . _:a rdfs:subPropertyOf :p .".to_string(), of("_:a", "_:b")),
+        ("in-a-class", used("[ owl:inverseOf [ owl:inverseOf :p ] ]"), of("an unnamed node", "an unnamed node")),
+        ("named", used("[ owl:inverseOf :p ]"), None),
+        ("unused", "_:a owl:inverseOf :p .".to_string(), None),
+    ] {
+        let input = tmp(&format!("inverse-{name}.ttl"));
+        std::fs::write(&input, format!("{head}{statements}\n")).unwrap();
+        let out = tmp(&format!("inverse-{name}.ofn"));
+        let run = bin().args(["convert", "-i"]).arg(&input).arg("-o").arg(&out).output().unwrap();
+        let error = String::from_utf8_lossy(&run.stderr);
+        assert_eq!(run.status.success(), said.is_none(), "{name}: {error}");
+        assert!(said.is_none_or(|said| error.lines().any(|line| line.trim() == said)), "{name}: {error}");
+    }
 }
 
 /// Two axioms that differ only in what their annotations are annotated with are two axioms,
@@ -16701,6 +16744,39 @@ fn assert_answers(folder: &str, document: &str, recorded: &str, release: &[&str]
     assert!(wrong.is_empty(), "{} differ\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// A build that emulates a release has a `DISTINCT` subquery drop what stands twice before it
+/// and is asked with it, and not what stands after it or beside an `OPTIONAL` that holds it.
+/// scripts/gen_query_answers_fixture.sh records the rows.
+#[test]
+fn a_distinct_subquery_drops_what_stands_twice_before_it_under_emulation() {
+    assert_answers("query-distinct", "classes.ttl", "answers.out", &ODK_1_7, false, false);
+}
+
+/// A solution that a path gives twice stands twice beside a `DISTINCT` subquery, which drops
+/// repeats of its own rows alone.
+#[test]
+fn a_distinct_subquery_keeps_what_stands_twice_beside_it() {
+    let document = tmp("twice-beside-a-distinct.ttl");
+    let prefixes = "@prefix : <http://ex/> .\n@prefix owl: <http://www.w3.org/2002/07/owl#> .\n";
+    let classes = ":a a owl:Class ; :p \"x\" ; :q \"x\" .\n:b a owl:Class ; :p \"y\" ; :q \"z\" .\n";
+    let declared = "<http://ex/o> a owl:Ontology . :p a owl:AnnotationProperty . :q a owl:AnnotationProperty .\n";
+    std::fs::write(&document, format!("{prefixes}{declared}{classes}")).unwrap();
+    let (asked, written) = (tmp("twice-beside-a-distinct.rq"), tmp("twice-beside-a-distinct.tsv"));
+    for (pattern, rows) in [
+        ("?s :p|:q ?v", 4),
+        ("?s :p|:q ?v { SELECT DISTINCT ?k { ?m :p ?k } }", 8),
+        ("?s :p|:q ?v OPTIONAL { { SELECT DISTINCT ?k { ?m :p ?k } } }", 8),
+        ("?s :p ?v { SELECT DISTINCT ?k { ?m :p|:q ?k } }", 6),
+        ("?s :p|:q ?v { SELECT DISTINCT ?k { ?m :p|:q ?k } }", 12),
+    ] {
+        std::fs::write(&asked, format!("PREFIX : <http://ex/>\nSELECT * {{ {pattern} }}\n")).unwrap();
+        let out = bin().args(["query", "-i"]).arg(&document).arg("--query").args([&asked, &written]).output().unwrap();
+        assert!(out.status.success(), "{pattern}\n{}", String::from_utf8_lossy(&out.stderr));
+        let given = std::fs::read_to_string(&written).unwrap();
+        assert_eq!(given.lines().count() - 1, rows, "{pattern}\n{given}");
+    }
+}
+
 /// Which terms of two sides of a query join. A side that is looked up in the graph finds
 /// the literals of a number's value and a language tag in any letters, and has the term it
 /// was looked up by. Two sides that are compared, as two `VALUES` blocks, a subquery with
@@ -16791,7 +16867,9 @@ fn a_choice_of_two_properties_gives_a_row_for_each_that_has_the_value() {
 /// it binds of the variables of the `OPTIONAL` parts before them, and each row is looked up
 /// by what it binds itself. Patterns in an `OPTIONAL` are put in order for each row. The rows
 /// that a `UNION` is joined with come by the variable the first of each side share, and those
-/// without it last. scripts/gen_query_answers_fixture.sh records the rows.
+/// without it last. So do those of a subquery in an `OPTIONAL`, and a row with no value for the
+/// variable has them by the slots of their values. scripts/gen_query_answers_fixture.sh records
+/// the rows.
 #[test]
 fn patterns_after_several_optional_parts_are_asked_as_the_first_row_has_them() {
     assert_queries_answered("query-optionals", "classes.ttl", false, false);
@@ -20581,7 +20659,7 @@ fn a_call_answers_as_its_dialect_has_it_whatever_it_is_given() {
         .collect();
     let mut wrong = Vec::new();
     for (command, recorded, follows) in [
-        ("query", "robot.txt", &ODK_1_6[..]),
+        ("query", "robot-odk-1.6.txt", &ODK_1_6[..]),
         ("query", "robot.txt", &ODK_1_7),
         ("query", "robot.txt", &[]),
         ("arq", "arq-odk-1.6.txt", &ODK_1_6),

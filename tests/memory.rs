@@ -324,3 +324,41 @@ fn a_query_that_groups_many_solutions_holds_each_term_once() {
     assert!(held < 300, "a query with {} solutions held {held} MiB", GROUPED * EACH * EACH);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A CONSTRUCT has a triple for each part of its template and each solution. The solutions
+/// and the graph go by the numbers of their terms, so what they take is little more than the
+/// text that is written: MONDO's `construct-indirect-subclass-of` makes 7.5 million triples
+/// of 1.5 million pairs of classes, and a machine that runs a workflow has 8 GB.
+#[test]
+fn a_query_that_makes_a_large_graph_holds_each_node_once() {
+    const CLASSES: usize = 600;
+    let dir = scratch::dir().join("constructed");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut classes = "Prefix(:=<http://example.org/a/namespace/of/some/length/>)\n\
+                       Ontology(<http://example.org/o>\n"
+        .to_string();
+    for c in 0..CLASSES {
+        classes.push_str(&format!("Declaration(Class(:Class_{c}))\n"));
+        if c > 0 {
+            classes.push_str(&format!("SubClassOf(:Class_{c} :Class_{})\n", c - 1));
+        }
+    }
+    std::fs::write(dir.join("o.ofn"), classes + ")\n").unwrap();
+    let query = "PREFIX owl: <http://www.w3.org/2002/07/owl#>\n\
+                 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n\
+                 PREFIX : <http://example.org/>\n\
+                 CONSTRUCT { ?a rdfs:subClassOf ?b . ?a a owl:Class . ?b a owl:Class .\n\
+                 [ a owl:Axiom ; owl:annotatedSource ?a ; owl:annotatedProperty rdfs:subClassOf ;\n\
+                 owl:annotatedTarget ?b ; :source \"indirect\" ] }\n\
+                 WHERE { ?a rdfs:subClassOf [ rdfs:subClassOf+ ?b ] }\n";
+    std::fs::write(dir.join("q.rq"), query).unwrap();
+    let mut om = Command::new(env!("CARGO_BIN_EXE_om"));
+    let held = most_held_by(om.args(["query", "-i", "o.ofn", "--query", "q.rq", "o.ttl"]), &dir);
+    let written = std::fs::read_to_string(dir.join("o.ttl")).unwrap();
+    let solutions = (CLASSES - 2) * (CLASSES - 1) / 2;
+    assert_eq!(written.matches("owl:Axiom ").count(), solutions);
+    let text = written.len() as u64 >> 20;
+    assert!(held < 100 + 4 * text, "{solutions} solutions, written in {text} MiB, held {held} MiB");
+    let _ = std::fs::remove_dir_all(&dir);
+}

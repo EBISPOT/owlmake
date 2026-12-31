@@ -211,14 +211,14 @@ fn answer(
     match crate::sparql::query_form(sparql) {
         QueryForm::Ask => {
             let table = q.query_table(sparql)?;
-            let holds = table.rows.first().and_then(|r| r.first()).is_some_and(|v| v == "true");
+            let holds = table.row(0).next().is_some_and(|(v, _)| v == "true");
             Ok(holds.to_string().into_bytes())
         }
         QueryForm::Select => {
             let mut table = ordered_table(q, sparql)?;
-            renumber_blank_nodes(&mut table);
+            table.renumber_blank_nodes();
             let syntax = syntax_named(name, false);
-            if table.rows.is_empty() {
+            if table.is_empty() {
                 return Ok(Vec::new());
             }
             render_solutions(&table, syntax).map(String::into_bytes)
@@ -321,9 +321,10 @@ pub(crate) fn render_results_xml(table: &QueryTable, escape: impl Fn(char) -> Op
         out.push_str(&format!("    <variable name=\"{column}\"/>\n"));
     }
     out.push_str("  </head>\n  <results>\n");
-    for row in &table.tsv_rows {
+    for at in 0..table.len() {
         out.push_str("    <result>\n");
-        for (column, cell) in table.columns.iter().zip(row).filter(|(_, cell)| !cell.is_empty()) {
+        let cells = table.row(at).map(|(_, cell)| cell);
+        for (column, cell) in table.columns.iter().zip(cells).filter(|(_, cell)| !cell.is_empty()) {
             out.push_str(&format!(
                 "      <binding name=\"{column}\">\n        {}\n      </binding>\n",
                 value(cell)
@@ -359,28 +360,6 @@ pub(crate) fn ordered_table(q: &Queryable, sparql: &str) -> anyhow::Result<Query
         }
     }
     q.query_table(sparql)
-}
-
-/// Name every blank node the result mentions for the position it first appears at.
-///
-/// A blank node has no name of its own — the one the store holds is an artefact of
-/// how the document was read. What reaches the file is the order the rows mention
-/// it in, so a result that returns a blank node says the same thing every time it
-/// is run, whatever the store called it.
-pub(crate) fn renumber_blank_nodes(table: &mut QueryTable) {
-    if !table.select {
-        return;
-    }
-    let mut names: std::collections::HashMap<String, String> = Default::default();
-    for (row, cells) in table.rows.iter_mut().zip(&mut table.tsv_rows) {
-        // A cell's solution-table form tells a node from a text that reads as one.
-        for (plain, cell) in row.iter_mut().zip(cells).filter(|(_, cell)| cell.starts_with("_:")) {
-            let next = names.len();
-            let name = names.entry(cell.clone()).or_insert_with(|| format!("_:b{next}"));
-            plain.clone_from(name);
-            cell.clone_from(name);
-        }
-    }
 }
 
 /// A literal cell split into (lexical form, language, datatype IRI). A bare
@@ -744,15 +723,17 @@ fn described_graph(q: &Queryable, sparql: &str) -> anyhow::Result<crate::io::jen
         visited: &mut std::collections::HashSet<JNode>,
     ) -> anyhow::Result<()> {
         let name = match node {
-            JNode::Iri(iri) => iri.clone(),
-            JNode::Bnode(label) => format!("_:{label}"),
-            JNode::Lit { .. } => return Ok(()),
+            JNode::Iri(iri) => iri.to_string(),
+            JNode::Lit(_) => return Ok(()),
+            blank => format!("_:{}", blank.name()),
         };
         visited.insert(node.clone());
+        let subject = graph.number(node.clone());
         for (predicate, object) in q.statements_about(&name)? {
             let Some(object) = crate::sparql::jena_node(&object) else { continue };
-            graph.add(node.clone(), &predicate, object.clone());
-            if matches!(object, JNode::Bnode(_)) && !visited.contains(&object) {
+            let (predicate, number) = (graph.number(JNode::Iri(predicate.into())), graph.number(object.clone()));
+            graph.add(subject, predicate, number);
+            if object.is_blank() && !visited.contains(&object) {
                 add_about(q, &object, graph, visited)?;
             }
         }
@@ -764,7 +745,7 @@ fn described_graph(q: &Queryable, sparql: &str) -> anyhow::Result<crate::io::jen
     let nodes = described.iter().filter_map(|term| Some((crate::sparql::jena_node(term)?, term)));
     let (nodes, hashes): (Vec<JNode>, Vec<i32>) = nodes
         .map(|(node, term)| {
-            let hash = if matches!(node, JNode::Lit { .. }) { None } else { q.hash_of(term) };
+            let hash = if node.is_literal() { None } else { q.hash_of(term) };
             (node, hash.unwrap_or_default())
         })
         .unzip();
@@ -790,44 +771,72 @@ fn constructed_graph(q: &Queryable, sparql: &str) -> anyhow::Result<Option<crate
     };
     let sorted = crate::sparql::solution_modifiers(sparql).sorts;
     let in_order = if sorted { None } else { crate::sparql::solutions_in_order(q, &select).ok().flatten() };
-    let (vars, rows) = match in_order {
-        Some(found) => (found.columns, found.rows),
-        None => q.raw_solutions(&select)?,
-    };
-    let mut blank_nodes: std::collections::HashMap<&str, usize> = Default::default();
-    for term in template.iter().flat_map(|t| [&t.subject, &t.object]) {
-        if let TermPattern::BlankNode(b) = term {
-            let next = blank_nodes.len();
-            blank_nodes.entry(b.as_str()).or_insert(next);
-        }
-    }
+    let solutions = in_order.map_or_else(|| q.raw_solutions(&select), Ok)?;
     let mut graph = JenaGraph::default();
-    for (r, row) in rows.iter().enumerate() {
-        let bound = |v: &str| -> Option<JNode> {
-            vars.iter().position(|c| c == v).and_then(|col| row[col].as_ref()).and_then(crate::sparql::jena_node)
-        };
-        // `Err` is a term the graph cannot hold.
-        let term_of = |t: &TermPattern| -> Result<Option<JNode>, ()> {
-            Ok(match t {
-                TermPattern::Variable(v) => bound(v.as_str()),
-                TermPattern::NamedNode(n) => crate::sparql::jena_node(&Term::NamedNode(n.clone())),
-                TermPattern::Literal(l) => crate::sparql::jena_node(&Term::Literal(q.literal_as_held(l))),
-                TermPattern::BlankNode(b) => Some(JNode::Bnode(format!("r{r}b{}", blank_nodes[b.as_str()]))),
+    if solutions.is_empty() {
+        return Ok(Some(graph));
+    }
+
+    /// What the template has in a place of a triple.
+    #[derive(Clone, Copy)]
+    enum Part {
+        /// A node, by its number in the graph.
+        Node(u32),
+        /// What a solution has in a column, which it may not have.
+        Column(Option<usize>),
+        /// A blank node, by its place among the template's.
+        Blank(usize),
+    }
+    let mut blank_nodes: std::collections::HashMap<String, usize> = Default::default();
+    let column = |v: &str| Part::Column(solutions.columns.iter().position(|c| c == v));
+    let mut parts = Vec::new();
+    for triple in &template {
+        let mut part = |graph: &mut JenaGraph, term: &TermPattern| -> Option<Part> {
+            Some(match term {
+                TermPattern::Variable(v) => column(v.as_str()),
+                TermPattern::NamedNode(n) => Part::Node(graph.number(JNode::Iri(n.as_str().into()))),
+                TermPattern::Literal(l) => {
+                    Part::Node(graph.number(crate::sparql::jena_node(&Term::Literal(q.literal_as_held(l)))?))
+                }
+                TermPattern::BlankNode(b) => {
+                    let next = blank_nodes.len();
+                    Part::Blank(*blank_nodes.entry(b.as_str().to_string()).or_insert(next))
+                }
                 #[allow(unreachable_patterns)]
-                _ => return Err(()),
+                _ => return None,
             })
         };
-        for t in &template {
-            let p = match &t.predicate {
-                NamedNodePattern::NamedNode(n) => Some(JNode::Iri(n.as_str().to_string())),
-                NamedNodePattern::Variable(v) => bound(v.as_str()),
+        let p = match &triple.predicate {
+            NamedNodePattern::NamedNode(n) => Part::Node(graph.number(JNode::Iri(n.as_str().into()))),
+            NamedNodePattern::Variable(v) => column(v.as_str()),
+        };
+        // A term the graph cannot hold.
+        let (Some(s), Some(o)) = (part(&mut graph, &triple.subject), part(&mut graph, &triple.object)) else {
+            return Ok(None);
+        };
+        parts.push([s, p, o]);
+    }
+
+    // The number in the graph of each term of the solutions.
+    let numbers: Vec<Option<u32>> =
+        solutions.terms.iter().map(|term| Some(graph.number(crate::sparql::jena_node(term)?))).collect();
+    let mut made: Vec<Option<u32>> = vec![None; blank_nodes.len()];
+    for (r, row) in solutions.rows().enumerate() {
+        made.fill(None);
+        for triple in &parts {
+            let mut number = |graph: &mut JenaGraph, part: Part| match part {
+                Part::Node(number) => Some(number),
+                Part::Column(column) => numbers.get(row[column?] as usize).copied().flatten(),
+                Part::Blank(b) => {
+                    Some(*made[b].get_or_insert_with(|| graph.number(JNode::Made(r as u32, b as u32))))
+                }
             };
-            let (Ok(s), Ok(o)) = (term_of(&t.subject), term_of(&t.object)) else { return Ok(None) };
+            let [s, p, o] = triple.map(|part| number(&mut graph, part));
             // A triple with an unbound variable is skipped, and so is one with a
             // literal for a subject or anything but an IRI for a predicate.
-            let (Some(s), Some(JNode::Iri(p)), Some(o)) = (s, p, o) else { continue };
-            if !matches!(s, JNode::Lit { .. }) {
-                graph.add(s, &p, o);
+            let (Some(s), Some(p), Some(o)) = (s, p, o) else { continue };
+            if !graph.node(s).is_literal() && matches!(graph.node(p), JNode::Iri(_)) {
+                graph.add(s, p, o);
             }
         }
     }

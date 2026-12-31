@@ -736,13 +736,10 @@ pub fn run_report_with_profile(model: &Model, rules: &[ReportRule]) -> Result<Re
         }
 
         let mut rows = Vec::new();
-        for (i, row) in table.rows.iter().enumerate() {
-            let tsv = table.tsv_rows.get(i);
+        for at in 0..table.len() {
+            let row: Vec<(&str, &str)> = table.row(at).collect();
             let cell = |idx: usize| -> (&str, Option<&str>) {
-                (
-                    row.get(idx).map(String::as_str).unwrap_or(""),
-                    tsv.and_then(|t| t.get(idx)).map(String::as_str),
-                )
+                row.get(idx).map_or(("", None), |(plain, tsv)| (plain, Some(tsv)))
             };
 
             // A row with no `?entity` names nothing to report, and stops the
