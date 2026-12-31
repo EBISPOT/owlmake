@@ -1,0 +1,4 @@
+exit 0
+cp a.src a.txt
+cp b.src b.txt
+echo "data/a.txt a.txt b.txt" > out.txt

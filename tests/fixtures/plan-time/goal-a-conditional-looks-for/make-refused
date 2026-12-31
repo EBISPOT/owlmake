@@ -1,0 +1,1 @@
+OTHER=1 :: exit 2 :: Makefile:9: *** release needs an explicit DAY=YYYY-MM-DD.  Stop.
