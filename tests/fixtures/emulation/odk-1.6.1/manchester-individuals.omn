@@ -1,0 +1,59 @@
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: xml: <http://www.w3.org/XML/1998/namespace>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+
+
+
+Ontology: <http://example.org/o.owl>
+
+
+AnnotationProperty: rdfs:comment
+
+    
+Datatype: rdf:PlainLiteral
+
+    
+Class: <http://example.org/A>
+
+    
+Individual: <http://example.org/i>
+
+    SameAs: 
+        <http://example.org/k>,
+        <http://example.org/l>
+    
+    DifferentFrom: 
+        <http://example.org/j>
+    
+    
+Individual: <http://example.org/j>
+
+    SameAs: 
+        <http://example.org/k>
+    
+    DifferentFrom: 
+        <http://example.org/i>
+    
+    
+Individual: <http://example.org/k>
+
+    SameAs: 
+        <http://example.org/i>,
+        <http://example.org/j>,
+        <http://example.org/l>
+    
+    
+Individual: <http://example.org/l>
+
+    SameAs: 
+        <http://example.org/i>,
+        <http://example.org/k>
+    
+    
+DifferentIndividuals: 
+    
+        Annotations: rdfs:comment "three"
+    <http://example.org/i>,<http://example.org/j>,<http://example.org/k>
+

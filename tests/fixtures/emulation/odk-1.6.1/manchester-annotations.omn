@@ -1,0 +1,73 @@
+Prefix: obo: <http://purl.obolibrary.org/obo/>
+Prefix: oboInOwl: <http://www.geneontology.org/formats/oboInOwl#>
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: xml: <http://www.w3.org/XML/1998/namespace>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+Prefix: : <http://example.org/o.owl>
+
+
+
+Ontology: <http://example.org/o.owl>
+
+
+AnnotationProperty: <http://example.org/note>
+
+    SubPropertyOf: 
+        <http://example.org/remark>
+    
+    Domain: 
+        <http://example.org/A>
+    
+    Range: 
+        <http://example.org/B>
+    
+    
+AnnotationProperty: <http://example.org/remark>
+
+    
+AnnotationProperty: rdfs:comment
+
+    
+Datatype: <http://example.org/size>
+
+    EquivalentTo: 
+        {"large" , "small"}
+    
+    
+Datatype: rdf:PlainLiteral
+
+    
+ObjectProperty: <http://example.org/r>
+
+    InverseOf: 
+        <http://example.org/s>
+    
+    
+ObjectProperty: <http://example.org/s>
+
+    InverseOf: 
+        <http://example.org/r>
+    
+    
+Class: <http://example.org/A>
+
+    DisjointUnionOf: 
+        <http://example.org/B>, <http://example.org/C>
+    
+    
+Class: <http://example.org/B>
+
+    
+Class: <http://example.org/C>
+
+    
+Class: <http://example.org/D>
+
+    SubClassOf: 
+        
+            Annotations: rdfs:comment "of a class above"
+        <http://example.org/A>
+    
+    
