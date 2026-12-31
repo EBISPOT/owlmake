@@ -13020,11 +13020,13 @@ fn materialize_asserts_what_its_reasoner_infers() {
 /// The structural reasoner's parents of a class are the named classes and the
 /// named conjuncts of an intersection that a `SubClassOf` it is the subclass
 /// of, or an `EquivalentClasses` it is a member of, names. As ROBOT 1.9.11
-/// reasons over `materialize-reasoners.ofn` with it.
+/// reasons over `materialize-reasoners.ofn` with it, and owlmake where it emulates
+/// ODK 1.7.
 #[test]
 fn the_structural_reasoner_takes_named_conjuncts_as_parents() {
     let out = tmp("materialize-reasoners.reason-structural.ofn");
     let run = bin()
+        .args(ODK_1_7)
         .args(["reason", "--input"])
         .arg(robot_fixture("materialize-reasoners.ofn"))
         .args(["--reasoner", "structural", "--output"])
@@ -14584,13 +14586,15 @@ fn reduce_reads_its_switches_as_robot_does() {
 /// lies directly below its superclass's: under `whelk` one class stands for
 /// each node, under `jfact` the walk from the top reaches only the bottom
 /// node, and under `structural` every told parent is direct. As ROBOT 1.9.11
-/// reduces `reduce-reasoners.ofn` with each reasoner.
+/// reduces `reduce-reasoners.ofn` with each reasoner, and owlmake where it
+/// emulates ODK 1.7.
 #[test]
 fn reduce_removes_what_its_reasoner_finds_redundant() {
     let out = tmp("reduce-reasoners.ofn");
     for reasoner in ["elk", "hermit", "jfact", "whelk", "structural"] {
         for (tag, args) in [("plain", &[][..]), ("named", &["--named-classes-only", "true"][..])] {
             let run = bin()
+                .args(ODK_1_7)
                 .args(["reduce", "-i"])
                 .arg(robot_fixture("reduce-reasoners.ofn"))
                 .args(["--reasoner", reasoner])
@@ -14643,13 +14647,14 @@ fn reduce_judges_the_root_axioms_over_the_closure() {
 /// `owl:Thing ⊑ owl:Nothing` alone is reduced: over every class expression as
 /// any other, and between named classes from the top node's representative,
 /// `owl:Nothing`, below which nothing lies. As ROBOT 1.9.11 reduces
-/// `reduce-inconsistent.ofn`.
+/// `reduce-inconsistent.ofn`, and owlmake where it emulates ODK 1.7.
 #[test]
 fn an_inconsistent_ontology_loses_nothing_to_reduce() {
     let out = tmp("reduce-inconsistent.ofn");
     for reasoner in ["elk", "whelk"] {
         for (tag, args) in [("plain", &[][..]), ("named", &["--named-classes-only", "true"][..])] {
             let run = bin()
+                .args(ODK_1_7)
                 .args(["reduce", "-i"])
                 .arg(robot_fixture("reduce-inconsistent.ofn"))
                 .args(["--reasoner", reasoner])
@@ -19014,7 +19019,8 @@ fn minimal_intermediates_are_taken_out_in_one_pass() {
 /// A class told only that it is its own subclass has no class above it, `owl:Thing`
 /// neither, and no more has a property: an extracted module, the structural reasoner
 /// and what is under such a class have it so. What the structural reasoner has
-/// asserted it is told, and none of it is redundant. As ROBOT 1.9.11 has it.
+/// asserted it is told, and none of it is redundant. As ROBOT 1.9.11 has it, and
+/// owlmake where it emulates ODK 1.7.
 #[test]
 fn a_class_told_only_itself_has_nothing_above_it() {
     let out = tmp("told-itself.ofn");
@@ -19030,6 +19036,7 @@ fn a_class_told_only_itself_has_nothing_above_it() {
         ("reduced", "reduce -r structural"),
     ] {
         let run = bin()
+            .args(ODK_1_7)
             .args(args.replace('#', "http://example.org/told-itself#").split(' '))
             .arg("-i")
             .arg(robot_fixture("told-itself.ofn"))

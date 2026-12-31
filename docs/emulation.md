@@ -19,7 +19,7 @@ the version of a vocabulary. The releases are those of the ODK whose tool does i
 release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
 release before 1.5 has what 1.5 has.
 
-The list has 68 entries, 38 faults and 30 conventions.
+The list has 72 entries, 42 faults and 30 conventions.
 
 ## ROBOT
 
@@ -92,6 +92,34 @@ The list has 68 entries, 38 faults and 30 conventions.
 
 - The tool: Refuses the query.
 - owlmake: Leaves the blanks of the pattern out.
+
+### Classes that are below each other, in `reason`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Removes the axioms that put two classes below each other as redundant, also where no other axiom says that the two are equal.
+- owlmake: Keeps them, unless an axiom states the two equal.
+
+### The parents of a class that is below itself or equal to another, in `reduce`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Removes a parent that a class has as well as the class it is equal to, from both, and every other parent of a class that is stated to be below itself. With `--named-classes-only` it removes what puts two classes below each other.
+- owlmake: Keeps them, unless another parent of the class is below them, or an axiom states the two equal.
+
+### `max` in `relax`
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: States that a class defined by `R max 1 X` is below `R some X`, though it may have none.
+- owlmake: States nothing for it.
+
+### A class defined by itself, in `relax`
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: States that a class defined as `C and R some X` under its own name C is below itself.
+- owlmake: States what the rest of the definition says, `R some X`.
 
 ### Prefixes after `query --update`
 

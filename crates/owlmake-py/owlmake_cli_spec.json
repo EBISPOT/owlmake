@@ -4223,7 +4223,7 @@
           ],
           "defaults": [],
           "hidden": false,
-          "help": "Suppress the degenerate self-subclass `C \u2291 C` that a self-referential genus `C \u2261 C \u2293 X` otherwise relaxes to (`<bool>`, default false). The default emits the `C \u2291 C`, which `reduce` then collapses C's hierarchy to, because that is the shape released ontologies carry. Set true for the cleaner (and arguably more correct) output that keeps C's real parents"
+          "help": "State nothing for the genus of a class defined by itself, `C \u2261 C \u2293 X`, where it would be that `C` is below itself (`<bool>`, default true, and false in a build that emulates an ODK release)"
         },
         {
           "id": "input_iri",

@@ -997,7 +997,7 @@ def relax(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = No
     include_subclass_of: (--include-subclass-of / -s) Also relax asserted `SubClassOf(C, R exactly|min n F)` axioms to existentials (`<bool>`, default false). When false, only EquivalentClasses axioms are relaxed
     enforce_obo_format: (--enforce-obo-format) Only emit OBO-expressible relaxed superclasses (`<bool>`, default false): a named class, or `R some named`. Relaxed leaves that are not OBO-expressible are skipped
     exclude_named_classes: (--exclude-named-classes) Do not relax an EquivalentClasses axiom whose members are ALL named classes (`<bool>`, default false)
-    clean_self_genus: (--clean-self-genus) Suppress the degenerate self-subclass `C ⊑ C` that a self-referential genus `C ≡ C ⊓ X` otherwise relaxes to (`<bool>`, default false). The default emits the `C ⊑ C`, which `reduce` then collapses C's hierarchy to, because that is the shape released ontologies carry. Set true for the cleaner (and arguably more correct) output that keeps C's real parents
+    clean_self_genus: (--clean-self-genus) State nothing for the genus of a class defined by itself, `C ≡ C ⊓ X`, where it would be that `C` is below itself (`<bool>`, default true, and false in a build that emulates an ODK release)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -1042,7 +1042,7 @@ def _chain_relax(self, *, input: Optional[StrOrPath] = None, output: Optional[St
     include_subclass_of: (--include-subclass-of / -s) Also relax asserted `SubClassOf(C, R exactly|min n F)` axioms to existentials (`<bool>`, default false). When false, only EquivalentClasses axioms are relaxed
     enforce_obo_format: (--enforce-obo-format) Only emit OBO-expressible relaxed superclasses (`<bool>`, default false): a named class, or `R some named`. Relaxed leaves that are not OBO-expressible are skipped
     exclude_named_classes: (--exclude-named-classes) Do not relax an EquivalentClasses axiom whose members are ALL named classes (`<bool>`, default false)
-    clean_self_genus: (--clean-self-genus) Suppress the degenerate self-subclass `C ⊑ C` that a self-referential genus `C ≡ C ⊓ X` otherwise relaxes to (`<bool>`, default false). The default emits the `C ⊑ C`, which `reduce` then collapses C's hierarchy to, because that is the shape released ontologies carry. Set true for the cleaner (and arguably more correct) output that keeps C's real parents
+    clean_self_genus: (--clean-self-genus) State nothing for the genus of a class defined by itself, `C ≡ C ⊓ X`, where it would be that `C` is below itself (`<bool>`, default true, and false in a build that emulates an ODK release)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs

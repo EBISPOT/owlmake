@@ -89,6 +89,18 @@ behaviours! {
     QueryHasNoFlagX("The flag `x` of `REGEX()` and `REPLACE()` in a query"): Fault(Refuses), Robot, EVERY;
         "Refuses the query.";
         "Leaves the blanks of the pattern out.";
+    ReasonLosesEquality("Classes that are below each other, in `reason`"): Fault(Loses), Robot, EVERY;
+        "Removes the axioms that put two classes below each other as redundant, also where no other axiom says that the two are equal.";
+        "Keeps them, unless an axiom states the two equal.";
+    ReduceLosesParents("The parents of a class that is below itself or equal to another, in `reduce`"): Fault(Loses), Robot, EVERY;
+        "Removes a parent that a class has as well as the class it is equal to, from both, and every other parent of a class that is stated to be below itself. With `--named-classes-only` it removes what puts two classes below each other.";
+        "Keeps them, unless another parent of the class is below them, or an axiom states the two equal.";
+    RelaxReadsAtMostAsSome("`max` in `relax`"): Fault(Changes), Robot, EVERY;
+        "States that a class defined by `R max 1 X` is below `R some X`, though it may have none.";
+        "States nothing for it.";
+    RelaxPutsAClassBelowItself("A class defined by itself, in `relax`"): Fault(Changes), Robot, EVERY;
+        "States that a class defined as `C and R some X` under its own name C is below itself.";
+        "States what the rest of the definition says, `R some X`.";
     UpdateDropsPrefixes("Prefixes after `query --update`"): Convention, Robot, &[V1_6];
         "Writes only the prefixes a name of the updated ontology uses.";
         "Keeps the prefixes of the document.";

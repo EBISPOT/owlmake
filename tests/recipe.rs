@@ -1078,6 +1078,11 @@ fn a_robot_line_opens_over_its_input_file_before_an_input_iri() {
 /// where it runs. What `explain` writes is its report, unless the command names a file for
 /// that itself. Returns that directory.
 fn written_as_robot_writes(fixture: &str, commands: &[(String, String, String)]) -> PathBuf {
+    written_emulating(None, fixture, commands)
+}
+
+/// [`written_as_robot_writes`], by a command and a plan that emulate the ROBOT `version`.
+fn written_emulating(version: Option<&str>, fixture: &str, commands: &[(String, String, String)]) -> PathBuf {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(fixture);
     let dir = workdir(&format!("{fixture}-{}", commands[0].1));
     for file in std::fs::read_dir(&fixtures).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file()) {
@@ -1090,9 +1095,10 @@ fn written_as_robot_writes(fixture: &str, commands: &[(String, String, String)])
             assert_eq!(read(dir.join(by).join(wrote)), recorded, "{by}: {command} -> {wrote}");
         }
     };
+    let emulated = version.map(|version| format!("__emulate-robot-version={version}"));
     let om = |line: &str| {
         let args: Vec<&str> = line.split(' ').collect();
-        let out = std::process::Command::new(BIN).args(args).current_dir(&dir).output().unwrap();
+        let out = std::process::Command::new(BIN).args(&emulated).args(args).current_dir(&dir).output().unwrap();
         assert!(out.status.success(), "om {line}: {}", String::from_utf8_lossy(&out.stderr));
     };
     let writing = |command: &str| match command.contains("explain ") && !command.contains("--explanation ") {
@@ -1113,6 +1119,10 @@ fn written_as_robot_writes(fixture: &str, commands: &[(String, String, String)])
     std::fs::write(dir.join("Makefile"), makefile).unwrap();
     om("make --plan-only --regenerate");
     std::fs::remove_file(dir.join("Makefile")).unwrap();
+    if let Some(version) = version {
+        let plan = std::fs::read_to_string(dir.join("owlmake.yaml")).unwrap();
+        std::fs::write(dir.join("owlmake.yaml"), format!("emulate_robot_version: {version}\n{plan}")).unwrap();
+    }
     om("make all");
     same("build");
     dir
@@ -2280,7 +2290,7 @@ fn a_subset_module_takes_the_options_of_every_module() {
 /// entails nothing, by none of its parts. An `only` or an at-most-one restriction is a
 /// class of its own, which every class stated with it is below. A union is followed to what
 /// a "not" denies as well, and nothing is written to be below a class that contradicts
-/// itself. A link to `owl:Nothing` is one to each class an axiom names. A term is left out
+/// itself, nor, where ROBOT is emulated, what such a class is below. A link to `owl:Nothing` is one to each class an axiom names. A term is left out
 /// that names two entities, as an individual with an entailed type does. Nothing is stated
 /// anew across a term that is left out, and a class that only a declaration names is
 /// linked to none, though every class is below one or linked to itself. An entity the
@@ -2294,10 +2304,12 @@ fn a_subset_module_and_the_built_in_entities_are_written_as_robot_writes_them() 
         (format!("{} --imports exclude", subset("root", "property")), "property-excluded.ofn".to_string()),
         (format!("{} --annotate-with-source true", subset("root", "root")), "sources.owl".to_string()),
     ];
-    commands.extend(["root", "individuals", "unions", "itself", "unread", "only", "nested", "denied", "nothing", "left-out", "everything", "reflexive"].map(|name| (subset(name, name), format!("{name}.ofn"))));
+    commands.extend(["root", "individuals", "unions", "itself", "unread", "only", "nested", "nothing", "left-out", "everything", "reflexive"].map(|name| (subset(name, name), format!("{name}.ofn"))));
     commands.extend(["ttl", "owl"].map(|format| ("convert -i built-in.ofn".to_string(), format!("built-in.{format}"))));
     let commands: Vec<_> = commands.into_iter().map(|(command, name)| (command, name.clone(), name)).collect();
     let _ = std::fs::remove_dir_all(written_as_robot_writes("subset-module", &commands));
+    let commands = [(subset("denied", "denied"), "denied.ofn".to_string(), "denied.ofn".to_string())];
+    let _ = std::fs::remove_dir_all(written_emulating(Some("1.9.11"), "subset-module", &commands));
 }
 
 /// A merge reads each input once for each time the command names it. The input

@@ -1,0 +1,68 @@
+Prefix(:=<http://purl.obolibrary.org/obo/x.owl#>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/x.owl>
+
+Declaration(Class(obo:X_1))
+Declaration(Class(obo:X_2))
+Declaration(Class(obo:X_3))
+Declaration(Class(obo:X_4))
+Declaration(Class(obo:X_5))
+Declaration(Class(obo:X_6))
+Declaration(Class(obo:X_7))
+Declaration(Class(obo:X_8))
+Declaration(Class(obo:X_9))
+Declaration(ObjectProperty(obo:R_1))
+
+############################
+#   Classes
+############################
+
+# Class: obo:X_1 (obo:X_1)
+
+SubClassOf(obo:X_1 obo:X_3)
+
+# Class: obo:X_2 (obo:X_2)
+
+SubClassOf(obo:X_2 obo:X_3)
+
+# Class: obo:X_3 (obo:X_3)
+
+SubClassOf(obo:X_3 owl:Thing)
+
+# Class: obo:X_4 (obo:X_4)
+
+SubClassOf(obo:X_4 obo:X_1)
+SubClassOf(obo:X_4 obo:X_2)
+
+# Class: obo:X_5 (obo:X_5)
+
+EquivalentClasses(obo:X_5 ObjectSomeValuesFrom(obo:R_1 obo:X_3))
+SubClassOf(obo:X_5 owl:Thing)
+
+# Class: obo:X_6 (obo:X_6)
+
+SubClassOf(obo:X_6 owl:Thing)
+SubClassOf(obo:X_6 ObjectSomeValuesFrom(obo:R_1 obo:X_3))
+
+# Class: obo:X_7 (obo:X_7)
+
+EquivalentClasses(obo:X_7 obo:X_8)
+SubClassOf(obo:X_7 obo:X_9)
+
+# Class: obo:X_8 (obo:X_8)
+
+SubClassOf(obo:X_8 obo:X_9)
+
+# Class: obo:X_9 (obo:X_9)
+
+SubClassOf(obo:X_9 owl:Thing)
+
+
+)

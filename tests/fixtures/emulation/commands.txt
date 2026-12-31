@@ -19,3 +19,12 @@
 1.6 1.6.1 1.7|twice.tsv|sssom-cli twice.sssom.tsv -o twice.tsv
 1.6 1.6.1 1.7|twice-own.tsv|sssom-cli --accept-extra-metadata undefined twice-own.sssom.tsv -o twice-own.tsv
 1.6 1.6.1 1.7|twice-parsed.tsv|sssom parse twice.sssom.tsv -o twice-parsed.tsv
+1.6 1.6.1 1.7|equal-elk.ofn|robot reason -i equal.ofn -r ELK -o equal-elk.ofn
+1.6 1.6.1 1.7|equal-hermit.ofn|robot reason -i equal.ofn -r HermiT -o equal-hermit.ofn
+1.6 1.6.1 1.7|equal-whelk.ofn|robot reason -i equal.ofn -r whelk -o equal-whelk.ofn
+1.6 1.6.1 1.7|equal-structural.ofn|robot reason -i equal.ofn -r structural -o equal-structural.ofn
+1.6 1.6.1 1.7|at-most.obo|robot relax -i at-most.ofn --include-subclass-of true -o at-most.obo
+1.6 1.6.1 1.7|own-parent-relaxed.ofn|robot relax -i own-parent.ofn -o own-parent-relaxed.ofn
+1.6 1.6.1 1.7|own-parent-reduced.ofn|robot relax -i own-parent.ofn reduce -r ELK -o own-parent-reduced.ofn
+1.6 1.6.1 1.7|own-parent-named.ofn|robot relax -i own-parent.ofn reduce -r ELK --named-classes-only true -o own-parent-named.ofn
+1.6 1.6.1 1.7|at-most-defined.ofn|robot relax -i at-most.ofn -o at-most-defined.ofn

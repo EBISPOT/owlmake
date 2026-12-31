@@ -18,6 +18,7 @@ use horned_owl::model::{
     ObjectPropertyExpression as OPE, SubClassOf,
 };
 
+use crate::emulation::Behaviour;
 use crate::model::Model;
 use crate::reason::told::Told;
 use crate::reason::{Datatypes, Reading, Reasoner};
@@ -677,7 +678,13 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
     // `--equivalent-classes-allowed asserted-only` is on essentially every
     // reasoning QC step, so deriving the pairs from `all_subsumptions` would put
     // all of those runs on the O(n·ancestors) full-closure path.
-    let need_equiv = want_equiv || equiv_mode != EquivMode::All;
+    // The removal of redundant axioms asks which classes are equal, to keep what makes
+    // them so.
+    let keeps_equal = opts.remove_redundant_subclass_axioms
+        && !(opts.create_new_ontology || opts.create_new_ontology_with_annotations)
+        && kind != ReasonerKind::Emr
+        && !Behaviour::ReasonLosesEquality.is_reproduced();
+    let need_equiv = want_equiv || equiv_mode != EquivMode::All || keeps_equal;
     let need_all = opts.include_indirect;
 
     // Stash everything the output stage needs from the model UP FRONT, so the
@@ -1248,12 +1255,18 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
     // all emitted, but C's OWN equivalents are excluded — so this removes both
     // transitively-redundant edges (`C ⊑ Y ⊑ X`) and edges to a class *equivalent*
     // to C, which survives as the EquivalentClasses axiom rather than as a
-    // subsumption. Anonymous superclasses are left to the explicit `reduce` step;
+    // subsumption. Where no such axiom states the two equal, the edge is what says
+    // so, and it stays. Anonymous superclasses are left to the explicit `reduce` step;
     // this pass is named-only. Uses the already-computed `direct` set, so it adds
     // no reasoning. What an import states stays the import's, redundant or not.
     // Under `emr` no subclass axiom is redundant.
     if opts.remove_redundant_subclass_axioms && kind != ReasonerKind::Emr {
         let equivalent: HashSet<(&str, &str)> = equiv_pairs.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        let stated_equal = if keeps_equal { StatedEqual::of(&target) } else { StatedEqual::default() };
+        let makes_equal = |c: &str, x: &str| {
+            let of_one_node = (top_node.contains(c) && top_node.contains(x)) || equivalent.contains(&(c.min(x), c.max(x)));
+            c != x && of_one_node && !stated_equal.holds(c, x)
+        };
         let to_remove: Vec<AnnotatedComponent<crate::model::Str>> = target
             .ont
             .iter()
@@ -1277,6 +1290,9 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
                             // A superclass of `owl:Thing` or `owl:Nothing` is
                             // never redundant.
                             if c == OWL_THING || c == OWL_NOTHING {
+                                return false;
+                            }
+                            if keeps_equal && makes_equal(c, x) {
                                 return false;
                             }
                             // The structural reasoner is told every axiom there is
@@ -1312,10 +1328,9 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
                             // `C ⊑ D` with `C ≡ D` has both directions in the set
                             // and goes. The equivalence then rides on an
                             // EquivalentClasses axiom — one the input asserts, or
-                            // one the `EquivalentClass` generator added; under the
-                            // default generators nothing replaces the dropped
-                            // edge. The EL backend already omits those pairs, so
-                            // this changes nothing there.
+                            // one the `EquivalentClass` generator added. The EL
+                            // backend already omits those pairs, so this changes
+                            // nothing there.
                             let proper_direct = pairs.contains(&(c, x)) && !pairs.contains(&(x, c));
                             // A self-subsumption goes too: a class is never among
                             // its own direct superclasses, so an asserted `C ⊑ C`
@@ -2522,6 +2537,35 @@ fn stated_equivalences(model: &Model) -> HashSet<BTreeSet<String>> {
                 .collect()
         })
         .collect()
+}
+
+/// The named classes an ontology's axioms and its imports' state equal: those one
+/// `EquivalentClasses` axiom names, and those a chain of such axioms joins.
+#[derive(Default)]
+pub(crate) struct StatedEqual {
+    node_of: HashMap<String, usize>,
+}
+
+impl StatedEqual {
+    pub(crate) fn of(model: &Model) -> StatedEqual {
+        let mut pairs: Vec<(String, String)> = Vec::new();
+        for ac in model.ont.iter() {
+            let Component::EquivalentClasses(eq) = &ac.component else { continue };
+            let mut named = eq.0.iter().filter_map(|ce| match ce {
+                CE::Class(c) => Some(c.0.to_string()),
+                _ => None,
+            });
+            let Some(first) = named.next() else { continue };
+            pairs.extend(named.map(|other| (first.clone(), other)));
+        }
+        let nodes = equivalence_nodes(&pairs, &[]);
+        let members = nodes.iter().enumerate().flat_map(|(at, node)| node.iter().map(move |c| (c.to_string(), at)));
+        StatedEqual { node_of: members.collect() }
+    }
+
+    pub(crate) fn holds(&self, a: &str, b: &str) -> bool {
+        self.node_of.get(a).is_some_and(|node| self.node_of.get(b) == Some(node))
+    }
 }
 
 /// The classes that are equivalent to each other, a node for each: those of

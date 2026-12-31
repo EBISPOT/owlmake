@@ -110,3 +110,56 @@ fn nothing_emulated_has_none_of_the_faults() {
     }
     assert!(wrong.is_empty(), "not the correct result:\n{}", wrong.join("\n"));
 }
+
+/// A build writes what the command alone does, from a plan that states the release and
+/// from one that states none.
+#[test]
+fn a_build_does_what_its_plan_emulates() {
+    let cases: Vec<Case> = cases().into_iter().filter(|case| case.command.starts_with("robot ")).collect();
+    let of_release = |(release, emulated): &(&str, &'static str)| {
+        let stated = emulated.replace("__", "").replace(' ', "\n").replace('-', "_").replace('=', ": ");
+        (Some(release.to_string()), stated + "\n")
+    };
+    let mut wrong = Vec::new();
+    for (release, stated) in RELEASES.iter().map(of_release).chain([(None, String::new())]) {
+        let of = release.as_ref().map_or("owlmake".to_string(), |release| format!("odk-{release}"));
+        let dir = scratch::dir().join(format!("emulation-build-{of}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for input in std::fs::read_dir(fixture().join("inputs")).unwrap() {
+            let input = input.unwrap().path();
+            std::fs::copy(&input, dir.join(input.file_name().unwrap())).unwrap();
+        }
+        let made: Vec<&Case> =
+            cases.iter().filter(|case| release.as_ref().is_none_or(|release| case.releases.contains(release))).collect();
+        let targets: Vec<&str> = made.iter().map(|case| case.file.as_str()).collect();
+        let mut makefile = format!("all: {}\n", targets.join(" "));
+        for case in &made {
+            makefile += &format!("\n{}:\n\t{}\n", case.file, case.command);
+        }
+        std::fs::write(dir.join("Makefile"), makefile).unwrap();
+        let om = |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_om")).args(args).current_dir(&dir).output().unwrap();
+        let planned = om(&["make", "--plan-only", "--regenerate"]);
+        assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+        std::fs::remove_file(dir.join("Makefile")).unwrap();
+        let plan = std::fs::read_to_string(dir.join("owlmake.yaml")).unwrap();
+        std::fs::write(dir.join("owlmake.yaml"), stated + &plan).unwrap();
+        let ran = om(&["make", "-k"]);
+        // `Error: 2 target(s) failed: control.owl, control.owx`.
+        let said = String::from_utf8_lossy(&ran.stderr).into_owned();
+        let failed = said.lines().find_map(|line| line.split_once(" target(s) failed: ")).map_or("", |(_, all)| all);
+        for case in made {
+            let written = match failed.split(", ").any(|target| target == case.file) {
+                true => None,
+                false => std::fs::read_to_string(dir.join(&case.file)).ok(),
+            };
+            if written != recorded(&of, case) {
+                wrong.push(format!("{} of {of}: `{}`", case.file, case.command));
+            }
+        }
+        if !wrong.is_empty() {
+            wrong.push(said);
+        }
+    }
+    assert!(wrong.is_empty(), "not what the command writes:\n{}", wrong.join("\n"));
+}
