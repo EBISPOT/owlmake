@@ -1,11 +1,11 @@
 # A default that a line adds to, which a conditional tests and a recipe reads.
-MODE ?= fast
-MODE += once
-ifeq ($(MODE),fast)
-W = quick
+V ?= 0
+V += 2
+ifeq ($(V),1)
+W = one
 else
 W = other
 endif
 
 out.txt:
-	echo "$(W) [$(MODE)]" > $@
+	echo "w=$(W) v=$(V)" > $@

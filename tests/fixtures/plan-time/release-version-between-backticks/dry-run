@@ -1,3 +1,4 @@
 exit 0
-robot annotate -i a.ofn --version-iri http://example.org/5/a.ofn -o b.ofn
+cp a.txt copy-5.txt
+touch kept.txt
 echo "5" > out.txt

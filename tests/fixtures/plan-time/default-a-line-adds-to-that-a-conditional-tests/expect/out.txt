@@ -1,1 +1,1 @@
-other [fast once]
+w=other v=0 2

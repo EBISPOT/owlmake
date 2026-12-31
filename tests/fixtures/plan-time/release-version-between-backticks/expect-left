@@ -1,4 +1,5 @@
 Makefile
-a.ofn
-b.ofn
+a.txt
+copy-5.txt
+kept.txt
 out.txt

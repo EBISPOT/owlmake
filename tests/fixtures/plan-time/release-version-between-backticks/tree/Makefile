@@ -1,9 +1,10 @@
-# A release version that has the shell of a line run a command is one in that line. An ontology
-# command that takes it as text is refused by name, and a run may name another.
+# A release version that has the shell of a line run a command is one in that line. A step that
+# takes it as text is refused by name, and a run may name another.
 VERSION ?= `echo 7`
 
-out.txt: b.ofn
+out.txt: kept.txt
 	echo "$(VERSION)" > $@
 
-b.ofn: a.ofn
-	robot annotate -i $< --version-iri http://example.org/$(VERSION)/a.ofn -o $@
+kept.txt: a.txt
+	cp $< copy-$(VERSION).txt
+	touch $@
