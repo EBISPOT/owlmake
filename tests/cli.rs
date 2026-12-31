@@ -7107,7 +7107,7 @@ fn a_catalog_entry_may_name_an_address_of_the_web() {
         assert_eq!(written.lines().collect::<Vec<_>>(), ["l", "deeper", "mapped", "own"], "{chain}");
     }
     let merged = bin()
-        .args(["owltools", "edit.ofn", "--use-catalog", "--merge-imports-closure", "-o", "-f", "ofn", "owltools.ofn"])
+        .args(["owltools", "--use-catalog", "edit.ofn", "--merge-imports-closure", "-o", "-f", "ofn", "owltools.ofn"])
         .current_dir(&dir)
         .output()
         .unwrap();
