@@ -1,0 +1,7 @@
+3 axioms in left ontology but not in right ontology:
+- AnnotationAssertion(rdfs:label <http://x/A> "the a")
+- Declaration(Class(<http://x/B>))
+- SubClassOf(<http://x/B> <http://x/A>)
+
+1 axioms in right ontology but not in left ontology:
++ AnnotationAssertion(rdfs:label <http://x/A> "the �")

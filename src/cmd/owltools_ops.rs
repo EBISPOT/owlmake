@@ -1145,7 +1145,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                         "-u" | "--uri" | "--iri" => subset.iri = Some(value()?),
                         "-i" | "--input-file" => {
                             let file = value()?;
-                            let ids = std::fs::read_to_string(&file).with_context(|| format!("owltools: reading {file}"))?;
+                            let ids = crate::io::text::read(std::path::Path::new(&file)).with_context(|| format!("owltools: reading {file}"))?;
                             subset.ids = ids.lines().map(str::to_string).collect();
                         }
                         _ => break,

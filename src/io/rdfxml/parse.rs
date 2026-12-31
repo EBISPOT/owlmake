@@ -945,13 +945,22 @@ impl<'d, S: NodeSink<'d>> Parser<'d, S> {
     }
 }
 
+/// A document that says it is UTF-8, as it is or with `�` for what is none
+/// ([`crate::io::text`]).
+fn as_utf8(bytes: &[u8]) -> Cow<'_, [u8]> {
+    match std::str::from_utf8(bytes) {
+        Ok(_) => Cow::Borrowed(bytes),
+        Err(_) => Cow::Owned(crate::io::document_text(bytes.to_vec()).into_bytes()),
+    }
+}
+
 /// The document as UTF-8. A byte-order mark says UTF-8 or UTF-16; otherwise
 /// the XML declaration's `encoding` does, UTF-8 when it names none. ISO-8859-1
 /// and US-ASCII are read as well; any other encoding is refused.
 fn decode(bytes: &[u8]) -> Result<std::borrow::Cow<'_, [u8]>> {
     use std::borrow::Cow;
     if let Some(rest) = bytes.strip_prefix(b"\xEF\xBB\xBF") {
-        return Ok(Cow::Borrowed(rest));
+        return Ok(as_utf8(rest));
     }
     let utf16 = |rest: &[u8], unit: fn([u8; 2]) -> u16| -> Result<Cow<'_, [u8]>> {
         let units: Vec<u16> = rest.chunks_exact(2).map(|c| unit([c[0], c[1]])).collect();
@@ -977,7 +986,7 @@ fn decode(bytes: &[u8]) -> Result<std::borrow::Cow<'_, [u8]>> {
         rest[1..].split(quote).next().map(str::to_ascii_lowercase)
     });
     match encoding.as_deref() {
-        None | Some("utf-8" | "utf8") => Ok(Cow::Borrowed(bytes)),
+        None | Some("utf-8" | "utf8") => Ok(as_utf8(bytes)),
         Some("iso-8859-1" | "iso8859-1" | "iso_8859-1" | "latin1" | "l1" | "us-ascii" | "ascii") => {
             if bytes.is_ascii() {
                 return Ok(Cow::Borrowed(bytes));

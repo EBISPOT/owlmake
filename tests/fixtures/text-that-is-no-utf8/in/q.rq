@@ -1,0 +1,2 @@
+# Kármán
+SELECT ?s ("lá" AS ?l) WHERE { ?s a <http://www.w3.org/2002/07/owl#Class> } ORDER BY ?s

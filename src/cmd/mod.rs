@@ -167,7 +167,7 @@ impl CommonArgs {
     pub fn given_prefixes(&self) -> Result<Vec<(String, String)>> {
         let mut out = Vec::new();
         for file in self.prefixes.iter().chain(self.add_prefixes.iter()) {
-            let text = std::fs::read_to_string(file)
+            let text = crate::io::text::read(file)
                 .with_context(|| format!("reading prefixes file {}", file.display()))?;
             let json: serde_json::Value = serde_json::from_str(&text)
                 .with_context(|| format!("parsing prefixes JSON {}", file.display()))?;

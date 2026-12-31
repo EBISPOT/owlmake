@@ -22177,3 +22177,31 @@ fn a_report_has_the_rules_of_the_release_it_emulates() {
         assert_eq!(std::fs::read_to_string(&out).unwrap(), recorded(as_of), "ROBOT {release}");
     }
 }
+
+/// What is no UTF-8 in a table, a list of terms, a query or an ontology is read as `�`: the
+/// command goes on, and writes what ROBOT writes of the same files.
+#[test]
+fn text_that_is_no_utf8_is_read_with_the_replacement_character() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/text-that-is-no-utf8");
+    let read = |file: &str| std::fs::read_to_string(folder.join(file)).unwrap();
+    let out = tmp("text_that_is_no_utf8");
+    let exits = read("exits");
+    for (line, exit) in read("commands").lines().zip(exits.lines()) {
+        let (name, arguments) = line.split_once('|').unwrap();
+        let into = out.join(name);
+        std::fs::create_dir_all(&into).unwrap();
+        let run = std::process::Command::new("sh")
+            .args(["-c", &format!("exec \"$OM\" {}", arguments.replace("OUT", &into.to_string_lossy()))])
+            .env("OM", env!("CARGO_BIN_EXE_om"))
+            .current_dir(folder.join("in"))
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&run.stderr);
+        assert_eq!(format!("{name} {}", run.status.code().unwrap()), exit, "{said}");
+        for entry in std::fs::read_dir(folder.join("expect")).unwrap() {
+            let recorded = entry.unwrap().file_name().into_string().unwrap();
+            let Some(file) = recorded.strip_prefix(&format!("{name}.")) else { continue };
+            assert_eq!(std::fs::read_to_string(into.join(file)).unwrap(), read(&format!("expect/{recorded}")), "{recorded}");
+        }
+    }
+}

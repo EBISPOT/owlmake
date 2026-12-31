@@ -1,0 +1,8 @@
+Prefix(:=<http://x/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://x/o.owl>
+Declaration(Class(:A))
+Declaration(Class(:B))
+SubClassOf(:B :A)
+AnnotationAssertion(rdfs:label :A "the a")
+)

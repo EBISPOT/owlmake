@@ -724,7 +724,7 @@ pub fn run_report_with_profile(model: &Model, rules: &[ReportRule]) -> Result<Re
     for rule in rules {
         let query = match &rule.source {
             RuleSource::Builtin(text) => (*text).to_string(),
-            RuleSource::File(path) => std::fs::read_to_string(path)
+            RuleSource::File(path) => crate::io::text::read(path)
                 .with_context(|| format!("report: reading rule '{}' from {}", rule.name, path.display()))?,
         };
 

@@ -104,7 +104,7 @@ pub(crate) fn create_slim(model: &Model, support: &[&Model], slim: &Slim) -> Res
     let all: Vec<&Model> = std::iter::once(model).chain(support.iter().copied()).collect();
     let terms = Terms::of(&all);
     let alternatives = terms.by_alt_id();
-    let listed = std::fs::read_to_string(&slim.ids).with_context(|| format!("owltools: reading {}", slim.ids))?;
+    let listed = crate::io::text::read(std::path::Path::new(&slim.ids)).with_context(|| format!("owltools: reading {}", slim.ids))?;
     let mut ids: Vec<String> = Vec::new();
     ids.extend(listed.lines().filter(|line| !line.starts_with('#')).map(|line| line.trim().to_string()));
     for old in &slim.old {

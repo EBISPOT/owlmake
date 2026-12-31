@@ -103,6 +103,7 @@ pub(crate) mod limits;
 pub(crate) mod spool;
 pub(crate) mod property_kinds;
 pub mod natural_order;
+pub(crate) mod text;
 pub mod obo;
 pub mod obograph;
 pub mod ofncache;
@@ -1687,7 +1688,7 @@ pub fn load_from<R: BufRead>(reader: R, fmt: Format) -> Result<Model> {
 pub(crate) fn load_bytes(bytes: Vec<u8>, fmt: Format) -> Result<Model> {
     match fmt {
         Format::RdfXml => loaded(fmt, move || load_rdfxml(bytes)),
-        Format::Functional => loaded(fmt, move || load_functional(utf8(bytes)?)),
+        Format::Functional => loaded(fmt, move || load_functional(document_text(bytes))),
         _ => load_from(std::io::Cursor::new(bytes), fmt),
     }
 }
@@ -2412,12 +2413,16 @@ fn load_functional(text: String) -> Result<Model> {
     Ok(model)
 }
 
-/// A document that is text, as text.
-fn utf8(bytes: Vec<u8>) -> Result<String> {
-    // Said as `Read::read_to_string` says it, which reads any other source of a document.
-    String::from_utf8(bytes).map_err(|_| {
-        std::io::Error::new(std::io::ErrorKind::InvalidData, "stream did not contain valid UTF-8").into()
-    })
+/// The document being read, as text ([`text::of`]).
+pub(crate) fn document_text(bytes: Vec<u8>) -> String {
+    text::of(bytes, document_iri().unwrap_or_else(|| "the document".to_string()))
+}
+
+/// The document that `reader` gives, as text.
+fn text_from(mut reader: impl BufRead) -> Result<String> {
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes)?;
+    Ok(document_text(bytes))
 }
 
 /// Read an RDF/XML document.
@@ -2477,8 +2482,7 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             // Every IRI is made absolute before the document is parsed, so the
             // parser has no prefixes to expand an `IRI` value with: only an
             // `abbreviatedIRI` names its IRI by prefix.
-            let mut text = String::new();
-            reader.read_to_string(&mut text)?;
+            let text = text_from(reader)?;
             let owx::Normalised { text, prefixes: declared, base } = owx::normalise(&text)?;
             let (ont, _): (Stated, PrefixMapping) =
                 horned_owl::io::owx::reader::read(&mut text.as_bytes(), cfg)
@@ -2497,11 +2501,7 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             model.document_base = base.or_else(document_iri);
             Ok(model)
         }
-        Format::Functional => {
-            let mut text = String::new();
-            reader.read_to_string(&mut text)?;
-            load_functional(text)
-        }
+        Format::Functional => load_functional(text_from(reader)?),
         Format::Obo => obo::load(reader),
         Format::OboGraph => obograph::load(reader),
         Format::Manchester => manchester::load(reader, cfg),
