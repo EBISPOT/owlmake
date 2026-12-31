@@ -1,0 +1,191 @@
+{
+  "resourceType": "ConceptMap",
+  "url": "https://example.org/p",
+  "identifier": [
+    {
+      "system": "https://example.org/",
+      "value": "https://example.org/p"
+    }
+  ],
+  "name": "p",
+  "status": "draft",
+  "experimental": true,
+  "copyright": "https://example.org/lic",
+  "group": [
+    {
+      "element": [
+        {
+          "code": "X:1",
+          "display": "one",
+          "target": [
+            {
+              "code": "Y:1",
+              "display": "",
+              "equivalence": "equivalent",
+              "extension": [
+                {
+                  "url": "http://example.org/fhir/StructureDefinition/mapping_justification",
+                  "valueString": "semapv:ManualMappingCuration"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "X:2",
+          "display": "two",
+          "target": [
+            {
+              "code": "Y:2",
+              "display": "",
+              "equivalence": "wider",
+              "extension": [
+                {
+                  "url": "http://example.org/fhir/StructureDefinition/mapping_justification",
+                  "valueString": "semapv:LexicalMatching"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "X:3",
+          "display": "three",
+          "target": [
+            {
+              "code": "Y:3",
+              "display": "",
+              "equivalence": "equivalent",
+              "extension": [
+                {
+                  "url": "http://example.org/fhir/StructureDefinition/mapping_justification",
+                  "valueString": "semapv:ManualMappingCuration"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "X:5",
+          "display": "five",
+          "target": [
+            {
+              "code": "Y:5",
+              "display": "",
+              "equivalence": "subsumes",
+              "extension": [
+                {
+                  "url": "http://example.org/fhir/StructureDefinition/mapping_justification",
+                  "valueString": "semapv:LexicalMatching"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "X:6",
+          "display": "six",
+          "target": [
+            {
+              "code": "Y:6",
+              "display": "",
+              "equivalence": "owl:equivalentClass",
+              "extension": [
+                {
+                  "url": "http://example.org/fhir/StructureDefinition/mapping_justification",
+                  "valueString": "semapv:LexicalMatching"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "X:7",
+          "display": "seven",
+          "target": [
+            {
+              "code": "Y:7",
+              "display": "",
+              "equivalence": "oboInOwl:hasDbXref",
+              "extension": [
+                {
+                  "url": "http://example.org/fhir/StructureDefinition/mapping_justification",
+                  "valueString": "semapv:LexicalMatching"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "X:8",
+          "display": "eight",
+          "target": [
+            {
+              "code": "Y:8",
+              "display": "",
+              "equivalence": "rdfs:seeAlso",
+              "extension": [
+                {
+                  "url": "http://example.org/fhir/StructureDefinition/mapping_justification",
+                  "valueString": "semapv:LexicalMatching"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "X:9",
+          "display": "nine",
+          "target": [
+            {
+              "code": "X:10",
+              "display": "",
+              "equivalence": "inexact",
+              "extension": [
+                {
+                  "url": "http://example.org/fhir/StructureDefinition/mapping_justification",
+                  "valueString": "semapv:LexicalMatching"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "X:9",
+          "display": "nine",
+          "target": [
+            {
+              "code": "Y:9",
+              "display": "",
+              "equivalence": "relatedto",
+              "extension": [
+                {
+                  "url": "http://example.org/fhir/StructureDefinition/mapping_justification",
+                  "valueString": "semapv:LexicalMatching"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "Y:4",
+          "display": "four",
+          "target": [
+            {
+              "code": "X:4",
+              "display": "",
+              "equivalence": "narrower",
+              "extension": [
+                {
+                  "url": "http://example.org/fhir/StructureDefinition/mapping_justification",
+                  "valueString": "semapv:LexicalMatching"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "title": "The P set"
+}

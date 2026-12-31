@@ -21,3 +21,7 @@ owl-confidences	convert confidences.sssom.tsv -O owl
 owl-every-slot	convert every-slot.sssom.tsv -O owl
 owl-header	convert header.sssom.tsv -O owl
 owl-records	convert records.sssom.tsv -O owl
+json-every-slot	convert every-slot.sssom.tsv -O json
+json-header	convert header.sssom.tsv -O json
+fhir-predicates	convert predicates.sssom.tsv -O fhir_json
+ontoportal-every-slot	convert every-slot.sssom.tsv -O ontoportal_json

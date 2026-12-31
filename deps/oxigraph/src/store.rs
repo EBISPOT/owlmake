@@ -44,7 +44,7 @@ use crate::storage::memory::MemoryStorageTransaction;
 use crate::storage::numeric_encoder::{Decoder, EncodedQuad, EncodedTerm};
 pub use crate::storage::{CorruptionError, LoaderError, SerializerError, StorageError};
 use crate::storage::{
-    DEFAULT_BULK_LOAD_BATCH_SIZE, DecodingGraphIterator, DecodingQuadIterator, Storage,
+    DEFAULT_BULK_LOAD_BATCH_SIZE, DecodingGraphIterator, DecodingQuadIterator, Matching, Storage,
     StorageBulkLoader, StorageReadableTransaction, StorageReader,
 };
 #[cfg(not(target_family = "wasm"))]
@@ -180,8 +180,22 @@ impl Store {
     /// or `1.0`. [`Store::quads_for_pattern`] still matches terms.
     pub fn matching_values() -> Result<Self, StorageError> {
         Ok(Self {
-            storage: Storage::matching_values()?,
+            storage: Storage::matching(Matching::Values)?,
         })
+    }
+
+    /// New in-memory [`Store`] whose triple patterns match a text with a language by its
+    /// tag in any letters. A number is matched as it is written.
+    pub fn matching_language_tags() -> Result<Self, StorageError> {
+        Ok(Self {
+            storage: Storage::matching(Matching::LanguageTags)?,
+        })
+    }
+
+    /// Whether a triple pattern may find, by the object `2.5` say, quads whose objects are
+    /// written in two ways, `2.5` and `2.50`.
+    pub fn has_two_of_a_value(&self) -> bool {
+        self.storage.snapshot().has_two_of_a_value()
     }
 
     /// Opens a read-write [`Store`] and creates it if it does not exist yet.

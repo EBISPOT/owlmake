@@ -16,7 +16,10 @@ use horned_owl::model::{
     Literal, ObjectPropertyExpression as OPE, PropertyExpression, RcStr, SubObjectPropertyExpression as SOPE,
 };
 
+use crate::emulation::Behaviour;
 use crate::owlapi_hash::iri_cmp;
+
+const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
 
 // ---------------------------------------------------------------------------
 // Ordering: type indexes and total comparisons
@@ -624,6 +627,38 @@ fn render_styled(ac: &AnnotatedComponent<RcStr>, style: horned_owl::io::ofn::wri
     ac.as_functional_styled(&crate::io::ofn_prefix_block(&Default::default(), None), style).to_string()
 }
 
+/// Functional syntax has a disjoint union of two classes and more. One of one class has it
+/// twice in `ont`. State each union of none as the equivalence it is, to `owl:Nothing`. A
+/// file one command of a build hands another is to be read again, whatever is emulated.
+fn state_small_unions(ont: &mut crate::model::Onto) {
+    use horned_owl::model::{DisjointUnion, EquivalentClasses, MutableOntology};
+    let as_it_is = Behaviour::SmallUnionsAreNotReadable.is_reproduced() && !crate::io::ofn_cache();
+    let small = |ac: &&AnnotatedComponent<RcStr>| match &ac.component {
+        Component::DisjointUnion(union) if as_it_is => crate::io::lone_members::is_of_one(&union.1),
+        Component::DisjointUnion(union) => union.1.is_empty(),
+        _ => false,
+    };
+    let small: Vec<AnnotatedComponent<RcStr>> = ont.iter().filter(small).cloned().collect();
+    for ac in small {
+        let Component::DisjointUnion(union) = &ac.component else { continue };
+        ont.take(&ac);
+        if as_it_is {
+            let component = DisjointUnion(union.0.clone(), vec![union.1[0].clone()]).into();
+            ont.insert(AnnotatedComponent { component, ann: ac.ann });
+            continue;
+        }
+        let nothing = CE::Class(horned_owl::model::Build::new().class(OWL_NOTHING));
+        let equivalence = EquivalentClasses(vec![CE::Class(union.0.clone()), nothing]);
+        let stated = AnnotatedComponent { component: equivalence.into(), ann: ac.ann.clone() };
+        status!(
+            "WARN: functional syntax has no disjoint union of no classes; {} is written as {}",
+            render_component_line(&ac),
+            render_component_line(&stated)
+        );
+        ont.insert(stated);
+    }
+}
+
 /// Write `ont` as a functional document. An axiom about a set of one member has it twice
 /// in `ont`, since the syntax asks for two. `declare` holds the entities the document
 /// declares although the ontology does not, or `None` where it declares every one of
@@ -643,6 +678,7 @@ pub(crate) fn write_document(
 ) -> anyhow::Result<()> {
     use horned_owl::io::ofn::writer::{write_full, AsFunctional};
     use horned_owl::model::MutableOntology;
+    state_small_unions(&mut ont);
     let twins = crate::io::stated_order::Lines::of(order, &ont, prefixes);
     if !twins.is_empty() {
         let mut document: Vec<u8> = Vec::new();

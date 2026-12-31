@@ -213,6 +213,19 @@ fn alike(name: &str, bytes: &[u8]) -> String {
     }
 }
 
+/// The day it is, as the version of a release made without one states it.
+fn day() -> String {
+    jiff::Zoned::now().strftime("%Y-%m-%d").to_string()
+}
+
+/// `files` as a release made on `day` has them: in the recorded ones its version is the day
+/// they were recorded.
+fn released_on(day: &str, files: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let version = regex::Regex::new(r"\breleases/\d{4}-\d{2}-\d{2}\b").unwrap();
+    let on_the_day = |text: &String| version.replace_all(text, format!("releases/{day}")).into_owned();
+    files.iter().map(|(file, text)| (file.clone(), on_the_day(text))).collect()
+}
+
 /// The lines whose answer the tool of ODK 1.7 spoils, which a run that emulates it gives.
 const SPOILED: &[&str] = &["odk_obsolete-replace"];
 
@@ -224,6 +237,7 @@ fn what_a_line_of_the_mapping_runs_does_what_the_odk_does() {
         let (own, through) = mapping.translated(&line);
         let dir = repository(&format!("mapped_{name}"));
         let before = files(&dir);
+        let started = day();
         let ran = match SPOILED.contains(&&*name) {
             true => run(&own.replacen("om ", "om __emulate-robot-version=1.9.11 __emulate-odk-version=1.7.0 ", 1), &dir),
             false => run(&own, &dir),
@@ -249,6 +263,9 @@ fn what_a_line_of_the_mapping_runs_does_what_the_odk_does() {
             .collect();
         let expected: BTreeMap<String, String> =
             expected.iter().map(|(file, bytes)| (file.clone(), alike(file, bytes))).collect();
+        // A run that midnight falls in is of either day.
+        let on_its_day = released_on(&started, &expected);
+        let expected = if made == on_its_day { on_its_day } else { released_on(&day(), &expected) };
         if made != expected {
             let names: Vec<_> = made.keys().chain(expected.keys()).filter(|file| made.get(*file) != expected.get(*file)).collect();
             differs(&format!("makes other files: {names:?}"));

@@ -1,0 +1,42 @@
+SELECT * { { ?s :n ?v } UNION { ?s :m ?v } ?t :n ?v }
+SELECT * { ?s a owl:Class OPTIONAL { ?s :m ?v } ?t :n ?v }
+SELECT * WHERE { OPTIONAL { ?s :n ?v . } :B :m ?v . }
+SELECT * WHERE { ?s a owl:Class . ?u :k ?v . ?s :k ?v . }
+SELECT * WHERE { ?s :k ?v . MINUS { ?u :m ?v . } ?s :m ?v . }
+SELECT * WHERE { OPTIONAL { ?u :n ?v . } ?s :m ?v . ?s :n ?w . }
+SELECT * WHERE { ?s a owl:Class . ?t :m ?v . ?s :n ?v . ?s :k ?v . }
+SELECT * WHERE { MINUS { ?s :m 2.5 . } VALUES ?v { 2.5 01 } ?s :k ?v . }
+SELECT * WHERE { { VALUES (?v ?w) { (2.50 1) (UNDEF 2.5) } :C :k ?v . } }
+SELECT * WHERE { OPTIONAL { :B :m ?v . VALUES ?v { 2.5 01 } } :C :k ?v . }
+SELECT * WHERE { OPTIONAL { ?s :m ?v . MINUS { ?s :k ?v . } ?u :k ?v . } }
+SELECT * WHERE { MINUS { ?s :k ?v . } { ?t :m ?w . ?s :n ?v . } ?t :k ?v . }
+SELECT ?s ?v WHERE { ?t :m ?v . ?s :k ?v . ?s a owl:Class . } ORDER BY ?s ?v
+SELECT * WHERE { { ?t :n ?v . ?s :n/^:n ?t . } ?s :n ?v . ?s a owl:Class . }
+SELECT * WHERE { MINUS { ?u :k ?v . } ?s :m ?v . { ?s :n ?v . ?t :k ?v . } }
+SELECT * WHERE { OPTIONAL { OPTIONAL { ?t :m ?v . ?u :k ?v . } ?u :n ?v . } }
+SELECT DISTINCT ?v WHERE { ?t :m ?v . VALUES (?v ?w) { (2.50 1) (UNDEF 2.5) } }
+SELECT * WHERE { { OPTIONAL { ?s :k ?v . ?s :n 2.5 . } } ?t :n ?v . ?s :k ?v . }
+SELECT * WHERE { VALUES (?v ?w) { (2.50 1) (UNDEF 2.5) } ?u :k ?v . :C :n ?v . }
+SELECT ?s ?v WHERE { OPTIONAL { ?t :m ?v . } ?s :n ?v . :C :k ?v . } ORDER BY ?s ?v
+SELECT * WHERE { { VALUES (?v ?w) { (2.50 1) (UNDEF 2.5) } } ?s :n ?v . ?s :m ?v . }
+SELECT * WHERE { ?u :m ?v . { SELECT DISTINCT ?s ?v WHERE { ?s :k 1 . :C :n ?v . } } }
+SELECT * WHERE { OPTIONAL { OPTIONAL { ?s :k 01 . ?s :m ?v . } ?s :m ?w . :C :k ?v . } }
+SELECT * WHERE { ?t :n ?v . ?s :n 2.5 . { ?s :m ?v . } UNION { :C :m ?v . ?u :m ?v . } }
+SELECT ?s ?v WHERE { ?s :n ?v . VALUES (?v ?w) { (2.50 1) (UNDEF 2.5) } } ORDER BY ?s ?v
+SELECT * WHERE { OPTIONAL { VALUES ?v { 2.5 01 } BIND(2.5 AS ?b4) } ?t :m ?v . ?t :k 1 . }
+SELECT * WHERE { VALUES (?v ?w) { (2.50 1) (UNDEF 2.5) } ?s :m ?v . MINUS { ?s :m ?w . } }
+SELECT DISTINCT ?v WHERE { ?s :m ?v . ?s :n ?v . VALUES (?v ?w) { (2.50 1) (UNDEF 2.5) } }
+SELECT ?s ?v WHERE { ?s :m ?w . MINUS { :B :k ?v . } ?s :m 1 . ?t :n ?w . } ORDER BY ?s ?v
+SELECT DISTINCT ?v WHERE { VALUES (?v ?w) { (2.50 1) (UNDEF 2.5) } ?s :n ?w . ?t :m ?v . }
+SELECT * WHERE { OPTIONAL { ?t :k ?v . ?s :k ?w . } BIND(2.5 AS ?b4) ?s :m ?v . ?s :k ?w . }
+SELECT * WHERE { MINUS { ?t :m ?w . :B :n ?v . } :C :k ?v . ?t :k ?w . VALUES ?v { 2.5 01 } }
+SELECT * WHERE { { { ?t :k ?v . } { SELECT ?v WHERE { :B :m ?v . } } } UNION { ?s :m ?v . } }
+SELECT * WHERE { OPTIONAL { { SELECT ?v WHERE { ?t :k ?v . } } { :B :m ?v . ?u :n 2.5 . } } }
+SELECT ?s ?v WHERE { OPTIONAL { ?s :m ?v . } ?u :n ?v . VALUES ?v { 2.5 01 } } ORDER BY ?s ?v
+SELECT * WHERE { OPTIONAL { ?t :m ?w . VALUES (?v ?w) { (2.50 1) (UNDEF 2.5) } } ?t :n ?v . }
+SELECT ?s ?v WHERE { { SELECT ?v WHERE { ?t :n ?v . ?s :k ?v . } } ?s :k ?v . } ORDER BY ?s ?v
+SELECT * WHERE { { MINUS { :C :m ?v . } ?t :n ?v . ?s :m ?w . { ?s :n ?v . } } ?s :n/^:n ?t . }
+SELECT DISTINCT ?v WHERE { ?t :k ?v . ?s :m ?v . OPTIONAL { ?t :n ?v . ?u :k ?v . } :C :n ?v . }
+SELECT * WHERE { { VALUES (?v ?w) { (2.50 1) (UNDEF 2.5) } OPTIONAL { ?s :m 1 . :C :k ?v . } } }
+SELECT * WHERE { { ?t :k ?v . ?t :n ?v . } UNION { ?u :m ?v . } ?s :m ?v . MINUS { ?u :k ?w . } }
+SELECT DISTINCT ?v WHERE { { :C :n ?w . } UNION { ?t :m ?v . } ?s :k ?v . ?t :m ?v . :C :k ?v . }

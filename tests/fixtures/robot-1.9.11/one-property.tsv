@@ -1,0 +1,3 @@
+Old IRI	New IRI
+http://example.org/one-property#q	http://example.org/one-property#p
+http://example.org/one-property#e	http://example.org/one-property#d
