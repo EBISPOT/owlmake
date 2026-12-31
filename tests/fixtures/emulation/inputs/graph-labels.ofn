@@ -17,6 +17,9 @@ AnnotationAssertion(Annotation(oboInOwl:hasDbXref "EX:1") obo:IAO_0000115 :A "Ei
 AnnotationAssertion(rdfs:label :B "colour"@en-GB)
 AnnotationAssertion(rdfs:label :B "color"@en)
 AnnotationAssertion(rdfs:label :B "Farbe"@de)
+# One text with two sources is two definitions.
+AnnotationAssertion(Annotation(oboInOwl:hasDbXref "EX:2") obo:IAO_0000115 :B "A colour.")
+AnnotationAssertion(Annotation(oboInOwl:hasDbXref "EX:3") obo:IAO_0000115 :B "A colour.")
 AnnotationAssertion(rdfs:label :C "one")
 AnnotationAssertion(rdfs:label :C "two")
 AnnotationAssertion(rdfs:label :D "eins"@de)

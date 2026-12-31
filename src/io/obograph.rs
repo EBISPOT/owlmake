@@ -260,17 +260,21 @@ impl Preference {
     }
 }
 
-/// The text of `texts` a node has, the last of the most preferred, and the others, each
-/// text once.
+/// The text of `texts` a node has, the last of the most preferred, and the others, but for
+/// one that says nothing the chosen one or another does not.
 fn chosen(mut texts: Vec<Text>) -> Option<(Text, Vec<Text>)> {
     if Behaviour::GraphKeepsTheLastLabel.is_reproduced() {
         return texts.pop().map(|last| (last, Vec::new()));
     }
     let best = texts.iter().map(|text| text.preference).min()?;
     let chosen = texts.remove(texts.iter().rposition(|text| text.preference == best)?);
+    let says = |of: &Text, text: &Text| {
+        let is_bare = text.xrefs.is_empty() && text.meta.is_none();
+        of.val == text.val && (is_bare || (of.xrefs == text.xrefs && of.meta == text.meta))
+    };
     let mut others: Vec<Text> = Vec::new();
     for text in texts {
-        if text.val != chosen.val && !others.iter().any(|other| other.val == text.val) {
+        if !says(&chosen, &text) && !others.iter().any(|other| says(other, &text)) {
             others.push(text);
         }
     }
