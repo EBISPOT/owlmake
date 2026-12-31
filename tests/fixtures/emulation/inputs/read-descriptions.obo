@@ -1,0 +1,9 @@
+format-version: 1.2
+ontology: x
+
+[Term]
+id: X:1
+name: one
+def: "text" [A:1 "described", A:2]
+synonym: "s" EXACT [A:1 "d"]
+xref: A:1 "on its own line"

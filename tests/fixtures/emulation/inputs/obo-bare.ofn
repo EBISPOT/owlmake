@@ -1,0 +1,10 @@
+Prefix(o:=<http://purl.obolibrary.org/obo/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://purl.obolibrary.org/obo/x.owl>
+Declaration(Class(o:X_1))
+Declaration(AnnotationProperty(o:X_9))
+AnnotationAssertion(rdfs:label o:X_1 "one")
+AnnotationAssertion(o:X_9 o:X_1 "a:b!c")
+AnnotationAssertion(o:X_9 o:X_1 "a:b{c}")
+AnnotationAssertion(o:X_9 o:X_1 "https://example.org/plain")
+)
