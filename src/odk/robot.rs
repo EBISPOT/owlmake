@@ -4168,9 +4168,9 @@ mod tests {
     }
 
     /// Every option of an `annotate` command line reaches its step, each with as
-    /// many values as ROBOT reads for it: `-k` is the link annotation and `-l`
-    /// the language annotation, and `-x` takes three values, read in pairs
-    /// across its occurrences.
+    /// many values as it takes: `-k` is the link annotation and `-l` the
+    /// language annotation, and `-x` takes two values, or three, read in pairs
+    /// across its occurrences, and none that names the next command.
     #[test]
     fn annotate_records_every_option() {
         let steps = parse_command(
@@ -4196,6 +4196,10 @@ mod tests {
         assert_eq!(a.annotation_files, ["extra.owl"]);
         assert!(a.interpolate && a.annotate_defined_by && a.annotate_derived_from && a.remove_annotations);
         assert_eq!(a.ontology_iri.as_deref(), Some("http://example.org/x.owl"));
+
+        let steps = parse_command("robot annotate -i in.owl -x rdfs:comment x reduce -o out.owl", "robot");
+        let taken = steps.iter().any(|s| matches!(s, Step::Op(Op::Annotate(a)) if a.axiom_annotations == ["rdfs:comment", "x"]));
+        assert!(taken && steps.iter().any(|s| matches!(s, Step::Op(Op::Reduce { .. }))), "{steps:?}");
     }
 
     /// A template's `--force true` reaches the plan, and its absence does too.

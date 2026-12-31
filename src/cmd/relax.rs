@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use clap::Args as ClapArgs;
 use horned_owl::model::{ClassExpression as CE, Component, MutableOntology, SubClassOf};
 
+use crate::emulation::Behaviour;
 use crate::io::genid::cmp_annotated_axiom;
 
 #[derive(ClapArgs)]
@@ -40,11 +41,9 @@ pub struct Args {
     #[arg(long, num_args = 1, default_missing_value = "true", value_parser = crate::cmd::BoolParser)]
     pub exclude_named_classes: Option<bool>,
 
-    /// Suppress the degenerate self-subclass `C ⊑ C` that a self-referential
-    /// genus `C ≡ C ⊓ X` otherwise relaxes to (`<bool>`, default false). The
-    /// default emits the `C ⊑ C`, which `reduce` then collapses C's hierarchy to,
-    /// because that is the shape released ontologies carry. Set true for the
-    /// cleaner (and arguably more correct) output that keeps C's real parents.
+    /// State nothing for the genus of a class defined by itself, `C ≡ C ⊓ X`,
+    /// where it would be that `C` is below itself (`<bool>`, default true, and
+    /// false in a build that emulates an ODK release).
     #[arg(long, num_args = 1, default_missing_value = "true")]
     pub clean_self_genus: Option<bool>,
 
@@ -54,7 +53,7 @@ pub struct Args {
 
 /// Options controlling which relaxed SubClassOf axioms are emitted. The defaults
 /// relax only EquivalentClasses axioms, enforce no OBO-format restriction on the
-/// result, skip named-to-named pairs, and emit the self-referential `C ⊑ C`.
+/// result, skip named-to-named pairs, and put no class below itself.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct RelaxOptions {
@@ -76,8 +75,7 @@ impl Default for RelaxOptions {
             // names into a taxonomic parent, a hierarchy edge no release should
             // carry (see the per-pair check in `relax_with`).
             exclude_named_classes: true,
-            // Emit `C ⊑ C` for a self-referential genus by default.
-            clean_self_genus: false,
+            clean_self_genus: !Behaviour::RelaxPutsAClassBelowItself.is_reproduced(),
         }
     }
 }
@@ -88,7 +86,7 @@ impl Args {
             include_subclass_of: self.include_subclass_of.unwrap_or(false),
             enforce_obo_format: self.enforce_obo_format.unwrap_or(false),
             exclude_named_classes: self.exclude_named_classes.unwrap_or(true),
-            clean_self_genus: self.clean_self_genus.unwrap_or(false),
+            clean_self_genus: self.clean_self_genus.unwrap_or(RelaxOptions::default().clean_self_genus),
         }
     }
 }
@@ -220,11 +218,9 @@ fn collect_conjuncts<'a>(ce: &'a CE<horned_owl::model::RcStr>, out: &mut Vec<&'a
     }
 }
 
-/// Weaken a single relaxed conjunct: *any* `ObjectCardinalityRestriction` with
-/// cardinality `≥ 1` — min, exact, **and max** — becomes the existential
-/// `R some F`. (Max cardinality `≤ k` does not logically entail `R some F`, so
-/// that case is not sound; it is kept because released ontologies carry those
-/// existentials and dropping them would rewrite every downstream diff.)
+/// Weaken a single relaxed conjunct: at least, or exactly, one or more of `R F`
+/// becomes the existential `R some F`. At most so many says that there may be none, so
+/// nothing follows from it.
 fn relax_leaf(leaf: &CE<horned_owl::model::RcStr>) -> CE<horned_owl::model::RcStr> {
     match leaf {
         CE::ObjectMinCardinality { n, ope, bce } if *n >= 1 => CE::ObjectSomeValuesFrom {
@@ -235,7 +231,7 @@ fn relax_leaf(leaf: &CE<horned_owl::model::RcStr>) -> CE<horned_owl::model::RcSt
             ope: ope.clone(),
             bce: bce.clone(),
         },
-        CE::ObjectMaxCardinality { n, ope, bce } if *n >= 1 => CE::ObjectSomeValuesFrom {
+        CE::ObjectMaxCardinality { n, ope, bce } if *n >= 1 && Behaviour::RelaxReadsAtMostAsSome.is_reproduced() => CE::ObjectSomeValuesFrom {
             ope: ope.clone(),
             bce: bce.clone(),
         },
@@ -355,9 +351,7 @@ pub fn relax_with(mut model: crate::model::Model, opts: &RelaxOptions) -> crate:
                     for leaf in leaves {
                         // A leaf identical to the defined class itself (a
                         // self-referential genus `C ≡ C ⊓ X`) relaxes to the
-                        // degenerate `C ⊑ C`, which is emitted by default (a later
-                        // `reduce` then collapses C's hierarchy to that self-loop);
-                        // `--clean-self-genus` skips it to retain C's real parents.
+                        // degenerate `C ⊑ C`, which `clean_self_genus` leaves out.
                         if leaf == *n {
                             if opts.clean_self_genus {
                                 continue;
@@ -369,10 +363,10 @@ pub fn relax_with(mut model: crate::model::Model, opts: &RelaxOptions) -> crate:
                             }));
                             continue;
                         }
-                        // A qualified-cardinality conjunct (`R exactly|min|max k F`,
+                        // A qualified-cardinality conjunct (`R exactly|min k F`,
                         // k≥1) is weakened to the existential `R some F` rather than
                         // asserted verbatim — the cardinality stays only inside the
-                        // kept equivalence axiom. See `relax_leaf` for the max case.
+                        // kept equivalence axiom ([`relax_leaf`]).
                         let sup = relax_leaf(leaf);
                         // A weaker superclass is emitted only for a named class or an
                         // existential (`R some …`, incl. a cardinality weakened to
