@@ -61,9 +61,11 @@ pub struct Table {
 
 impl Table {
     /// Read a TSV. A parsed row holds only the cells that carry a value: a short
-    /// row supplies no cell at all, and an empty cell is one of the `NA_VALUES`
-    /// spellings, so neither reaches the row map. An absent cell and an empty one
-    /// are indistinguishable afterwards, and both are written back as empty.
+    /// row supplies no cell at all, and an empty cell is none, so neither reaches
+    /// the row map. An absent cell and an empty one are indistinguishable
+    /// afterwards, and both are written back as empty. One of the [`NULL_WORDS`] is
+    /// no value where its column holds no free text, and as the translation of a
+    /// row that says it is not translated. Elsewhere it is the text of its cell.
     pub fn read(path: &Path) -> Result<Table> {
         let text = std::fs::read_to_string(path)
             .with_context(|| format!("reading babelon TSV {}", path.display()))?;
@@ -87,14 +89,17 @@ impl Table {
         for cells in records {
             let mut row = BTreeMap::new();
             for (i, c) in columns.iter().enumerate() {
-                if let Some(v) = cells.get(i) {
-                    // A recognised NA sentinel is a missing value, not text.
-                    if NA_VALUES.contains(&v.as_str()) {
-                        continue;
-                    }
+                if let Some(v) = cells.get(i).filter(|v| !v.is_empty()) {
                     row.insert(c.clone(), v.clone());
                 }
             }
+            let not_translated = row.get("translation_status").is_some_and(|status| status == "NOT_TRANSLATED");
+            row.retain(|column, cell| {
+                let may_be_null = Behaviour::NullWordsAreNoTranslation.is_reproduced()
+                    || NO_FREE_TEXT.contains(&column.as_str())
+                    || (column == "translation_value" && not_translated);
+                !(may_be_null && NULL_WORDS.contains(&cell.as_str()))
+            });
             rows.push(row);
         }
         Table { columns, rows }
@@ -214,13 +219,18 @@ impl Table {
 }
 
 
-/// The spellings a TSV cell may use for "no value". A cell holding one of these
-/// is read as missing, so it is written back EMPTY — HPO's Japanese table stores
-/// untranslated values as the literal `NA`, and carrying that spelling through
-/// would put `NA` into the released table where it must be blank.
-const NA_VALUES: [&str; 19] = [
+/// The words a table may have for "no value". HPO's Japanese table has `NA` for the
+/// translation of each value that is not translated. `None` and `NA` are translations of a
+/// value too, and `nan` is the code of a language.
+const NULL_WORDS: [&str; 18] = [
     "-1.#IND", "1.#QNAN", "1.#IND", "-1.#QNAN", "#N/A N/A", "#N/A", "N/A", "n/a", "NA", "<NA>",
-    "#NA", "NULL", "null", "NaN", "-NaN", "nan", "-nan", "", "None",
+    "#NA", "NULL", "null", "NaN", "-NaN", "nan", "-nan", "None",
+];
+
+/// The columns that hold a number, a date or one of a few words.
+const NO_FREE_TEXT: [&str; 6] = [
+    "translation_type", "translator_expertise", "translation_date", "translation_confidence", "translation_precision",
+    "translation_status",
 ];
 
 /// A cell of a float column as it is written, a blank one among them.
@@ -280,13 +290,8 @@ pub fn merge(
         let next = Table::read(path)?;
         if update_translations {
             let keys = ["source_language", "translation_language", "subject_id", "predicate_id"];
-            let temp = |r: &BTreeMap<String, String>| -> String {
-                keys.iter()
-                    .map(|k| r.get(*k).cloned().unwrap_or_else(|| "nan".to_string()))
-                    .collect::<Vec<_>>()
-                    .join("_")
-            };
-            let incoming: std::collections::HashSet<String> =
+            let temp = |r: &BTreeMap<String, String>| keys.map(|k| r.get(k).cloned());
+            let incoming: std::collections::HashSet<_> =
                 next.rows.iter().map(temp).collect();
             df.rows.retain(|r| !incoming.contains(&temp(r)));
         }

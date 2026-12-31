@@ -43,10 +43,6 @@
 //! Each is inert for the inputs uPheno feeds this command; the trigger says what
 //! would make it observable.
 //!
-//! * **Expression order within one axiom.** Where an `EquivalentClasses` axiom
-//!   holds two top-level `has_part some (<intersection>)` expressions, the first
-//!   written is the one mined and the walk over that axiom then stops. Trigger:
-//!   an `EquivalentClasses` axiom with two of them — a definition carries one.
 //! * **A root equivalent to its own descendant.** Told equivalence edges are
 //!   symmetric, so a root inside a told equivalence cycle keeps every class of
 //!   that cycle — itself included — in the scope set. Trigger: one of the roots
@@ -68,6 +64,7 @@ use horned_owl::model::{
 };
 
 use crate::cmd::select;
+use crate::emulation::Behaviour;
 use crate::model::{Model, Str};
 
 const HAS_PART: &str = "http://purl.obolibrary.org/obo/BFO_0000051";
@@ -314,11 +311,7 @@ fn from_eq_definitions(
             if !is_property(ope, HAS_PART) {
                 continue;
             }
-            // Only an INTERSECTION filler is a phenotype definition. Anything
-            // else contributes nothing AND does not end the search: the `break`
-            // below is reached only once an intersection filler has been mined,
-            // so a `has_part` whose filler is something else leaves a later
-            // expression free to match.
+            // Only an INTERSECTION filler is a phenotype definition.
             let CE::ObjectIntersectionOf(ops) = bce.as_ref() else { continue };
             for operand in ops {
                 let CE::ObjectSomeValuesFrom { ope: bearer_ope, bce: bearer } = operand else {
@@ -371,9 +364,9 @@ fn from_eq_definitions(
                     }
                 }
             }
-            // One `has_part some (…)` per definition: the first intersection
-            // filler ends the walk over this axiom's expressions.
-            break;
+            if Behaviour::OneHasPartOfTwoIsRead.is_reproduced() {
+                break;
+            }
         }
     }
     out

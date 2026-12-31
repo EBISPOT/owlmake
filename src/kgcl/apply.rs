@@ -44,6 +44,9 @@ pub(crate) struct Patcher<'m> {
     assertions_total: usize,
     /// The kinds of entity each IRI is, in the ontology.
     kinds: HashMap<String, u8>,
+    /// Those of what its imports have. A change may name one of these, though what the
+    /// imports say of it is not the ontology's to change.
+    imported: HashMap<String, u8>,
     /// The kinds of the nodes that changes have created.
     created: HashMap<String, u8>,
     profile: Profile,
@@ -84,8 +87,17 @@ impl<'m> Patcher<'m> {
                 *kinds.entry(property).or_default() |= kind::ANNOTATION_PROPERTY;
             }
         }
+        let mut imported: HashMap<String, u8> = HashMap::new();
+        if !Behaviour::ChangesNameOwnTermsAlone.is_reproduced() {
+            let apart = model.imports_apart.iter().flat_map(|apart| &apart.components);
+            for ac in model.ont.iter().filter(|ac| model.imported_components.contains(ac)).chain(apart) {
+                for (kind, iri) in typed_signature(&ac.component) {
+                    *imported.entry(iri).or_default() |= kind;
+                }
+            }
+        }
         let (created, above, rejected) = Default::default();
-        Patcher { model, assertions, assertions_total, kinds, created, profile, reasoner, above, rejected }
+        Patcher { model, assertions, assertions_total, kinds, imported, created, profile, reasoner, above, rejected }
     }
 
     /// The edits that make `change`. It is rejected where there is no making it.
@@ -150,7 +162,7 @@ impl<'m> Patcher<'m> {
                 })
             }
             What::Obsolete { node, replacement, alternatives } => {
-                self.exists(node)?;
+                self.is_its_own(node)?;
                 Ok(self.obsoleted(node, replacement.as_deref(), alternatives))
             }
             What::Unobsolete { node } => Ok(self.revived(node)),
@@ -177,7 +189,7 @@ impl<'m> Patcher<'m> {
             What::NewEdge { subject, predicate, object } => {
                 self.is_class(subject)?;
                 let edge = self.edge(predicate)?;
-                if !matches!(edge, Edge::Annotation) {
+                if !matches!(edge, Edge::Annotation) && !Behaviour::EdgesGoToUnknownClasses.is_reproduced() {
                     self.is_class(object)?;
                 }
                 Ok(vec![Edit::Add(self.edge_axiom(&edge, subject, predicate, object, BTreeSet::new()))])
@@ -239,7 +251,17 @@ impl<'m> Patcher<'m> {
         self.created.get(iri).is_some_and(|kinds| kinds & kind != 0)
     }
 
+    /// Whether a change may name `iri` as a `kind`: the ontology, an import or a change ahead
+    /// of it has one.
+    fn knows(&self, iri: &str, kind: u8) -> bool {
+        self.has(iri, kind) || self.has_created(iri, kind) || self.imported.get(iri).is_some_and(|kinds| kinds & kind != 0)
+    }
+
     fn exists(&self, node: &str) -> Result<(), Refused> {
+        if self.imported.contains_key(node) { Ok(()) } else { self.is_its_own(node) }
+    }
+
+    fn is_its_own(&self, node: &str) -> Result<(), Refused> {
         match self.kinds.contains_key(node) || self.created.contains_key(node) {
             true => Ok(()),
             false => Err(vec![format!("Node <{node}> not found in signature")]),
@@ -247,16 +269,16 @@ impl<'m> Patcher<'m> {
     }
 
     fn is(&self, iri: &str, kind: u8, called: &str) -> Result<(), Refused> {
-        match self.has(iri, kind) {
+        match self.has(iri, kind) || self.imported.get(iri).is_some_and(|kinds| kinds & kind != 0) {
             true => Ok(()),
             false => Err(vec![format!("{called} <{iri}> not found in signature")]),
         }
     }
 
     fn is_class(&self, iri: &str) -> Result<(), Refused> {
-        match self.has_created(iri, kind::CLASS) {
+        match self.knows(iri, kind::CLASS) {
             true => Ok(()),
-            false => self.is(iri, kind::CLASS, "Class"),
+            false => Err(vec![format!("Class <{iri}> not found in signature")]),
         }
     }
 
@@ -404,7 +426,7 @@ impl<'m> Patcher<'m> {
 
     /// What an edge under `predicate` is.
     fn edge(&self, predicate: &str) -> Result<Edge, Refused> {
-        let is = |kind| self.has(predicate, kind) || self.has_created(predicate, kind);
+        let is = |kind| self.knows(predicate, kind);
         match predicate {
             SUBCLASS_OF => Ok(Edge::Subclass),
             _ if is(kind::OBJECT_PROPERTY) => Ok(Edge::Restriction),

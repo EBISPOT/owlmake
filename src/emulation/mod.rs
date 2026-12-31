@@ -78,7 +78,8 @@ impl Release {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Tool {
     Robot,
-    /// The plugins of ROBOT the ODK has in its image.
+    /// The plugins of ROBOT: those the ODK has in its image, and those a repository has
+    /// ROBOT load.
     RobotPlugins,
     Owltools,
     /// SSSOM-Java: `sssom-cli`, and the `sssom:` commands of ROBOT.

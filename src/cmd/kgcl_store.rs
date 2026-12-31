@@ -12,6 +12,7 @@ use clap::Args as ClapArgs;
 
 use crate::cmd::reason::{log_error, ReasonerKind};
 use crate::cmd::CommonArgs;
+use crate::emulation::Behaviour;
 use crate::kgcl::{apply, pending, reader, Prefixes};
 use crate::model::Model;
 
@@ -41,7 +42,10 @@ pub fn step(piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     let prefixes = declared.beside(&model.context);
     let changes = args.changes.read(&model, &prefixes, NAME)?;
     ReasonerKind::parse(args.reasoner.as_deref().unwrap_or("elk"))?;
-    let names = apply::names_of(apply::own(&model));
+    let names = match Behaviour::ChangesNameOwnTermsAlone.is_reproduced() {
+        true => apply::names_of(apply::own(&model)),
+        false => apply::names(&model),
+    };
     let now = jiff::Zoned::now();
     let (mut edits, mut refused) = (Vec::new(), false);
     for change in &changes {

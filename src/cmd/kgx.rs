@@ -204,7 +204,7 @@ impl Predicates {
 }
 
 /// A property of a node or an edge.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Property {
     Text(String),
     List(Vec<String>),
@@ -213,6 +213,9 @@ enum Property {
 
 /// A node or an edge: its properties by their names.
 type Record = BTreeMap<String, Property>;
+
+/// See [`EdgeGraph::key`].
+type EdgeKey = Vec<(String, Property)>;
 
 fn text(value: impl Into<String>) -> Property {
     Property::Text(value.into())
@@ -270,8 +273,10 @@ impl Lists {
     /// The cells of `record`, a list joined on `delimiter`. A property with no value has
     /// none, and a flag that is not set.
     fn written(&mut self, record: Record, delimiter: &str) -> Row {
-        // A literal `\"` is dropped.
-        let cell = |text: &str| text.replace("\\\"", "");
+        let cell = |text: &str| match Behaviour::TextsLoseQuotes.is_reproduced() {
+            true => text.replace("\\\"", ""),
+            false => text.to_string(),
+        };
         let mut row = Row::new();
         for (key, value) in self.read(record) {
             let written = match value {
@@ -290,17 +295,12 @@ impl Lists {
     }
 }
 
-/// The graph built up before exporting — a multi-digraph keyed
-/// `"{subject}-{predicate}-{object}"`.
+/// The graph built up before exporting, in which two edges between two terms are one where
+/// they say the same ([`EdgeGraph::key`]).
 ///
-/// Two consequences a streaming reading would miss, both visible on MONDO:
-/// * adding an edge whose key already exists UPDATES it — the attribute maps are
-///   merged — so where a subject/object pair is joined by more than one relation
-///   of one predicate, `biolink:related_to` for those the Biolink model does not
-///   have, only the LAST survives: the relation is not part of the key;
-/// * the export order is the graph's: by SUBJECT in node-insertion order, then by
-///   object in the order that subject first reached it, then by key — not the order
-///   the OBO Graph JSON lists the edges in.
+/// The export order is the graph's: by SUBJECT in node-insertion order, then by object in
+/// the order that subject first reached it, then by the edge — not the order the OBO Graph
+/// JSON lists the edges in.
 #[derive(Default)]
 struct EdgeGraph {
     /// EVERY node in insertion order — the JSON nodes first, then each edge's
@@ -316,19 +316,31 @@ struct EdgeGraph {
     /// Per subject, its objects in insertion order.
     succ: BTreeMap<String, Vec<String>>,
     /// Per (subject, object), the edge keys in insertion order.
-    keys: BTreeMap<(String, String), Vec<String>>,
+    keys: BTreeMap<(String, String), Vec<EdgeKey>>,
     /// Per (subject, object, key), the surviving record.
-    edges: BTreeMap<(String, String, String), Record>,
+    edges: BTreeMap<(String, String, EdgeKey), Record>,
 }
 
 impl EdgeGraph {
+    /// What makes an edge that one and no other: all it says but its `id`, which is a new
+    /// one each time, and the file it is from. Where [`Behaviour::RelationsShareAnEdge`],
+    /// it is the two terms and the predicate, which is `biolink:related_to` for every
+    /// relation the Biolink model does not have.
+    fn key(r: &Record) -> EdgeKey {
+        let is_part = |name: &str| match Behaviour::RelationsShareAnEdge.is_reproduced() {
+            true => name == "predicate",
+            false => !matches!(name, "id" | "knowledge_source"),
+        };
+        r.iter().filter(|(name, _)| is_part(name)).map(|(name, value)| (name.clone(), value.clone())).collect()
+    }
+
     fn add_edge(&mut self, r: Record) {
         let end = |name: &str| match r.get(name) {
             Some(Property::Text(id)) => Some(id.clone()),
             _ => None,
         };
-        let (Some(s), Some(predicate), Some(o)) = (end("subject"), end("predicate"), end("object")) else { return };
-        let key = format!("{s}-{predicate}-{o}");
+        let (Some(s), Some(_), Some(o)) = (end("subject"), end("predicate"), end("object")) else { return };
+        let key = Self::key(&r);
         self.add_node(&s, Record::new());
         self.add_node(&o, Record::new());
         let objs = self.succ.entry(s.clone()).or_default();
@@ -340,8 +352,7 @@ impl EdgeGraph {
             ks.push(key.clone());
         }
         // Re-adding an edge UPDATES the existing record rather than replacing it, so
-        // the survivor keeps any key the newcomer does not set — in MONDO there are
-        // pairs whose surviving record carries the `meta` of the edge that lost.
+        // the survivor keeps any key the newcomer does not set.
         self.edges.entry((s, o, key)).or_default().extend(r);
     }
     /// Add a node, or what `record` says of one that is there.
