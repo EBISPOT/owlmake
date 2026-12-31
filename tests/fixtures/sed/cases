@@ -565,20 +565,20 @@ sed --sandbox p one.txt
 sed -e p -e 's/a/b/z' one.txt
 sed -e 'p;{' -e p one.txt
 # Input parted by NUL
-sed -z 's/\n/,/g' nul.dat | tr '\000' '@'
-sed -z = nul.dat | tr '\000' '@'
-sed -z F nul.dat | tr '\000' '@'
-sed -z l nul.dat | tr '\000' '@'
-sed -z 'i x' nul.dat | tr '\000' '@'
-sed -z 'a x' nul.dat | tr '\000' '@'
-sed -z 'c x' nul.dat | tr '\000' '@'
-sed -z P nul.dat | tr '\000' '@'
-sed -z G nul.dat | tr '\000' '@'
-sed -z 's/^/>/g' nul.dat | tr '\000' '@'
-sed -z 's/^/>/mg' nul.dat | tr '\000' '@'
-sed -z 's/$/</mg' nul.dat | tr '\000' '@'
-sed -z '$!d' nul.dat | tr '\000' '@'
-sed -z 'N;s/\x00/+/' nul.dat | tr '\000' '@'
+sed -z 's/\n/,/g' nuls.dat | tr '\000' '@'
+sed -z = nuls.dat | tr '\000' '@'
+sed -z F nuls.dat | tr '\000' '@'
+sed -z l nuls.dat | tr '\000' '@'
+sed -z 'i x' nuls.dat | tr '\000' '@'
+sed -z 'a x' nuls.dat | tr '\000' '@'
+sed -z 'c x' nuls.dat | tr '\000' '@'
+sed -z P nuls.dat | tr '\000' '@'
+sed -z G nuls.dat | tr '\000' '@'
+sed -z 's/^/>/g' nuls.dat | tr '\000' '@'
+sed -z 's/^/>/mg' nuls.dat | tr '\000' '@'
+sed -z 's/$/</mg' nuls.dat | tr '\000' '@'
+sed -z '$!d' nuls.dat | tr '\000' '@'
+sed -z 'N;s/\x00/+/' nuls.dat | tr '\000' '@'
 # Letters
 sed s/./X/g letters.txt
 sed 's/\w\+/X/g' letters.txt
