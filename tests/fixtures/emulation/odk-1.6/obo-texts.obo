@@ -1,0 +1,19 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+remark: a \{ b \} c [ d ]
+ontology: x
+
+[Term]
+id: X:1
+name: x1
+namespace: two words
+comment:  leading and trailing 
+synonym: "n" NARROW [] {http://x.org/a=b="eq"}
+synonym: "q \"quoted\" \\ back {b}" EXACT []
+xref: A:1 "described"
+xref: A:1
+xref: A:2\, B\:3
+is_obsolete: true
+created_by: me \{x\} ! \"y\"
+creation_date: 2020-01-01T00:00:00Z
+

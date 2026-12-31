@@ -1,0 +1,20 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Term]
+id: http://a.org/EX_0000001
+is_a: X:1
+
+[Term]
+id: http://a.org/EX_0000002
+is_a: http://a.org/EX_0000001
+
+[Term]
+id: http://a.org/x#foo
+is_a: X:1
+
+[Term]
+id: http://b.org/EX_0000001
+is_a: X:2
+

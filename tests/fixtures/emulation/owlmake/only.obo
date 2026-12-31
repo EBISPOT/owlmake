@@ -10,7 +10,7 @@ relationship: R:1 X:2 {all_only="true"} ! two
 id: X:2
 name: two
 relationship: R:1 X:1 ! one
-relationship: R:1 X:3 ! three
+relationship: R:1 X:3 {all_only="true"} ! three
 
 [Term]
 id: X:3

@@ -11080,8 +11080,8 @@ fn what_a_release_artefact_is_made_from_is_built_and_not_released() {
 /// runner runs where the directory is missing or older than its input; a product
 /// is copied again where the directory is newer; a file of the directory changed
 /// in place is what is copied, and one that is not there fails the copy. Each
-/// step's outcome is the one GNU Make has with the real runner, and the file
-/// alone builds as the Makefile does.
+/// step's outcome is the one GNU Make has with the real runner, that of ODK 1.7,
+/// and the file alone builds as the Makefile does.
 #[test]
 fn a_product_is_copied_out_of_a_release_directory_as_make_copies_it() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/release-runner/variants-from-obo");
@@ -11091,7 +11091,8 @@ fn a_product_is_copied_out_of_a_release_directory_as_make_copies_it() {
         let ont = root.join("src/ontology");
         write(
             &ont.join("Makefile"),
-            "ONT = tiny\n\
+            "ODK_VERSION_MAKEFILE = v1.7\n\
+             ONT = tiny\n\
              \n\
              all: $(ONT)-simple.owl\n\
              \n\

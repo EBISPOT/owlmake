@@ -525,7 +525,8 @@ pub fn step(
         for upath in &args.update {
             let sparql = crate::io::text::read(upath)
                 .with_context(|| format!("reading update {}", upath.display()))?;
-            crate::sparql::update(&updated.store, &sparql)
+            updated
+                .apply(&sparql)
                 .map_err(|e| anyhow!("SPARQL UPDATE error in {}: {e}", upath.display()))?;
         }
         // A STANDALONE `owl:Axiom` reification — one whose asserted triple is
@@ -546,8 +547,7 @@ pub fn step(
         // existing assertion, not orphaned; re-asserting it would add a second
         // axiom. RO's eight annotated `owl:propertyChainAxiom` edges are exactly
         // this shape.
-        crate::sparql::update(
-            &updated.store,
+        updated.apply(
             "PREFIX owl: <http://www.w3.org/2002/07/owl#>\n\
              INSERT { ?s ?p ?t }\n\
              WHERE {\n\
