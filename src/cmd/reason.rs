@@ -233,6 +233,7 @@ impl ReasonerKind {
             &HashSet::new(),
             PropertyCheck::None,
             self.datatypes(false),
+            self.reading(),
         )?;
         Ok((found.consistent, found.unsat))
     }
@@ -324,6 +325,7 @@ pub(crate) fn coherence(model: &Model, kind: ReasonerKind) -> Result<(bool, Vec<
         &HashSet::new(),
         PropertyCheck::None,
         kind.datatypes(false),
+        kind.reading(),
     )?;
     Ok((cls.consistent, cls.unsat))
 }
@@ -340,8 +342,13 @@ pub(crate) struct NamedSuperclasses {
     pub top: Vec<String>,
 }
 
-/// Every named superclass `kind` finds each named class of `model` to have.
+/// Every named superclass `kind` finds each named class of `model` to have, as `owltools`
+/// asks it.
 pub(crate) fn named_superclasses(model: &Model, kind: ReasonerKind) -> Result<NamedSuperclasses> {
+    let reading = match kind.reading() {
+        Reading::Hermit => Reading::HermitOfOwltools,
+        reading => reading,
+    };
     let cls = classify(
         model,
         kind,
@@ -352,6 +359,7 @@ pub(crate) fn named_superclasses(model: &Model, kind: ReasonerKind) -> Result<Na
         &HashSet::new(),
         PropertyCheck::None,
         kind.datatypes(false),
+        reading,
     )?;
     Ok(NamedSuperclasses { consistent: cls.consistent, unsatisfiable: cls.unsat, pairs: cls.all, top: cls.top })
 }
@@ -833,6 +841,7 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
             &assertion_properties,
             check,
             kind.datatypes(false),
+            kind.reading(),
         )?
     };
     let Classification {
@@ -1422,13 +1431,14 @@ fn classify(
     assertion_properties: &HashSet<String>,
     check: PropertyCheck,
     datatypes: Datatypes,
+    reading: Reading,
 ) -> Result<Classification> {
     Ok(match kind {
         // hermit-rs (DL) and whelk-rs (EL) both build for wasm, so `hermit`/
         // `jfact`/`whelk` all work in the browser too (see src/reason/mod.rs).
         ReasonerKind::Hermit | ReasonerKind::JFact => {
             status!("reason: using hermit-rs, the HermiT OWL 2 DL reasoner ('{kind:?}')");
-            let r = crate::reason::DlReasoner::classify_with(model, datatypes, kind.reading());
+            let r = crate::reason::DlReasoner::classify_with(model, datatypes, reading);
             r.try_classify().map_err(anyhow::Error::msg)?;
             let direct = r.direct_subsumptions();
             let all = if need_all { r.all_subsumptions() } else { Vec::new() };
@@ -1601,6 +1611,7 @@ impl Hierarchy {
             &none,
             PropertyCheck::None,
             kind.datatypes(false),
+            kind.reading(),
         )?;
         let pairs = std::mem::take(&mut classified.all).into_iter().collect();
         Ok(Hierarchy { classified, el: None, pairs })
@@ -2114,7 +2125,8 @@ pub(crate) fn equivalences(model: &Model, kind: ReasonerKind) -> Result<Equivale
         return Ok(Equivalences { pairs, unsat, whelk: Some(classified) });
     }
     let (none, datatypes) = (HashSet::new(), kind.datatypes(false));
-    let found = classify(model, kind, false, true, Types::None, false, &none, PropertyCheck::None, datatypes)?;
+    let reading = kind.reading();
+    let found = classify(model, kind, false, true, Types::None, false, &none, PropertyCheck::None, datatypes, reading)?;
     Ok(Equivalences { pairs: found.equiv, unsat: found.unsat, whelk: None })
 }
 
@@ -2153,7 +2165,8 @@ pub(crate) fn direct_superclass_nodes(
         }
         _ => {}
     }
-    let all = classify(model, kind, true, false, Types::None, false, &HashSet::new(), PropertyCheck::None, datatypes)?.all;
+    let (none, reading) = (HashSet::new(), kind.reading());
+    let all = classify(model, kind, true, false, Types::None, false, &none, PropertyCheck::None, datatypes, reading)?.all;
     let mut supers: HashMap<&str, HashSet<&str>> = HashMap::new();
     for (a, b) in &all {
         if a != b && ![a, b].iter().any(|c| *c == OWL_THING || *c == OWL_NOTHING) {
@@ -2258,6 +2271,7 @@ pub(crate) fn validate_model(model: &Model, kind: ReasonerKind, materializing: b
         &HashSet::new(),
         kind.property_check(materializing),
         kind.datatypes(materializing),
+        kind.reading(),
     )?;
     let listed = unsatisfiable_in_node_order(kind, &cls.unsat, || crate::reason::elk_order::class_queue(&model.ont, model.natural_order()));
     validate(&Validation {

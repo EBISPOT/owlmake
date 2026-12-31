@@ -54,6 +54,8 @@
 1.6 1.6.1 1.7|at-most-defined.ofn|robot relax -i at-most.ofn -o at-most-defined.ofn
 1.6 1.6.1 1.7|commented-twice.ofn|robot annotate -i only-below.ofn --axiom-annotation rdfs:comment new --axiom-annotation rdfs:comment newer -o commented-twice.ofn
 1.6 1.6.1 1.7|commented-thrice.ofn|robot annotate -i only-below.ofn --axiom-annotation rdfs:comment new rdfs:comment --axiom-annotation newer rdfs:comment newest -o commented-thrice.ofn
+1.6 1.6.1 1.7|chain-numbered-reasoned.ofn|robot reason -i chain-numbered.ofn -r hermit -o chain-numbered-reasoned.ofn
+1.6 1.6.1 1.7|chain-individuals-reasoned.ofn|robot reason -i chain-individuals.ofn -r hermit --axiom-generators "SubClass ClassAssertion PropertyAssertion" -o chain-individuals-reasoned.ofn
 1.6 1.6.1 1.7|obo-two-definitions.obo|robot convert -i obo-two-definitions.ofn -o obo-two-definitions.obo
 1.6 1.6.1 1.7|obo-definition-obo-cannot-state.obo|robot convert -i obo-definition-obo-cannot-state.ofn -o obo-definition-obo-cannot-state.obo
 1.6 1.6.1 1.7|obo-inverse.obo|robot convert -i obo-inverse.ofn -o obo-inverse.obo
@@ -83,6 +85,19 @@
 1.6 1.6.1 1.7|obo-names-of-lines.obo|robot convert -i obo-names-of-lines.ofn -o obo-names-of-lines.obo
 1.6 1.6.1 1.7|obo-address-without-id.obo|robot convert -i obo-address-without-id.ofn -o obo-address-without-id.obo
 1.6 1.6.1 1.7|obo-axioms-of-lines.ofn|robot convert -i obo-axioms-of-lines.obo -o obo-axioms-of-lines.ofn
+1.6 1.6.1 1.7|graph-definitions.json|robot convert -i graph-definitions.ofn -o graph-definitions.json
+1.6 1.6.1 1.7|graph-parents.json|robot convert -i graph-parents.ofn -o graph-parents.json
+1.6 1.6.1 1.7|graph-statements.json|robot convert -i graph-statements.ofn -o graph-statements.json
+1.6 1.6.1 1.7|graph-labels.json|robot convert -i graph-labels.ofn -o graph-labels.json
+1.6 1.6.1 1.7|graph-unnamed.json|robot convert -i graph-unnamed.ofn -o graph-unnamed.json
+1.6 1.6.1 1.7|graph-inverse.json|robot convert -i graph-inverse.ofn -o graph-inverse.json
+1.6 1.6.1 1.7|manchester-annotations.omn|robot convert -i manchester-annotations.ofn -o manchester-annotations.omn
+1.6 1.6.1 1.7|manchester-inverse.omn|robot convert -i manchester-inverse.ofn -o manchester-inverse.omn
+1.6 1.6.1 1.7|manchester-individuals.omn|owltools manchester-individuals.ofn -o -f omn manchester-individuals.omn
+1.6 1.6.1 1.7|addresses.ttl|robot convert -i addresses.ofn -o addresses.ttl
+1.6 1.6.1 1.7|addresses.owx|robot convert -i addresses.ofn -o addresses.owx
+1.6 1.6.1 1.7|addresses.omn|robot convert -i addresses.ofn -o addresses.omn
+1.6 1.6.1 1.7|only-rdfs-class.ofn|robot --strict convert -i only-rdfs-class.ttl -o only-rdfs-class.ofn
 1.6 1.6.1 1.7|obo-subsets.obo|robot convert -i obo-subsets.ofn -o obo-subsets.obo
 1.6 1.6.1 1.7|obo-nested.obo|robot convert -i obo-nested.ofn -o obo-nested.obo
 1.6 1.6.1 1.7|obo-values.obo|robot convert -i obo-values.ofn -o obo-values.obo

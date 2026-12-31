@@ -3,7 +3,7 @@
 //! through oxigraph's serializers. Turtle output is laid out by `owlapi_ttl`,
 //! which falls back to [`save_plain`].
 
-mod iri;
+pub(crate) mod iri;
 mod parse;
 
 use std::collections::HashMap;

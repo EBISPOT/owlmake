@@ -1,0 +1,136 @@
+Prefix(:=<http://x/o.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x/o.owl>
+
+Declaration(Class(<http://x/c#A>))
+Declaration(Class(<http://x/c#B>))
+Declaration(Class(<http://x/c#C>))
+Declaration(Class(<http://x/c#D>))
+Declaration(Class(<http://x/c#Def0>))
+Declaration(Class(<http://x/c#Def1>))
+Declaration(Class(<http://x/c#Def2>))
+Declaration(Class(<http://x/c#E>))
+Declaration(Class(<http://x/c#F>))
+Declaration(Class(<http://x/c#G>))
+Declaration(Class(<http://x/c#H>))
+Declaration(Class(<http://x/c#I>))
+Declaration(Class(<http://x/c#J>))
+Declaration(Class(<http://x/c#K>))
+Declaration(Class(<http://x/c#X0>))
+Declaration(Class(<http://x/c#X1>))
+Declaration(ObjectProperty(<http://www.ebi.ac.uk/efo/EFO_0000708>))
+Declaration(ObjectProperty(<http://www.ebi.ac.uk/efo/EFO_0000958>))
+Declaration(ObjectProperty(<http://x/develops_from>))
+Declaration(ObjectProperty(<http://x/yipa>))
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://www.ebi.ac.uk/efo/EFO_0000708> (<http://www.ebi.ac.uk/efo/EFO_0000708>)
+
+SubObjectPropertyOf(<http://www.ebi.ac.uk/efo/EFO_0000708> <http://x/yipa>)
+InverseObjectProperties(<http://www.ebi.ac.uk/efo/EFO_0000708> <http://x/yipa>)
+
+# Object Property: <http://www.ebi.ac.uk/efo/EFO_0000958> (<http://www.ebi.ac.uk/efo/EFO_0000958>)
+
+SubObjectPropertyOf(<http://www.ebi.ac.uk/efo/EFO_0000958> <http://x/yipa>)
+InverseObjectProperties(<http://www.ebi.ac.uk/efo/EFO_0000958> <http://x/develops_from>)
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://x/c#A> (<http://x/c#A>)
+
+SubClassOf(<http://x/c#A> owl:Thing)
+SubClassOf(<http://x/c#A> ObjectSomeValuesFrom(<http://x/develops_from> <http://x/c#F>))
+SubClassOf(<http://x/c#A> ObjectSomeValuesFrom(<http://x/yipa> <http://x/c#D>))
+
+# Class: <http://x/c#B> (<http://x/c#B>)
+
+SubClassOf(<http://x/c#B> <http://x/c#Def2>)
+SubClassOf(<http://x/c#B> <http://x/c#X1>)
+SubClassOf(<http://x/c#B> ObjectSomeValuesFrom(<http://www.ebi.ac.uk/efo/EFO_0000958> <http://x/c#F>))
+SubClassOf(<http://x/c#B> ObjectSomeValuesFrom(<http://x/yipa> <http://x/c#K>))
+
+# Class: <http://x/c#C> (<http://x/c#C>)
+
+SubClassOf(<http://x/c#C> owl:Thing)
+SubClassOf(<http://x/c#C> ObjectSomeValuesFrom(<http://www.ebi.ac.uk/efo/EFO_0000708> <http://x/c#G>))
+
+# Class: <http://x/c#D> (<http://x/c#D>)
+
+SubClassOf(<http://x/c#D> owl:Thing)
+SubClassOf(<http://x/c#D> ObjectSomeValuesFrom(<http://www.ebi.ac.uk/efo/EFO_0000708> <http://x/c#E>))
+SubClassOf(<http://x/c#D> ObjectSomeValuesFrom(<http://x/yipa> <http://x/c#I>))
+
+# Class: <http://x/c#Def0> (<http://x/c#Def0>)
+
+EquivalentClasses(<http://x/c#Def0> ObjectSomeValuesFrom(<http://www.ebi.ac.uk/efo/EFO_0000708> <http://x/c#K>))
+SubClassOf(<http://x/c#Def0> owl:Thing)
+
+# Class: <http://x/c#Def1> (<http://x/c#Def1>)
+
+EquivalentClasses(<http://x/c#Def1> ObjectSomeValuesFrom(<http://www.ebi.ac.uk/efo/EFO_0000958> <http://x/c#J>))
+SubClassOf(<http://x/c#Def1> <http://x/c#Def0>)
+
+# Class: <http://x/c#Def2> (<http://x/c#Def2>)
+
+EquivalentClasses(<http://x/c#Def2> ObjectSomeValuesFrom(<http://x/yipa> <http://x/c#B>))
+SubClassOf(<http://x/c#Def2> owl:Thing)
+
+# Class: <http://x/c#E> (<http://x/c#E>)
+
+SubClassOf(<http://x/c#E> owl:Thing)
+SubClassOf(<http://x/c#E> ObjectSomeValuesFrom(<http://x/yipa> <http://x/c#J>))
+
+# Class: <http://x/c#F> (<http://x/c#F>)
+
+SubClassOf(<http://x/c#F> <http://x/c#Def1>)
+SubClassOf(<http://x/c#F> ObjectSomeValuesFrom(<http://www.ebi.ac.uk/efo/EFO_0000958> <http://x/c#J>))
+
+# Class: <http://x/c#G> (<http://x/c#G>)
+
+SubClassOf(<http://x/c#G> <http://x/c#Def0>)
+SubClassOf(<http://x/c#G> ObjectSomeValuesFrom(<http://x/develops_from> <http://x/c#K>))
+
+# Class: <http://x/c#H> (<http://x/c#H>)
+
+SubClassOf(<http://x/c#H> <http://x/c#Def0>)
+SubClassOf(<http://x/c#H> ObjectSomeValuesFrom(<http://www.ebi.ac.uk/efo/EFO_0000958> <http://x/c#I>))
+
+# Class: <http://x/c#I> (<http://x/c#I>)
+
+SubClassOf(<http://x/c#I> <http://x/c#Def0>)
+SubClassOf(<http://x/c#I> ObjectSomeValuesFrom(<http://x/develops_from> <http://x/c#K>))
+
+# Class: <http://x/c#J> (<http://x/c#J>)
+
+SubClassOf(<http://x/c#J> <http://x/c#Def0>)
+SubClassOf(<http://x/c#J> ObjectSomeValuesFrom(<http://www.ebi.ac.uk/efo/EFO_0000958> <http://x/c#K>))
+SubClassOf(<http://x/c#J> ObjectSomeValuesFrom(<http://x/develops_from> <http://x/c#K>))
+
+# Class: <http://x/c#K> (<http://x/c#K>)
+
+SubClassOf(<http://x/c#K> owl:Thing)
+
+# Class: <http://x/c#X0> (<http://x/c#X0>)
+
+SubClassOf(<http://x/c#X0> owl:Thing)
+
+# Class: <http://x/c#X1> (<http://x/c#X1>)
+
+SubClassOf(<http://x/c#X1> <http://x/c#Def0>)
+DisjointUnion(<http://x/c#X1> <http://x/c#B> ObjectIntersectionOf(ObjectIntersectionOf(<http://x/c#C> <http://x/c#G>) ObjectUnionOf(<http://x/c#D> <http://x/c#Def2>)))
+
+
+SubClassOf(ObjectAllValuesFrom(<http://x/yipa> ObjectIntersectionOf(<http://x/c#Def0> <http://x/c#Def1>)) <http://x/c#X0>)
+SubObjectPropertyOf(ObjectPropertyChain(<http://x/yipa> <http://x/develops_from>) <http://x/yipa>)
+)
