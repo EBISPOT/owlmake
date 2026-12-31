@@ -125,6 +125,7 @@ pub mod turtle;
 pub(crate) mod graph_jsonld;
 pub(crate) mod graph_rdfxml;
 mod headings;
+mod addresses;
 pub mod stated_order;
 mod stated_twice;
 pub mod jena_ttl;
@@ -1933,8 +1934,11 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     let (rdfo, left): (horned_owl::io::rdf::reader::ConcreteRcRDFOntology, _) =
         horned_owl::io::rdf::reader::read_statements(statements, rdf_cfg, &order)
             .map_err(|e| anyhow::anyhow!("{syntax} parse error: {e}"))?;
+    let mut of_no_kind = Vec::new();
     if run_options().strict && kinds_said {
-        UNREAD.with(|u| u.borrow_mut().extend(untranslated(left)));
+        let (unread, bare_types) = untranslated(left);
+        UNREAD.with(|u| u.borrow_mut().extend(unread));
+        of_no_kind = bare_types;
     }
     // Move components out of the parser's Rc set rather than deep-cloning
     // every one (the naive From<ConcreteRDFOntology>).
@@ -1971,6 +1975,10 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     if !run_options().strict {
         let states_none = states_no_axiom_of(&ont);
         UNREAD.with(|u| u.borrow_mut().retain(states_none));
+    }
+    if !of_no_kind.is_empty() && !Behaviour::StrictPassesOverAnRdfsClass.is_reproduced() {
+        of_no_kind.retain(is_of_no_kind(&ont, &lent));
+        UNREAD.with(|u| u.borrow_mut().extend(of_no_kind));
     }
     let mut model = Model::from_parts(ont, crate::model::default_prefixes());
     model.one_target = one_target;
@@ -2036,15 +2044,35 @@ fn states_no_axiom_of(ont: &Onto) -> impl FnMut(&rdfxml::Unread) -> bool {
     move |u| !asked(u).is_some_and(|pair| stated.contains(&pair))
 }
 
+/// Whether a statement that a name is an `rdfs:Class` or an `rdf:Property` is all there is
+/// to say so: `ont` declares the name to be no class or datatype, or no property, and
+/// neither does what is `lent` to the document.
+fn is_of_no_kind(ont: &Onto, lent: &[(entities::Kind, String)]) -> impl FnMut(&rdfxml::Unread) -> bool {
+    use entities::Kind::{AnnotationProperty, Class, DataProperty, Datatype, ObjectProperty};
+    let declared = ont.iter().filter_map(|ac| entities::declaration(&ac.component));
+    let known: std::collections::HashSet<(entities::Kind, String)> =
+        declared.map(|(kind, iri)| (kind, iri.to_string())).chain(lent.iter().cloned()).collect();
+    move |u| {
+        let kinds: &[entities::Kind] =
+            if u.object == RDFS_CLASS { &[Class, Datatype] } else { &[ObjectProperty, DataProperty, AnnotationProperty] };
+        let is_known =
+            |kind: &entities::Kind| entities::is_builtin(*kind, &u.subject) || known.contains(&(*kind, u.subject.clone()));
+        !kinds.iter().any(is_known)
+    }
+}
+
+const RDFS_CLASS: &str = "http://www.w3.org/2000/01/rdf-schema#Class";
+const RDF_PROPERTY: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#Property";
+
 /// The statements a strict reading makes no axiom of: a class under a restriction
 /// on a property nothing declares, a subproperty of one. They are those of the
 /// named things that lose by it, and those of blank nodes where there are none.
-/// That something is an `rdfs:Class` or an `rdf:Property` says nothing to a strict
-/// reading. A name defined by a connective is under it, and not under the equivalence
+/// Apart from these stand the ones that a name is an `rdfs:Class` or an `rdf:Property`,
+/// which declare nothing to a strict reading ([`is_of_no_kind`]). A name defined by a connective is under it, and not under the equivalence
 /// that states the definition to the reader.
 fn untranslated<A: horned_owl::model::ForIRI>(
     left: horned_owl::io::rdf::reader::IncompleteParse<A>,
-) -> Vec<rdfxml::Unread> {
+) -> (Vec<rdfxml::Unread>, Vec<rdfxml::Unread>) {
     use horned_owl::io::rdf::reader::Term;
     let name = |term: &Term<A>| match term {
         Term::OWL(v) => v.as_ref().to_string(),
@@ -2063,14 +2091,11 @@ fn untranslated<A: horned_owl::model::ForIRI>(
         literal: matches!(o, Term::Literal(_)),
     };
     let named = left.simple.iter().map(|t| unread(t.triple()));
-    let says_nothing = [
-        "http://www.w3.org/2000/01/rdf-schema#Class",
-        "http://www.w3.org/1999/02/22-rdf-syntax-ns#Property",
-    ];
-    let mut named: Vec<_> = named.filter(|u| !says_nothing.contains(&u.object.as_str())).collect();
+    let (bare_types, mut named): (Vec<_>, Vec<_>) =
+        named.partition(|u| [RDFS_CLASS, RDF_PROPERTY].contains(&u.object.as_str()));
     let of_nodes: Vec<_> = left.bnode.into_iter().flatten().map(|t| unread(&t)).collect();
     if named.is_empty() {
-        return of_nodes;
+        return (of_nodes, bare_types);
     }
     for u in &mut named {
         if let Some(name) = rdfxml::stood_for_iri(&u.subject) {
@@ -2085,7 +2110,7 @@ fn untranslated<A: horned_owl::model::ForIRI>(
             }
         }
     }
-    named
+    (named, bare_types)
 }
 
 /// The subject and the property of each edge of which two or more annotated axioms of
@@ -3082,6 +3107,13 @@ fn write_to_with<W: Write>(
         model.ont = held;
         return written;
     }
+    if let Some((ont, message)) = addresses::in_a_document(&model.ont, fmt) {
+        status!("WARN: {message}");
+        let held = std::mem::replace(&mut model.ont, ont);
+        let written = write_to_with(model, writer, fmt, rdfxml);
+        model.ont = held;
+        return written;
+    }
     match fmt {
         Format::RdfXml if rdfxml == RdfXmlWriter::Owlapi => {
             // An axiom the layout cannot state sends the whole document through
@@ -3117,7 +3149,7 @@ fn write_to_with<W: Write>(
             r?;
         }
         Format::OwlXml => {
-            let prefixes = written_prefixes(model);
+            let prefixes = addresses::of_prefixes(written_prefixes(model), fmt);
             owx::save(model, &prefixes, &mut writer)?;
         }
         Format::Functional => {
@@ -3245,11 +3277,11 @@ fn write_to_with<W: Write>(
             obograph::save_closure(model, &imports, &mut writer)?
         }
         Format::Manchester => {
-            let prefixes = written_prefixes(model);
+            let prefixes = addresses::of_prefixes(written_prefixes(model), fmt);
             manchester_write::save(model, &prefixes, &mut writer)?
         }
         Format::Turtle => {
-            let prefixes = written_prefixes(model);
+            let prefixes = addresses::of_prefixes(written_prefixes(model), fmt);
             owlapi_ttl::save(model, &prefixes, &mut writer)?
         }
         Format::NTriples => turtle::save_ntriples(model, &mut writer)?,

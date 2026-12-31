@@ -19,7 +19,7 @@ the version of a vocabulary. The releases are those of the ODK whose tool does i
 release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
 release before 1.5 has what 1.5 has.
 
-The list has 77 entries, 47 faults and 30 conventions.
+The list has 79 entries, 49 faults and 30 conventions.
 
 ## ROBOT
 
@@ -106,6 +106,20 @@ The list has 77 entries, 47 faults and 30 conventions.
 
 - The tool: States that R is the inverse of `inverse (S)` in a frame of `inverse (S)` too, which no reader of the syntax takes.
 - owlmake: States it in the frame of R.
+
+### Addresses with a space, `<` or `>` in them, in Turtle, OWL/XML and Manchester syntax
+
+*fault: writes an invalid file; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes such an address as it is: `<http://example.org/a b>` is no Turtle, and no reader takes the file.
+- owlmake: Writes `<http://example.org/a%20b>`, and says so.
+
+### A name that is only an `rdfs:Class` or an `rdf:Property`, under `--strict`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Declares nothing for `:B a rdfs:Class`, and says nothing of it.
+- owlmake: Fails, and names the statement among those that could not be parsed.
 
 ### Prefixes XML cannot declare, in RDF/XML
 

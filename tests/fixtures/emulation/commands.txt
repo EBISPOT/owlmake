@@ -28,3 +28,7 @@
 1.6 1.6.1 1.7|manchester-annotations.omn|robot convert -i manchester-annotations.ofn -o manchester-annotations.omn
 1.6 1.6.1 1.7|manchester-inverse.omn|robot convert -i manchester-inverse.ofn -o manchester-inverse.omn
 1.6 1.6.1 1.7|manchester-individuals.omn|owltools manchester-individuals.ofn -o -f omn manchester-individuals.omn
+1.6 1.6.1 1.7|addresses.ttl|robot convert -i addresses.ofn -o addresses.ttl
+1.6 1.6.1 1.7|addresses.owx|robot convert -i addresses.ofn -o addresses.owx
+1.6 1.6.1 1.7|addresses.omn|robot convert -i addresses.ofn -o addresses.omn
+1.6 1.6.1 1.7|only-rdfs-class.ofn|robot --strict convert -i only-rdfs-class.ttl -o only-rdfs-class.ofn

@@ -95,6 +95,12 @@ behaviours! {
     ManchesterFramesAnInverse("The inverse of an inverse property, in Manchester syntax"): Fault(Invalid), Robot, EVERY;
         "States that R is the inverse of `inverse (S)` in a frame of `inverse (S)` too, which no reader of the syntax takes.";
         "States it in the frame of R.";
+    AddressesHoldAnyCharacter("Addresses with a space, `<` or `>` in them, in Turtle, OWL/XML and Manchester syntax"): Fault(Invalid), Robot, EVERY;
+        "Writes such an address as it is: `<http://example.org/a b>` is no Turtle, and no reader takes the file.";
+        "Writes `<http://example.org/a%20b>`, and says so.";
+    StrictPassesOverAnRdfsClass("A name that is only an `rdfs:Class` or an `rdf:Property`, under `--strict`"): Fault(Loses), Robot, EVERY;
+        "Declares nothing for `:B a rdfs:Class`, and says nothing of it.";
+        "Fails, and names the statement among those that could not be parsed.";
     XmlDeclaresAnyPrefix("Prefixes XML cannot declare, in RDF/XML"): Fault(Invalid), Robot, EVERY;
         "Declares every prefix of the ontology, also `1n` or an `xml` of another namespace, and no XML reader takes the file.";
         "Leaves such a prefix out, and makes another where a property needs one.";
