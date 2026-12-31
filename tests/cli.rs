@@ -8971,14 +8971,7 @@ fn an_axiom_of_one_member_is_in_every_document_written_of_it() {
     }
     for ext in ["ofn", "owl", "ttl", "owx", "omn", "obo"] {
         let out = tmp(&format!("of-one-by-owltools.{ext}"));
-        let mut expected = stated.clone();
-        if ext == "omn" {
-            // Here no difference of named individuals has annotations, however many there are.
-            let noted = expected.iter_mut().filter(|a| a.starts_with("DifferentIndividuals"));
-            noted.for_each(|a| *a = a.replace("Annotation(rdfs:comment \"noted\") ", ""));
-            expected.sort();
-        }
-        assert_eq!(written(&["owltools", source, "-o", "-f", ext], &out), expected, "owltools {ext}");
+        assert_eq!(written(&["owltools", source, "-o", "-f", ext], &out), stated, "owltools {ext}");
     }
     let update = tmp("of-one.ru");
     std::fs::write(&update, "INSERT DATA { <http://purl.obolibrary.org/obo/X_A> <http://www.w3.org/2000/01/rdf-schema#comment> \"a\" }")
@@ -14186,8 +14179,8 @@ fn a_turtle_documents_untyped_literals_are_ordered_as_strings_in_json() {
     assert_eq!(written, expected);
 }
 
-/// What no graph can hold is refused, as ROBOT 1.9.11 fails to convert it: an
-/// axiom annotated with an anonymous individual, an ontology annotation whose
+/// A build that follows ODK 1.7 refuses to write a graph of what ROBOT 1.9.11 fails to
+/// convert: an axiom annotated with an anonymous individual, an ontology annotation whose
 /// value is one, and a domain or range of an inverse property.
 #[test]
 fn json_refuses_what_robot_refuses() {
@@ -14197,7 +14190,8 @@ fn json_refuses_what_robot_refuses() {
         ("rdf-inverse-axioms.ofn", "states the domain of an inverse property"),
     ] {
         let out = tmp(&format!("{src}.refused.json"));
-        let run = bin().args(["convert", "-i"]).arg(robot_fixture(src)).arg("-o").arg(&out).output().unwrap();
+        let run =
+            bin().args(ODK_1_7).args(["convert", "-i"]).arg(robot_fixture(src)).arg("-o").arg(&out).output().unwrap();
         assert!(!run.status.success(), "{src} was written");
         let err = String::from_utf8_lossy(&run.stderr);
         assert!(err.contains(says), "{src}: {err}");
@@ -21261,13 +21255,15 @@ fn a_facet_s_value_is_of_the_datatype_it_restricts() {
 
 /// OBO graphs JSON holds what an axiom's annotations say with the definition,
 /// cross-reference, synonym or property value the axiom states, for one that is
-/// also stated without any as for another. The expected file is ROBOT 1.9.11's.
+/// also stated without any as for another. The expected file is ROBOT 1.9.11's, for a
+/// build that follows ODK 1.7.
 #[test]
 fn obo_graphs_json_holds_the_annotations_of_what_it_states() {
-    assert_eq!(
-        convert_fixture("annotated-twice.ofn", "annotated-twice.json", &[]),
-        fixture_text("annotated-twice.robot.json")
-    );
+    let out = tmp("annotated-twice.json");
+    let input = robot_fixture("annotated-twice.ofn");
+    let run = bin().args(ODK_1_7).args(["convert", "-i"]).arg(input).arg("-o").arg(&out).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text("annotated-twice.robot.json"));
 }
 
 /// Every file in `dir` and below it, by its path from there.
@@ -21702,10 +21698,16 @@ fn owltools_tells_a_plain_literal_from_a_string() {
 /// What `owltools` writes with `args`, run in `tests/fixtures/FOLDER`, the name of the
 /// file it writes being the last of them.
 fn owltools_in(folder: &str, args: &[&str]) -> String {
+    owltools_as(&[], folder, args)
+}
+
+/// The same with `emulated`, the release the run follows, ahead of the command.
+fn owltools_as(emulated: &[&str], folder: &str, args: &[&str]) -> String {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(folder);
     let out = tmp(&format!("{folder}-{}", args.last().unwrap()));
     let run = bin_for_recorded(args.last().unwrap())
         .current_dir(fixtures)
+        .args(emulated)
         .arg("owltools")
         .args(&args[..args.len() - 1])
         .arg(&out)
@@ -21910,14 +21912,14 @@ fn owltools_refuses_an_output_without_a_file_and_an_unknown_option() {
     }
 }
 
-/// In Manchester syntax `owltools` states a sameness of any size and a difference of
-/// two individuals in the frame of each, has no place for a general class axiom or for
+/// In Manchester syntax the `owltools` of a build that follows ODK 1.7 states a sameness of
+/// any size and a difference of two individuals in the frame of each, has no place for a general class axiom or for
 /// what annotates a declaration, a sameness or a difference, and declares no default
 /// prefix. The file is the real `owltools`'s (`owltools FILE -o -f omn OUT`).
 #[test]
 fn owltools_writes_manchester_syntax_in_its_own_profile() {
     assert_eq!(
-        owltools_in("owltools-profile", &["manchester.ofn", "-o", "-f", "omn", "manchester.owltools.omn"]),
+        owltools_as(&ODK_1_7, "owltools-profile", &["manchester.ofn", "-o", "-f", "omn", "manchester.owltools.omn"]),
         fixture_in("owltools-profile", "manchester.owltools.omn")
     );
 }

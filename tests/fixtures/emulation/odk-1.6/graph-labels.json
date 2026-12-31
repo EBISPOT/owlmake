@@ -1,0 +1,34 @@
+{
+  "graphs" : [ {
+    "id" : "http://example.org/o.owl",
+    "nodes" : [ {
+      "id" : "http://example.org/A",
+      "lbl" : "zweite",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "Eine Definition.",
+          "xrefs" : [ "EX:1" ]
+        }
+      }
+    }, {
+      "id" : "http://example.org/B",
+      "lbl" : "colour",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "A colour.",
+          "xrefs" : [ "EX:3" ]
+        }
+      }
+    }, {
+      "id" : "http://example.org/C",
+      "lbl" : "two",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/D",
+      "lbl" : "uno",
+      "type" : "CLASS"
+    } ]
+  } ]
+}
