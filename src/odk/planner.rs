@@ -628,7 +628,7 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             let default = || if make.assigns(&name) { String::new() } else { make.default_of(&name) };
             let read_by_none = || crate::plan::Parameter { default: default(), ..Default::default() };
             let parameter = plan.parameters.entry(name.clone()).or_insert_with(read_by_none);
-            parameter.computed |= make.computed(&name);
+            parameter.computed |= make.computed(&name) && !(parameter.fixed && make.has_text_by_default(&name));
             parameter.replaced_by_command_line |= make.replaced_by_command_line(&name);
             parameter.cases = tested[&name].as_it_is();
             parameter.stripped_cases = tested[&name].stripped.clone();

@@ -3337,7 +3337,10 @@ impl MakeModel {
     /// Whether `is` says so of the value this resolution takes the parameter `name` to have:
     /// the one named for it, else its default.
     fn taken_to_be(&self, name: &str, is: &dyn Fn(&str) -> bool) -> bool {
-        let default = self.default_of(name);
+        let default = match self.without_blanks.contains(name) {
+            true => self.bare_parameter_default(name),
+            false => self.default_of(name),
+        };
         self.params.borrow_mut().entry(name.to_string()).or_default().default = default.clone();
         // The case it is told to be of, or the one its default is of.
         let of_the_default = || {
@@ -12031,9 +12034,6 @@ impl MakeModel {
     /// it assigns only after it was read (`PATH := tools:$(PATH)`) was unset where it
     /// was read.
     fn parameter_default(&self, name: &str, why: &dyn Fn() -> super::gate::Structural) -> String {
-        if !self.bare.get() && self.without_blanks.contains(name) {
-            return self.read_bare(|| self.parameter_default(name, why));
-        }
         let known = self.defaults.borrow().get(name).filter(|_| !self.bare.get()).cloned();
         if let Some(default) = known {
             let has_a_blank = |var: &Variable| var.value.contains('$') || var.bare.is_some();
@@ -12428,7 +12428,7 @@ impl MakeModel {
 
     /// Whether the variable `name` has a default and nothing else, and that is text whoever reads
     /// it.
-    fn has_text_by_default(&self, name: &str) -> bool {
+    pub(super) fn has_text_by_default(&self, name: &str) -> bool {
         let is_text = |var: &Variable| !var.value.contains('$') && !holds_command(&var.value) && !runs_between_backticks(&var.value);
         self.defaulted.contains(name)
             && !self.replaced_defaults.contains_key(name)

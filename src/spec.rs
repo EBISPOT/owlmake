@@ -7774,6 +7774,25 @@ mod tests {
         }
     }
 
+    /// A version that has a shell run a command is that in a line a shell reads, whoever gives
+    /// it. What takes it as text keeps the reference, by which its target is refused.
+    #[test]
+    fn a_version_that_holds_a_command_is_put_in_place_for_a_shell_alone() {
+        let file = "id: x\nversion: '`cat day.txt`'\nuse_builtin_rules: false\n\
+                    targets:\n- target: a.owl\n  steps: [\"echo {version} > day\", {op: annotate, version_iri: 'http://x.org/{version}'}]\n";
+        let plan = serde_yaml::from_str::<OwlmakeSpec>(file).unwrap().into_plan(Path::new("."));
+        let bound = |version: &str| {
+            let bound = bind_version(&plan, Some(version), Some("2001-02-04"), None, Path::new(".")).unwrap();
+            serde_json::to_string(&OwlmakeSpec::from_plan(&bound).targets).unwrap()
+        };
+        for version in ["`cat day.txt`", "$(date)"] {
+            let targets = bound(version);
+            assert!(targets.contains(&format!("echo {version} > day")), "{targets}");
+            assert!(targets.contains("http://x.org/{version}"), "{targets}");
+        }
+        assert!(bound("5").contains("http://x.org/5"));
+    }
+
     /// A plan that stamps one file's contents as its version, and fetches from
     /// the address another holds: the shape EFO's release and its MONDO mirror
     /// have between them.
