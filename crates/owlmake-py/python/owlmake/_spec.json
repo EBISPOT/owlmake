@@ -7537,17 +7537,16 @@
           "action": "append",
           "value_names": [
             "PROP",
-            "VALUE",
-            "PROP"
+            "VALUE"
           ],
-          "min_values": 3,
+          "min_values": 2,
           "max_values": 3,
           "variadic": false,
           "required": false,
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Annotate the axioms with `PROP VALUE` (literal value). Each occurrence takes three values, and the values of every occurrence are read in `PROP VALUE` pairs. Each pair replaces the annotations of every `SubClassOf`; an ontology with an axiom of any other type is refused"
+          "help": "Annotate every axiom with `PROP VALUE` (literal value), beside the annotations it has. May be repeated: the values of all are read in pairs, so that one may be given the property of the next as a third"
         },
         {
           "id": "language_annotation",

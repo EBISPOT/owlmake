@@ -19,7 +19,7 @@ the version of a vocabulary. The releases are those of the ODK whose tool does i
 release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
 release before 1.5 has what 1.5 has.
 
-The list has 76 entries, 46 faults and 30 conventions.
+The list has 79 entries, 49 faults and 30 conventions.
 
 ## ROBOT
 
@@ -148,6 +148,27 @@ The list has 76 entries, 46 faults and 30 conventions.
 
 - The tool: Refuses to mark an inferred type, an equivalence or a relation of an individual as inferred, and writes nothing.
 - owlmake: Marks each axiom it infers.
+
+### What an axiom is annotated with before `annotate --axiom-annotation`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Puts the new annotation in the place of every other, so that of several new ones the last is left.
+- owlmake: Adds each to those the axiom has.
+
+### The axioms `annotate --axiom-annotation` takes
+
+*fault: refuses a valid input; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Refuses an ontology that has any axiom but subclass axioms, such as the declaration of a class.
+- owlmake: Annotates every axiom.
+
+### The values of `annotate --axiom-annotation`
+
+*fault: refuses a valid input; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Asks for three, and reads those of all the options together as pairs of a property and a value. A single annotation cannot be given.
+- owlmake: Asks for two, a property and a value, and takes a third as well.
 
 ### Prefixes after `query --update`
 

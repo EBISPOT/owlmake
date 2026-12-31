@@ -1773,7 +1773,7 @@ def annotate(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] =
     version_iri: (--version-iri / -V) Set the version IRI
     annotation: (--annotation / --annotate / -a) Add an ontology annotation as `PROP VALUE` (literal value). May be repeated. (Also spelled `--annotate`.)
     link_annotation: (--link-annotation / -k) Add an ontology annotation as `PROP IRI` (IRI value). May be repeated
-    axiom_annotation: (--axiom-annotation / -x) Annotate the axioms with `PROP VALUE` (literal value). Each occurrence takes three values, and the values of every occurrence are read in `PROP VALUE` pairs. Each pair replaces the annotations of every `SubClassOf`; an ontology with an axiom of any other type is refused
+    axiom_annotation: (--axiom-annotation / -x) Annotate every axiom with `PROP VALUE` (literal value), beside the annotations it has. May be repeated: the values of all are read in pairs, so that one may be given the property of the next as a third
     language_annotation: (--language-annotation / -l) Add an ontology annotation with a language-tagged literal as `PROP VALUE LANG`. May be repeated
     typed_annotation: (--typed-annotation / -t) Add an ontology annotation with a typed literal as `PROP VALUE TYPE` (TYPE is a datatype CURIE/IRI). May be repeated
     annotation_file: (--annotation-file / -A) Merge the axioms and ontology annotations of an ontology file, but not its imports. May be repeated
@@ -1834,7 +1834,7 @@ def _chain_annotate(self, *, input: Optional[StrOrPath] = None, output: Optional
     version_iri: (--version-iri / -V) Set the version IRI
     annotation: (--annotation / --annotate / -a) Add an ontology annotation as `PROP VALUE` (literal value). May be repeated. (Also spelled `--annotate`.)
     link_annotation: (--link-annotation / -k) Add an ontology annotation as `PROP IRI` (IRI value). May be repeated
-    axiom_annotation: (--axiom-annotation / -x) Annotate the axioms with `PROP VALUE` (literal value). Each occurrence takes three values, and the values of every occurrence are read in `PROP VALUE` pairs. Each pair replaces the annotations of every `SubClassOf`; an ontology with an axiom of any other type is refused
+    axiom_annotation: (--axiom-annotation / -x) Annotate every axiom with `PROP VALUE` (literal value), beside the annotations it has. May be repeated: the values of all are read in pairs, so that one may be given the property of the next as a third
     language_annotation: (--language-annotation / -l) Add an ontology annotation with a language-tagged literal as `PROP VALUE LANG`. May be repeated
     typed_annotation: (--typed-annotation / -t) Add an ontology annotation with a typed literal as `PROP VALUE TYPE` (TYPE is a datatype CURIE/IRI). May be repeated
     annotation_file: (--annotation-file / -A) Merge the axioms and ontology annotations of an ontology file, but not its imports. May be repeated

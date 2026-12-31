@@ -1,0 +1,6 @@
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://purl.obolibrary.org/obo/x.owl>
+SubClassOf(Annotation(rdfs:comment "keep me") obo:X_1 obo:X_2)
+SubClassOf(obo:X_2 obo:X_3)
+)

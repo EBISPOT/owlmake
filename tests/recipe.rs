@@ -5540,8 +5540,8 @@ fn a_template_step_fails_on_an_unreadable_row_unless_forced() {
 
 /// A planned annotate step does everything its options say, as ROBOT 1.9.11
 /// does it: merge an annotation file, annotate the axioms with where they are
-/// derived from, assert what defines each entity, and replace the annotations
-/// of the axioms.
+/// derived from, assert what defines each entity, and, under a plan that emulates
+/// it, replace the annotations of the axioms.
 #[test]
 fn a_planned_annotate_does_what_every_option_says() {
     let root = workdir("annotate-options");
@@ -5559,7 +5559,7 @@ fn a_planned_annotate_does_what_every_option_says() {
                    \x20   needs: [annotate-options-subclasses.ofn]\n    steps:\n\
                    \x20     - op: annotate\n\
                    \x20       axiom_annotations: ['rdfs:comment', x, 'rdfs:comment', y, 'dc:source', s]\n";
-    let (ok, err) = make_own_plan(&root, targets, &["all.ofn", "axiom.ofn"]);
+    let (ok, err) = make_own_plan_stating(&root, "emulate_robot_version: 1.9.11\n", targets, &["all.ofn", "axiom.ofn"]);
     assert!(ok, "the build failed:\n{err}");
     for (target, robot) in [
         ("all.ofn", "annotate-options.all.robot.ofn"),

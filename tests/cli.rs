@@ -14004,8 +14004,8 @@ fn json_refuses_what_robot_refuses() {
 /// axiom without a `prov:wasDerivedFrom` with the version IRI, or the ontology
 /// IRI where there is none; `--annotate-defined-by` asserts `rdfs:isDefinedBy`
 /// of every entity of the signature outside the reserved vocabularies that has
-/// none; and `--axiom-annotation`, three values at a time read in pairs,
-/// replaces the annotations of every `SubClassOf`.
+/// none; and, where ODK 1.7 is emulated, `--axiom-annotation`, three values at a
+/// time read in pairs, replaces the annotations of every `SubClassOf`.
 #[test]
 fn annotate_options_do_what_robot_does() {
     let extra = robot_fixture("annotate-options-extra.ofn");
@@ -14035,17 +14035,19 @@ fn annotate_options_do_what_robot_does() {
     ];
     let out = tmp("annotate-options.ofn");
     for (src, args, robot) in cases {
-        let run = bin().args(["annotate", "-i"]).arg(robot_fixture(src)).args(*args).arg("-o").arg(&out).output().unwrap();
+        let emulated = if args[0] == "--axiom-annotation" { &ODK_1_7[..] } else { &[] };
+        let mut run = bin();
+        run.args(emulated).args(["annotate", "-i"]).arg(robot_fixture(src)).args(*args);
+        let run = run.arg("-o").arg(&out).output().unwrap();
         assert!(run.status.success(), "{robot}: {}", String::from_utf8_lossy(&run.stderr));
         assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text(robot), "{robot}");
     }
     let _ = std::fs::remove_file(&out);
 }
 
-/// `annotate` refuses what ROBOT 1.9.11 refuses: an `--axiom-annotation` of two
-/// values, options that ask for nothing, an axiom annotation over an ontology
-/// with an axiom other than `SubClassOf`, and axiom annotation values that do
-/// not pair up.
+/// `annotate` refuses options that ask for nothing, and, where ODK 1.7 is emulated,
+/// what ROBOT 1.9.11 refuses: an `--axiom-annotation` of two values, one over an
+/// ontology with an axiom other than `SubClassOf`, and values that do not pair up.
 #[test]
 fn annotate_refuses_what_robot_refuses() {
     let cases: &[(&str, &[&str], &str)] = &[
@@ -14065,7 +14067,10 @@ fn annotate_refuses_what_robot_refuses() {
     let out = tmp("annotate-refused.ofn");
     for (src, args, message) in cases {
         let _ = std::fs::remove_file(&out);
-        let run = bin().args(["annotate", "-i"]).arg(robot_fixture(src)).args(*args).arg("-o").arg(&out).output().unwrap();
+        let emulated = if args[0] == "--axiom-annotation" { &ODK_1_7[..] } else { &[] };
+        let mut run = bin();
+        run.args(emulated).args(["annotate", "-i"]).arg(robot_fixture(src)).args(*args);
+        let run = run.arg("-o").arg(&out).output().unwrap();
         let stderr = String::from_utf8_lossy(&run.stderr);
         assert!(!run.status.success() && stderr.contains(message), "{args:?}: {stderr}");
         assert!(!out.exists(), "{args:?} wrote an ontology");

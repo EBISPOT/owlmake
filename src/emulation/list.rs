@@ -113,6 +113,15 @@ behaviours! {
     ReasonMarksSubclassesAlone("`reason --annotate-inferred-axioms true` with axioms other than subclass axioms"): Fault(Refuses), Robot, EVERY;
         "Refuses to mark an inferred type, an equivalence or a relation of an individual as inferred, and writes nothing.";
         "Marks each axiom it infers.";
+    AxiomAnnotationReplacesOthers("What an axiom is annotated with before `annotate --axiom-annotation`"): Fault(Loses), Robot, EVERY;
+        "Puts the new annotation in the place of every other, so that of several new ones the last is left.";
+        "Adds each to those the axiom has.";
+    AxiomAnnotationIsForSubclassesAlone("The axioms `annotate --axiom-annotation` takes"): Fault(Refuses), Robot, EVERY;
+        "Refuses an ontology that has any axiom but subclass axioms, such as the declaration of a class.";
+        "Annotates every axiom.";
+    AxiomAnnotationTakesThreeValues("The values of `annotate --axiom-annotation`"): Fault(Refuses), Robot, EVERY;
+        "Asks for three, and reads those of all the options together as pairs of a property and a value. A single annotation cannot be given.";
+        "Asks for two, a property and a value, and takes a third as well.";
     UpdateDropsPrefixes("Prefixes after `query --update`"): Convention, Robot, &[V1_6];
         "Writes only the prefixes a name of the updated ontology uses.";
         "Keeps the prefixes of the document.";

@@ -1,0 +1,13 @@
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Ontology(<http://purl.obolibrary.org/obo/x.owl>
+Declaration(Class(obo:X_1))
+Declaration(Class(obo:X_2))
+Declaration(Class(obo:X_3))
+AnnotationAssertion(rdfs:label obo:X_1 "one")
+SubClassOf(Annotation(rdfs:comment "keep me") obo:X_1 obo:X_2)
+SubClassOf(obo:X_2 obo:X_3)
+EquivalentClasses(obo:X_3 ObjectComplementOf(obo:X_1))
+)
