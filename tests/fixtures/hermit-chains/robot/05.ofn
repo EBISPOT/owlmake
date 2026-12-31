@@ -1,0 +1,140 @@
+Prefix(:=<http://x/o.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x/o.owl>
+
+Declaration(Class(<http://x/c#A>))
+Declaration(Class(<http://x/c#B>))
+Declaration(Class(<http://x/c#C>))
+Declaration(Class(<http://x/c#D>))
+Declaration(Class(<http://x/c#Def0>))
+Declaration(Class(<http://x/c#Def1>))
+Declaration(Class(<http://x/c#Def2>))
+Declaration(Class(<http://x/c#Def3>))
+Declaration(Class(<http://x/c#Def4>))
+Declaration(Class(<http://x/c#Def5>))
+Declaration(Class(<http://x/c#E>))
+Declaration(Class(<http://x/c#F>))
+Declaration(Class(<http://x/c#G>))
+Declaration(Class(<http://x/c#H>))
+Declaration(Class(<http://x/c#I>))
+Declaration(Class(<http://x/c#X0>))
+Declaration(Class(<http://x/c#X1>))
+Declaration(ObjectProperty(<http://www.ebi.ac.uk/efo/EFO_0000998>))
+Declaration(ObjectProperty(<http://x/disease_location>))
+Declaration(ObjectProperty(<http://x/mxgs>))
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://www.ebi.ac.uk/efo/EFO_0000998> (<http://www.ebi.ac.uk/efo/EFO_0000998>)
+
+SubObjectPropertyOf(<http://www.ebi.ac.uk/efo/EFO_0000998> <http://x/mxgs>)
+
+# Object Property: <http://x/disease_location> (<http://x/disease_location>)
+
+SubObjectPropertyOf(<http://x/disease_location> <http://x/mxgs>)
+InverseObjectProperties(<http://x/disease_location> <http://x/mxgs>)
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://x/c#A> (<http://x/c#A>)
+
+SubClassOf(<http://x/c#A> <http://x/c#Def0>)
+SubClassOf(<http://x/c#A> ObjectSomeValuesFrom(<http://www.ebi.ac.uk/efo/EFO_0000998> <http://x/c#F>))
+SubClassOf(<http://x/c#A> ObjectSomeValuesFrom(<http://x/mxgs> <http://x/c#I>))
+
+# Class: <http://x/c#B> (<http://x/c#B>)
+
+SubClassOf(<http://x/c#B> owl:Thing)
+SubClassOf(<http://x/c#B> ObjectSomeValuesFrom(<http://x/mxgs> <http://x/c#H>))
+
+# Class: <http://x/c#C> (<http://x/c#C>)
+
+SubClassOf(<http://x/c#C> owl:Thing)
+SubClassOf(<http://x/c#C> ObjectSomeValuesFrom(<http://www.ebi.ac.uk/efo/EFO_0000998> <http://x/c#H>))
+SubClassOf(<http://x/c#C> ObjectSomeValuesFrom(<http://x/mxgs> <http://x/c#H>))
+
+# Class: <http://x/c#D> (<http://x/c#D>)
+
+SubClassOf(<http://x/c#D> owl:Thing)
+SubClassOf(<http://x/c#D> ObjectSomeValuesFrom(<http://x/mxgs> <http://x/c#F>))
+
+# Class: <http://x/c#Def0> (<http://x/c#Def0>)
+
+EquivalentClasses(<http://x/c#Def0> ObjectSomeValuesFrom(<http://x/disease_location> <http://x/c#I>))
+SubClassOf(<http://x/c#Def0> owl:Thing)
+
+# Class: <http://x/c#Def1> (<http://x/c#Def1>)
+
+EquivalentClasses(<http://x/c#Def1> <http://x/c#G>)
+EquivalentClasses(<http://x/c#Def1> ObjectIntersectionOf(<http://x/c#G> ObjectSomeValuesFrom(<http://x/disease_location> <http://x/c#I>)))
+SubClassOf(<http://x/c#Def1> <http://x/c#Def3>)
+
+# Class: <http://x/c#Def2> (<http://x/c#Def2>)
+
+EquivalentClasses(<http://x/c#Def2> ObjectSomeValuesFrom(<http://www.ebi.ac.uk/efo/EFO_0000998> <http://x/c#C>))
+SubClassOf(<http://x/c#Def2> owl:Thing)
+
+# Class: <http://x/c#Def3> (<http://x/c#Def3>)
+
+EquivalentClasses(<http://x/c#Def3> ObjectSomeValuesFrom(<http://www.ebi.ac.uk/efo/EFO_0000998> <http://x/c#I>))
+SubClassOf(<http://x/c#Def3> <http://x/c#Def0>)
+
+# Class: <http://x/c#Def4> (<http://x/c#Def4>)
+
+EquivalentClasses(<http://x/c#Def4> ObjectSomeValuesFrom(<http://x/mxgs> <http://x/c#B>))
+SubClassOf(<http://x/c#Def4> <http://x/c#X1>)
+
+# Class: <http://x/c#Def5> (<http://x/c#Def5>)
+
+EquivalentClasses(<http://x/c#Def5> <http://x/c#X0>)
+EquivalentClasses(<http://x/c#Def5> ObjectIntersectionOf(<http://x/c#G> ObjectSomeValuesFrom(<http://x/disease_location> <http://x/c#D>)))
+SubClassOf(<http://x/c#Def5> <http://x/c#Def1>)
+SubClassOf(<http://x/c#Def5> <http://x/c#G>)
+
+# Class: <http://x/c#E> (<http://x/c#E>)
+
+SubClassOf(<http://x/c#E> owl:Thing)
+SubClassOf(<http://x/c#E> ObjectSomeValuesFrom(<http://x/mxgs> <http://x/c#G>))
+
+# Class: <http://x/c#F> (<http://x/c#F>)
+
+SubClassOf(<http://x/c#F> <http://x/c#Def0>)
+SubClassOf(<http://x/c#F> ObjectSomeValuesFrom(<http://x/mxgs> <http://x/c#I>))
+
+# Class: <http://x/c#G> (<http://x/c#G>)
+
+SubClassOf(<http://x/c#G> <http://x/c#Def3>)
+SubClassOf(<http://x/c#G> ObjectSomeValuesFrom(<http://www.ebi.ac.uk/efo/EFO_0000998> <http://x/c#I>))
+
+# Class: <http://x/c#H> (<http://x/c#H>)
+
+SubClassOf(<http://x/c#H> <http://x/c#Def0>)
+SubClassOf(<http://x/c#H> ObjectSomeValuesFrom(<http://x/mxgs> <http://x/c#I>))
+
+# Class: <http://x/c#I> (<http://x/c#I>)
+
+SubClassOf(<http://x/c#I> owl:Thing)
+
+# Class: <http://x/c#X0> (<http://x/c#X0>)
+
+SubClassOf(<http://x/c#X0> <http://x/c#Def1>)
+SubClassOf(<http://x/c#X0> <http://x/c#G>)
+
+# Class: <http://x/c#X1> (<http://x/c#X1>)
+
+SubClassOf(<http://x/c#X1> owl:Thing)
+DisjointUnion(<http://x/c#X1> <http://x/c#Def4> ObjectMaxCardinality(0 <http://x/disease_location> ObjectMinCardinality(0 <http://x/disease_location> <http://x/c#I>)))
+
+
+SubObjectPropertyOf(ObjectPropertyChain(<http://www.ebi.ac.uk/efo/EFO_0000998> <http://x/mxgs>) <http://x/mxgs>)
+)

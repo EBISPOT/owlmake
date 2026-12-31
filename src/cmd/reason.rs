@@ -18,6 +18,7 @@ use horned_owl::model::{
     ObjectPropertyExpression as OPE, SubClassOf,
 };
 
+use crate::emulation::Behaviour;
 use crate::model::Model;
 use crate::reason::told::Told;
 use crate::reason::{Datatypes, Reading, Reasoner};
@@ -232,6 +233,7 @@ impl ReasonerKind {
             &HashSet::new(),
             PropertyCheck::None,
             self.datatypes(false),
+            self.reading(),
         )?;
         Ok((found.consistent, found.unsat))
     }
@@ -323,6 +325,7 @@ pub(crate) fn coherence(model: &Model, kind: ReasonerKind) -> Result<(bool, Vec<
         &HashSet::new(),
         PropertyCheck::None,
         kind.datatypes(false),
+        kind.reading(),
     )?;
     Ok((cls.consistent, cls.unsat))
 }
@@ -339,8 +342,13 @@ pub(crate) struct NamedSuperclasses {
     pub top: Vec<String>,
 }
 
-/// Every named superclass `kind` finds each named class of `model` to have.
+/// Every named superclass `kind` finds each named class of `model` to have, as `owltools`
+/// asks it.
 pub(crate) fn named_superclasses(model: &Model, kind: ReasonerKind) -> Result<NamedSuperclasses> {
+    let reading = match kind.reading() {
+        Reading::Hermit => Reading::HermitOfOwltools,
+        reading => reading,
+    };
     let cls = classify(
         model,
         kind,
@@ -351,6 +359,7 @@ pub(crate) fn named_superclasses(model: &Model, kind: ReasonerKind) -> Result<Na
         &HashSet::new(),
         PropertyCheck::None,
         kind.datatypes(false),
+        reading,
     )?;
     Ok(NamedSuperclasses { consistent: cls.consistent, unsatisfiable: cls.unsat, pairs: cls.all, top: cls.top })
 }
@@ -677,7 +686,13 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
     // `--equivalent-classes-allowed asserted-only` is on essentially every
     // reasoning QC step, so deriving the pairs from `all_subsumptions` would put
     // all of those runs on the O(n·ancestors) full-closure path.
-    let need_equiv = want_equiv || equiv_mode != EquivMode::All;
+    // The removal of redundant axioms asks which classes are equal, to keep what makes
+    // them so.
+    let keeps_equal = opts.remove_redundant_subclass_axioms
+        && !(opts.create_new_ontology || opts.create_new_ontology_with_annotations)
+        && kind != ReasonerKind::Emr
+        && !Behaviour::ReasonLosesEquality.is_reproduced();
+    let need_equiv = want_equiv || equiv_mode != EquivMode::All || keeps_equal;
     let need_all = opts.include_indirect;
 
     // Stash everything the output stage needs from the model UP FRONT, so the
@@ -826,6 +841,7 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
             &assertion_properties,
             check,
             kind.datatypes(false),
+            kind.reading(),
         )?
     };
     let Classification {
@@ -998,11 +1014,7 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
     });
 
     let mut target = match emptied {
-        Some((kept, imported)) => {
-            let mut root = Model::from_parts(kept.into_iter().collect(), prefixes);
-            root.imported_components = imported;
-            root
-        }
+        Some(emptied) => new_root(emptied, prefixes),
         // The model itself is the output (free_model is false).
         None => std::mem::take(model.as_mut().expect("model retained for merge output")),
     };
@@ -1248,12 +1260,18 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
     // all emitted, but C's OWN equivalents are excluded — so this removes both
     // transitively-redundant edges (`C ⊑ Y ⊑ X`) and edges to a class *equivalent*
     // to C, which survives as the EquivalentClasses axiom rather than as a
-    // subsumption. Anonymous superclasses are left to the explicit `reduce` step;
+    // subsumption. Where no such axiom states the two equal, the edge is what says
+    // so, and it stays. Anonymous superclasses are left to the explicit `reduce` step;
     // this pass is named-only. Uses the already-computed `direct` set, so it adds
     // no reasoning. What an import states stays the import's, redundant or not.
     // Under `emr` no subclass axiom is redundant.
     if opts.remove_redundant_subclass_axioms && kind != ReasonerKind::Emr {
         let equivalent: HashSet<(&str, &str)> = equiv_pairs.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        let stated_equal = if keeps_equal { StatedEqual::of(&target) } else { StatedEqual::default() };
+        let makes_equal = |c: &str, x: &str| {
+            let of_one_node = (top_node.contains(c) && top_node.contains(x)) || equivalent.contains(&(c.min(x), c.max(x)));
+            c != x && of_one_node && !stated_equal.holds(c, x)
+        };
         let to_remove: Vec<AnnotatedComponent<crate::model::Str>> = target
             .ont
             .iter()
@@ -1277,6 +1295,9 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
                             // A superclass of `owl:Thing` or `owl:Nothing` is
                             // never redundant.
                             if c == OWL_THING || c == OWL_NOTHING {
+                                return false;
+                            }
+                            if keeps_equal && makes_equal(c, x) {
                                 return false;
                             }
                             // The structural reasoner is told every axiom there is
@@ -1312,10 +1333,9 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
                             // `C ⊑ D` with `C ≡ D` has both directions in the set
                             // and goes. The equivalence then rides on an
                             // EquivalentClasses axiom — one the input asserts, or
-                            // one the `EquivalentClass` generator added; under the
-                            // default generators nothing replaces the dropped
-                            // edge. The EL backend already omits those pairs, so
-                            // this changes nothing there.
+                            // one the `EquivalentClass` generator added. The EL
+                            // backend already omits those pairs, so this changes
+                            // nothing there.
                             let proper_direct = pairs.contains(&(c, x)) && !pairs.contains(&(x, c));
                             // A self-subsumption goes too: a class is never among
                             // its own direct superclasses, so an asserted `C ⊑ C`
@@ -1337,18 +1357,26 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
         }
     }
 
-    // The axioms the imports lent are still theirs, but for those an inference
-    // asserted in the root ([`insert_axiom`]). The root is as it was read unless an
-    // axiom was asserted in it or removed from it.
+    carry_what_was_read(&mut target, &meta_src, fresh);
+    // One ontology holds the inferences and another the imports closure.
+    target.opened.others_are_named(2);
+    Ok(target)
+}
+
+/// Give `target`, which the inferences were asserted in, what is known of `read`, the
+/// document reasoned over. The axioms the imports lent are still theirs, but for those an
+/// inference asserted in the root ([`insert_axiom`]). The root is as it was read unless
+/// an axiom was asserted in it or removed from it, or it is `fresh` ([`emptied`]).
+pub(crate) fn carry_what_was_read(target: &mut Model, read: &Model, fresh: bool) {
     let imported = std::mem::take(&mut target.imported_components);
     let asserted_as_well = std::mem::take(&mut target.also_imported);
     let root_as_read = target.root_as_read;
-    target.carry_meta_from(&meta_src);
+    target.carry_meta_from(read);
     target.root_as_read = root_as_read;
     target.imported_components = imported;
     target.also_imported.extend(asserted_as_well);
     if target.outlives_imports() {
-        crate::cmd::end_outliving_closure(&mut target);
+        crate::cmd::end_outliving_closure(target);
     } else if fresh {
         // The emptied root imports nothing ([`emptied_root`]): its imports' axioms
         // stay loaded, and declare what they declare, but no import is written.
@@ -1356,9 +1384,6 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
             closure.outlives_imports = true;
         }
     }
-    // One ontology holds the inferences and another the imports closure.
-    target.opened.others_are_named(2);
-    Ok(target)
 }
 
 /// Result of running a reasoner, normalized across the EL/whelk/DL/structural
@@ -1406,13 +1431,14 @@ fn classify(
     assertion_properties: &HashSet<String>,
     check: PropertyCheck,
     datatypes: Datatypes,
+    reading: Reading,
 ) -> Result<Classification> {
     Ok(match kind {
         // hermit-rs (DL) and whelk-rs (EL) both build for wasm, so `hermit`/
         // `jfact`/`whelk` all work in the browser too (see src/reason/mod.rs).
         ReasonerKind::Hermit | ReasonerKind::JFact => {
             status!("reason: using hermit-rs, the HermiT OWL 2 DL reasoner ('{kind:?}')");
-            let r = crate::reason::DlReasoner::classify_with(model, datatypes, kind.reading());
+            let r = crate::reason::DlReasoner::classify_with(model, datatypes, reading);
             r.try_classify().map_err(anyhow::Error::msg)?;
             let direct = r.direct_subsumptions();
             let all = if need_all { r.all_subsumptions() } else { Vec::new() };
@@ -1585,6 +1611,7 @@ impl Hierarchy {
             &none,
             PropertyCheck::None,
             kind.datatypes(false),
+            kind.reading(),
         )?;
         let pairs = std::mem::take(&mut classified.all).into_iter().collect();
         Ok(Hierarchy { classified, el: None, pairs })
@@ -2098,7 +2125,8 @@ pub(crate) fn equivalences(model: &Model, kind: ReasonerKind) -> Result<Equivale
         return Ok(Equivalences { pairs, unsat, whelk: Some(classified) });
     }
     let (none, datatypes) = (HashSet::new(), kind.datatypes(false));
-    let found = classify(model, kind, false, true, Types::None, false, &none, PropertyCheck::None, datatypes)?;
+    let reading = kind.reading();
+    let found = classify(model, kind, false, true, Types::None, false, &none, PropertyCheck::None, datatypes, reading)?;
     Ok(Equivalences { pairs: found.equiv, unsat: found.unsat, whelk: None })
 }
 
@@ -2137,7 +2165,8 @@ pub(crate) fn direct_superclass_nodes(
         }
         _ => {}
     }
-    let all = classify(model, kind, true, false, Types::None, false, &HashSet::new(), PropertyCheck::None, datatypes)?.all;
+    let (none, reading) = (HashSet::new(), kind.reading());
+    let all = classify(model, kind, true, false, Types::None, false, &none, PropertyCheck::None, datatypes, reading)?.all;
     let mut supers: HashMap<&str, HashSet<&str>> = HashMap::new();
     for (a, b) in &all {
         if a != b && ![a, b].iter().any(|c| *c == OWL_THING || *c == OWL_NOTHING) {
@@ -2242,6 +2271,7 @@ pub(crate) fn validate_model(model: &Model, kind: ReasonerKind, materializing: b
         &HashSet::new(),
         kind.property_check(materializing),
         kind.datatypes(materializing),
+        kind.reading(),
     )?;
     let listed = unsatisfiable_in_node_order(kind, &cls.unsat, || crate::reason::elk_order::class_queue(&model.ont, model.natural_order()));
     validate(&Validation {
@@ -2291,8 +2321,7 @@ fn log_unsatisfiable(listed: &[String]) {
 /// Insert an inferred axiom. Returns whether it was newly added.
 ///
 /// Annotated with `is_inferred true`, it takes the place of the same axiom
-/// asserted without annotations, which is then the inferred one. Only a
-/// `SubClassOf` can be annotated: any other inferred axiom is refused.
+/// asserted without annotations, which is then the inferred one.
 ///
 /// The root counts as changed ([`Model::mark_root_changed`]) but where it states
 /// the axiom already and none is annotated.
@@ -2312,7 +2341,7 @@ fn insert_axiom(
         return Ok(added);
     }
     let component = plain.component;
-    if !matches!(component, Component::SubClassOf(_)) {
+    if !matches!(component, Component::SubClassOf(_)) && Behaviour::ReasonMarksSubclassesAlone.is_reproduced() {
         // The axiom's type, by the class name the message gives it.
         let class = match &component {
             Component::EquivalentClasses(_) => "OWLEquivalentClassesAxiomImpl",
@@ -2524,6 +2553,35 @@ fn stated_equivalences(model: &Model) -> HashSet<BTreeSet<String>> {
         .collect()
 }
 
+/// The named classes an ontology's axioms and its imports' state equal: those one
+/// `EquivalentClasses` axiom names, and those a chain of such axioms joins.
+#[derive(Default)]
+pub(crate) struct StatedEqual {
+    node_of: HashMap<String, usize>,
+}
+
+impl StatedEqual {
+    pub(crate) fn of(model: &Model) -> StatedEqual {
+        let mut pairs: Vec<(String, String)> = Vec::new();
+        for ac in model.ont.iter() {
+            let Component::EquivalentClasses(eq) = &ac.component else { continue };
+            let mut named = eq.0.iter().filter_map(|ce| match ce {
+                CE::Class(c) => Some(c.0.to_string()),
+                _ => None,
+            });
+            let Some(first) = named.next() else { continue };
+            pairs.extend(named.map(|other| (first.clone(), other)));
+        }
+        let nodes = equivalence_nodes(&pairs, &[]);
+        let members = nodes.iter().enumerate().flat_map(|(at, node)| node.iter().map(move |c| (c.to_string(), at)));
+        StatedEqual { node_of: members.collect() }
+    }
+
+    pub(crate) fn holds(&self, a: &str, b: &str) -> bool {
+        self.node_of.get(a).is_some_and(|node| self.node_of.get(b) == Some(node))
+    }
+}
+
 /// The classes that are equivalent to each other, a node for each: those of
 /// `pairs`, and `top` with `owl:Thing`.
 fn equivalence_nodes<'a>(pairs: &'a [(String, String)], top: &'a [String]) -> Vec<BTreeSet<&'a str>> {
@@ -2626,6 +2684,22 @@ fn emptied_root(
         }
     }
     (kept, lent)
+}
+
+/// The ontology that takes the inferences, of what [`emptied_root`] gives of a root.
+fn new_root(
+    (kept, imported): (Vec<AnnotatedComponent<crate::model::Str>>, crate::model::Lent),
+    prefixes: horned_owl::curie::PrefixMapping,
+) -> Model {
+    let mut root = Model::from_parts(kept.into_iter().collect(), prefixes);
+    root.imported_components = imported;
+    root
+}
+
+/// An ontology with the IRI and the annotations of `model` and none of its axioms, to
+/// take what is inferred of it. [`carry_what_was_read`] completes it.
+pub(crate) fn emptied(model: &Model) -> Model {
+    new_root(emptied_root(model, false), crate::model::clone_prefixes(&model.prefixes))
 }
 
 #[cfg(test)]

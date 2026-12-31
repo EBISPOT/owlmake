@@ -4373,9 +4373,9 @@ fn release_assets_are_uploaded_to_a_release() {
 
 /// `reason --axiom-generators PropertyAssertion` asserts the entailed object
 /// property assertions between individuals; with `--reasoner hermit` that
-/// includes the inverse of an asserted assertion. Only a `SubClassOf` can be
-/// annotated as inferred, so `--annotate-inferred-axioms true` refuses them. As
-/// ROBOT 1.9.11 reasons over the same ontology.
+/// includes the inverse of an asserted assertion. `--annotate-inferred-axioms true`
+/// marks each, and refuses them where ODK 1.7 is emulated. As ROBOT 1.9.11 reasons
+/// over the same ontology.
 #[test]
 fn reason_property_assertion_generator() {
     let inp = tmp("pa.ofn");
@@ -4408,15 +4408,25 @@ fn reason_property_assertion_generator() {
     );
 
     let _ = std::fs::remove_file(&out);
-    let run = bin()
-        .args(["reason", "--reasoner", "hermit", "--axiom-generators", "PropertyAssertion"])
-        .args(["--annotate-inferred-axioms", "true"])
-        .arg("-i").arg(&inp).arg("-o").arg(&out)
-        .output()
-        .unwrap();
+    let annotated = |emulated: &[&str]| {
+        bin()
+            .args(emulated)
+            .args(["reason", "--reasoner", "hermit", "--axiom-generators", "PropertyAssertion"])
+            .args(["--annotate-inferred-axioms", "true"])
+            .arg("-i").arg(&inp).arg("-o").arg(&out)
+            .output()
+            .unwrap()
+    };
+    let run = annotated(&ODK_1_7);
     let stderr = String::from_utf8_lossy(&run.stderr);
     assert!(!run.status.success() && stderr.contains("AXIOM TYPE ERROR"), "{stderr}");
     assert!(!out.exists());
+    let run = annotated(&[]);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let text = std::fs::read_to_string(&out).unwrap();
+    let marked = "ObjectPropertyAssertion(Annotation(<http://www.geneontology.org/formats/oboInOwl#is_inferred> \"true\") \
+                  <http://ex/hasSubCohort> <http://ex/registry> <http://ex/twingene>)";
+    assert!(text.contains(marked), "{text}");
 }
 
 /// `reason --reasoner hermit` on an inconsistent ontology fails with the
@@ -4489,14 +4499,15 @@ fn reason_property_assertions_restricted_to_named_properties() {
 /// Where the `PropertyAssertion` generator has nothing to ask, because the reasoner infers
 /// no assertion of a property, `reason` says so and names the reasoners that do. The
 /// structural reasoner's assertions are of object and of data properties, `--properties`
-/// chooses among both, and neither kind can be annotated as inferred.
+/// chooses among both, and both are marked as inferred, but where ODK 1.7 is emulated.
 #[test]
 fn reason_says_which_reasoners_infer_property_assertions() {
     let values = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/property-assertions/values.ofn");
     let out = tmp("pa-reasoners-out.ofn");
-    let reason = |reasoner: &str, args: &[&str]| {
+    let reason = |emulated: &[&str], reasoner: &str, args: &[&str]| {
         let _ = std::fs::remove_file(&out);
         bin()
+            .args(emulated)
             .args(["reason", "--reasoner", reasoner, "--axiom-generators", "PropertyAssertion", "-i"])
             .arg(&values)
             .args(args)
@@ -4507,7 +4518,7 @@ fn reason_says_which_reasoners_infer_property_assertions() {
     };
     let warning = "infers no property assertion";
     for (reasoner, infers) in [("elk", false), ("emr", false), ("structural", true), ("whelk", true)] {
-        let run = reason(reasoner, &[]);
+        let run = reason(&[], reasoner, &[]);
         let stderr = String::from_utf8_lossy(&run.stderr);
         assert!(run.status.success(), "{reasoner}: {stderr}");
         assert_eq!(stderr.contains(warning), !infers, "{reasoner}: {stderr}");
@@ -4515,7 +4526,7 @@ fn reason_says_which_reasoners_infer_property_assertions() {
 
     let new = ["--create-new-ontology", "true", "--properties"];
     for (property, only) in [("below", "DataPropertyAssertion("), ("r", "ObjectPropertyAssertion(")] {
-        let run = reason("structural", &[&new[..], &[&format!("http://example.org/{property}")]].concat());
+        let run = reason(&[], "structural", &[&new[..], &[&format!("http://example.org/{property}")]].concat());
         assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
         let text = std::fs::read_to_string(&out).unwrap();
         let assertions: Vec<&str> = text.lines().filter(|l| l.contains("PropertyAssertion(")).collect();
@@ -4523,10 +4534,17 @@ fn reason_says_which_reasoners_infer_property_assertions() {
         assert!(!assertions.is_empty() && assertions.iter().all(|l| l.starts_with(&of_it)), "{property}: {text}");
     }
 
-    let run = reason("structural", &["--annotate-inferred-axioms", "true"]);
+    let run = reason(&ODK_1_7, "structural", &["--annotate-inferred-axioms", "true"]);
     let stderr = String::from_utf8_lossy(&run.stderr);
     assert!(!run.status.success() && stderr.contains("AXIOM TYPE ERROR"), "{stderr}");
     assert!(!out.exists());
+    let run = reason(&[], "structural", &["--annotate-inferred-axioms", "true"]);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let text = std::fs::read_to_string(&out).unwrap();
+    for kind in ["ObjectPropertyAssertion(", "DataPropertyAssertion("] {
+        let marked = format!("{kind}Annotation(<http://www.geneontology.org/formats/oboInOwl#is_inferred> \"true\") ");
+        assert!(text.contains(&marked), "{kind}: {text}");
+    }
 }
 
 /// `owltools … --list-cycles -f`: the asserted graph's cycles are listed and
@@ -9006,14 +9024,7 @@ fn an_axiom_of_one_member_is_in_every_document_written_of_it() {
     }
     for ext in ["ofn", "owl", "ttl", "owx", "omn", "obo"] {
         let out = tmp(&format!("of-one-by-owltools.{ext}"));
-        let mut expected = stated.clone();
-        if ext == "omn" {
-            // Here no difference of named individuals has annotations, however many there are.
-            let noted = expected.iter_mut().filter(|a| a.starts_with("DifferentIndividuals"));
-            noted.for_each(|a| *a = a.replace("Annotation(rdfs:comment \"noted\") ", ""));
-            expected.sort();
-        }
-        assert_eq!(written(&["owltools", source, "-o", "-f", ext], &out), expected, "owltools {ext}");
+        assert_eq!(written(&["owltools", source, "-o", "-f", ext], &out), stated, "owltools {ext}");
     }
     let update = tmp("of-one.ru");
     std::fs::write(&update, "INSERT DATA { <http://purl.obolibrary.org/obo/X_A> <http://www.w3.org/2000/01/rdf-schema#comment> \"a\" }")
@@ -12178,11 +12189,12 @@ SubClassOf(:Eyelid ObjectSomeValuesFrom(obo:BFO_0000050 :Head))
 
 /// `reason --annotate-inferred-axioms true` asserts each inferred `SubClassOf`
 /// annotated `is_inferred "true"`, in place of the same axiom asserted without
-/// annotations, and refuses to annotate an inferred axiom of any other type. The
-/// "true" is an `xsd:string`, which stands after an `xsd:boolean` among the copies of
+/// annotations, and, where it emulates ODK 1.7, refuses to annotate an inferred axiom
+/// of any other type. The "true" is an `xsd:string`, which stands after an `xsd:boolean` among the copies of
 /// an axiom, but it is the "true" an axiom has already (`reason-annotate-beside.ofn`).
 /// `materialize` annotates nothing and removes nothing, and with
-/// `--create-new-ontology true` writes its input as it was. As ROBOT 1.9.11 runs
+/// `--create-new-ontology true`, where it emulates ODK 1.7, writes its input as it
+/// was. As ROBOT 1.9.11 runs
 /// both over `reason-annotate.ofn`, `reason-annotate-equivalent.ofn`,
 /// `materialize-options.ofn` and `materialize-redundant.ofn`.
 #[test]
@@ -12205,6 +12217,9 @@ fn reason_and_materialize_take_the_reason_options_as_robot_does() {
     for (command, src, args, robot) in cases {
         let out = out.with_extension(robot.rsplit_once('.').unwrap().1);
         let mut run = bin();
+        if args[0] == "--create-new-ontology" {
+            run.args(ODK_1_7);
+        }
         run.arg(command).arg("--input").arg(robot_fixture(src)).args(["--reasoner", "ELK"]).args(*args);
         if *command == "materialize" {
             run.args(p);
@@ -12215,6 +12230,7 @@ fn reason_and_materialize_take_the_reason_options_as_robot_does() {
         let _ = std::fs::remove_file(&out);
     }
     let run = bin()
+        .args(ODK_1_7)
         .args(["reason", "--input"])
         .arg(robot_fixture("reason-annotate-equivalent.ofn"))
         .args(["--reasoner", "ELK", "--axiom-generators", "SubClass EquivalentClass"])
@@ -12344,9 +12360,10 @@ fn reason_asserts_individual_types_as_robot_does() {
         ));
     }
     let out = tmp("class-assertions-out.ofn");
-    let reason = |src: &str, args: &[&str]| {
+    let reason = |emulated: &[&str], src: &str, args: &[&str]| {
         let _ = std::fs::remove_file(&out);
         bin()
+            .args(emulated)
             .args(["reason", "--input"])
             .arg(robot_fixture(src))
             .args(["--axiom-generators", "ClassAssertion"])
@@ -12357,12 +12374,12 @@ fn reason_asserts_individual_types_as_robot_does() {
             .unwrap()
     };
     for (src, args, robot) in &cases {
-        let run = reason(src, args);
+        let run = reason(&[], src, args);
         assert!(run.status.success(), "{robot}: {}", String::from_utf8_lossy(&run.stderr));
         assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text(robot), "{robot}");
     }
 
-    let run = reason("class-assertions-unsatisfiable-thing.ofn", &["--reasoner", "whelk"]);
+    let run = reason(&[], "class-assertions-unsatisfiable-thing.ofn", &["--reasoner", "whelk"]);
     let stdout = String::from_utf8_lossy(&run.stdout);
     let logged: Vec<&str> = stdout
         .lines()
@@ -12374,7 +12391,7 @@ fn reason_asserts_individual_types_as_robot_does() {
         ["There are 1 unsatisfiable classes in the ontology.", "    unsatisfiable: http://www.w3.org/2002/07/owl#Thing"]
     );
 
-    let run = reason("class-assertions.ofn", &["--reasoner", "elk", "--annotate-inferred-axioms", "true"]);
+    let run = reason(&ODK_1_7, "class-assertions.ofn", &["--reasoner", "elk", "--annotate-inferred-axioms", "true"]);
     let stderr = String::from_utf8_lossy(&run.stderr);
     assert!(
         !run.status.success()
@@ -13235,11 +13252,13 @@ fn materialize_asserts_what_its_reasoner_infers() {
 /// The structural reasoner's parents of a class are the named classes and the
 /// named conjuncts of an intersection that a `SubClassOf` it is the subclass
 /// of, or an `EquivalentClasses` it is a member of, names. As ROBOT 1.9.11
-/// reasons over `materialize-reasoners.ofn` with it.
+/// reasons over `materialize-reasoners.ofn` with it, and owlmake where it emulates
+/// ODK 1.7.
 #[test]
 fn the_structural_reasoner_takes_named_conjuncts_as_parents() {
     let out = tmp("materialize-reasoners.reason-structural.ofn");
     let run = bin()
+        .args(ODK_1_7)
         .args(["reason", "--input"])
         .arg(robot_fixture("materialize-reasoners.ofn"))
         .args(["--reasoner", "structural", "--output"])
@@ -14168,8 +14187,8 @@ fn a_turtle_documents_untyped_literals_are_ordered_as_strings_in_json() {
     assert_eq!(written, expected);
 }
 
-/// What no graph can hold is refused, as ROBOT 1.9.11 fails to convert it: an
-/// axiom annotated with an anonymous individual, an ontology annotation whose
+/// A build that follows ODK 1.7 refuses to write a graph of what ROBOT 1.9.11 fails to
+/// convert: an axiom annotated with an anonymous individual, an ontology annotation whose
 /// value is one, and a domain or range of an inverse property.
 #[test]
 fn json_refuses_what_robot_refuses() {
@@ -14179,7 +14198,8 @@ fn json_refuses_what_robot_refuses() {
         ("rdf-inverse-axioms.ofn", "states the domain of an inverse property"),
     ] {
         let out = tmp(&format!("{src}.refused.json"));
-        let run = bin().args(["convert", "-i"]).arg(robot_fixture(src)).arg("-o").arg(&out).output().unwrap();
+        let run =
+            bin().args(ODK_1_7).args(["convert", "-i"]).arg(robot_fixture(src)).arg("-o").arg(&out).output().unwrap();
         assert!(!run.status.success(), "{src} was written");
         let err = String::from_utf8_lossy(&run.stderr);
         assert!(err.contains(says), "{src}: {err}");
@@ -14193,8 +14213,8 @@ fn json_refuses_what_robot_refuses() {
 /// axiom without a `prov:wasDerivedFrom` with the version IRI, or the ontology
 /// IRI where there is none; `--annotate-defined-by` asserts `rdfs:isDefinedBy`
 /// of every entity of the signature outside the reserved vocabularies that has
-/// none; and `--axiom-annotation`, three values at a time read in pairs,
-/// replaces the annotations of every `SubClassOf`.
+/// none; and, where ODK 1.7 is emulated, `--axiom-annotation`, three values at a
+/// time read in pairs, replaces the annotations of every `SubClassOf`.
 #[test]
 fn annotate_options_do_what_robot_does() {
     let extra = robot_fixture("annotate-options-extra.ofn");
@@ -14224,17 +14244,19 @@ fn annotate_options_do_what_robot_does() {
     ];
     let out = tmp("annotate-options.ofn");
     for (src, args, robot) in cases {
-        let run = bin().args(["annotate", "-i"]).arg(robot_fixture(src)).args(*args).arg("-o").arg(&out).output().unwrap();
+        let emulated = if args[0] == "--axiom-annotation" { &ODK_1_7[..] } else { &[] };
+        let mut run = bin();
+        run.args(emulated).args(["annotate", "-i"]).arg(robot_fixture(src)).args(*args);
+        let run = run.arg("-o").arg(&out).output().unwrap();
         assert!(run.status.success(), "{robot}: {}", String::from_utf8_lossy(&run.stderr));
         assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text(robot), "{robot}");
     }
     let _ = std::fs::remove_file(&out);
 }
 
-/// `annotate` refuses what ROBOT 1.9.11 refuses: an `--axiom-annotation` of two
-/// values, options that ask for nothing, an axiom annotation over an ontology
-/// with an axiom other than `SubClassOf`, and axiom annotation values that do
-/// not pair up.
+/// `annotate` refuses options that ask for nothing, and, where ODK 1.7 is emulated,
+/// what ROBOT 1.9.11 refuses: an `--axiom-annotation` of two values, one over an
+/// ontology with an axiom other than `SubClassOf`, and values that do not pair up.
 #[test]
 fn annotate_refuses_what_robot_refuses() {
     let cases: &[(&str, &[&str], &str)] = &[
@@ -14254,7 +14276,10 @@ fn annotate_refuses_what_robot_refuses() {
     let out = tmp("annotate-refused.ofn");
     for (src, args, message) in cases {
         let _ = std::fs::remove_file(&out);
-        let run = bin().args(["annotate", "-i"]).arg(robot_fixture(src)).args(*args).arg("-o").arg(&out).output().unwrap();
+        let emulated = if args[0] == "--axiom-annotation" { &ODK_1_7[..] } else { &[] };
+        let mut run = bin();
+        run.args(emulated).args(["annotate", "-i"]).arg(robot_fixture(src)).args(*args);
+        let run = run.arg("-o").arg(&out).output().unwrap();
         let stderr = String::from_utf8_lossy(&run.stderr);
         assert!(!run.status.success() && stderr.contains(message), "{args:?}: {stderr}");
         assert!(!out.exists(), "{args:?} wrote an ontology");
@@ -14798,40 +14823,36 @@ fn reduce_reads_its_switches_as_robot_does() {
 /// Between named classes only, an axiom is kept where its subclass's node
 /// lies directly below its superclass's: under `whelk` one class stands for
 /// each node, and under `structural` every told parent is direct. As ROBOT 1.9.11
-/// reduces `reduce-reasoners.ofn` with each reasoner, but that `jfact` leaves
-/// between named classes what `hermit` does, but where a release is emulated.
+/// reduces `reduce-reasoners.ofn` with each reasoner, and owlmake where it emulates ODK
+/// 1.7. Without that, `jfact` leaves between named classes what `hermit` does.
 #[test]
 fn reduce_removes_what_its_reasoner_finds_redundant() {
     let out = tmp("reduce-reasoners.ofn");
-    let robot = &["__emulate-robot-version=1.9.11", "__emulate-odk-version=1.7.0"][..];
-    let cases = [
-        ("elk", &[][..], "elk"),
-        ("hermit", &[], "hermit"),
-        ("jfact", &[], "hermit"),
-        ("jfact", robot, "jfact"),
-        ("whelk", &[], "whelk"),
-        ("structural", &[], "structural"),
-    ];
-    for (reasoner, emulated, leaves) in cases {
-        for (tag, args) in [("plain", &[][..]), ("named", &["--named-classes-only", "true"][..])] {
-            let run = bin()
-                .args(emulated)
-                .args(["reduce", "-i"])
-                .arg(robot_fixture("reduce-reasoners.ofn"))
-                .args(["--reasoner", reasoner])
-                .args(args)
-                .arg("-o")
-                .arg(&out)
-                .output()
-                .unwrap();
-            assert!(run.status.success(), "{reasoner} {tag}: {}", String::from_utf8_lossy(&run.stderr));
+    let reduced = |emulated: &[&str], reasoner: &str, args: &[&str]| {
+        let run = bin()
+            .args(emulated)
+            .args(["reduce", "-i"])
+            .arg(robot_fixture("reduce-reasoners.ofn"))
+            .args(["--reasoner", reasoner])
+            .args(args)
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{reasoner} {args:?}: {}", String::from_utf8_lossy(&run.stderr));
+        std::fs::read_to_string(&out).unwrap()
+    };
+    let named = &["--named-classes-only", "true"][..];
+    for reasoner in ["elk", "hermit", "jfact", "whelk", "structural"] {
+        for (tag, args) in [("plain", &[][..]), ("named", named)] {
             assert_eq!(
-                std::fs::read_to_string(&out).unwrap(),
-                fixture_text(&format!("reduce-reasoners.{leaves}.{tag}.robot.ofn")),
+                reduced(&ODK_1_7, reasoner, args),
+                fixture_text(&format!("reduce-reasoners.{reasoner}.{tag}.robot.ofn")),
                 "{reasoner} {tag}"
             );
         }
     }
+    assert_eq!(reduced(&[], "jfact", named), reduced(&[], "hermit", named));
     let _ = std::fs::remove_file(&out);
 }
 
@@ -14868,13 +14889,14 @@ fn reduce_judges_the_root_axioms_over_the_closure() {
 /// `owl:Thing ⊑ owl:Nothing` alone is reduced: over every class expression as
 /// any other, and between named classes from the top node's representative,
 /// `owl:Nothing`, below which nothing lies. As ROBOT 1.9.11 reduces
-/// `reduce-inconsistent.ofn`.
+/// `reduce-inconsistent.ofn`, and owlmake where it emulates ODK 1.7.
 #[test]
 fn an_inconsistent_ontology_loses_nothing_to_reduce() {
     let out = tmp("reduce-inconsistent.ofn");
     for reasoner in ["elk", "whelk"] {
         for (tag, args) in [("plain", &[][..]), ("named", &["--named-classes-only", "true"][..])] {
             let run = bin()
+                .args(ODK_1_7)
                 .args(["reduce", "-i"])
                 .arg(robot_fixture("reduce-inconsistent.ofn"))
                 .args(["--reasoner", reasoner])
@@ -15098,7 +15120,8 @@ fn switches_are_read_as_robot_reads_them() {
             "reduce-annotated.materialize-new.robot.ofn",
         ),
     ] {
-        let run = bin().args(&argv).output().unwrap();
+        let emulated = if argv[0] == "materialize" { &ODK_1_7[..] } else { &[] };
+        let run = bin().args(emulated).args(&argv).output().unwrap();
         assert!(run.status.success(), "{argv:?}: {}", String::from_utf8_lossy(&run.stderr));
         assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text(robot), "{argv:?}");
     }
@@ -15941,8 +15964,8 @@ fn owltools_makes_the_view_of_an_ontology_over_a_property() {
 }
 
 /// `repair` gives every reference to a deprecated entity with a replacement
-/// that replacement, all at once, so a replacement that is itself deprecated is
-/// not followed. A class keeps its own axioms and an object property the axioms
+/// that replacement, all at once, and where ODK 1.7 is emulated a replacement that
+/// is itself deprecated is not followed. A class keeps its own axioms and an object property the axioms
 /// about it; any other entity keeps only its declarations and its annotation
 /// assertions, and those of the properties `-a` and `-A` name move too. A
 /// replacement is an IRI or a CURIE written as text. With
@@ -15974,7 +15997,7 @@ fn repair_migrates_references_to_deprecated_entities_as_robot_does() {
     ] {
         let out = tmp(&format!("repaired-{expected}"));
         let run =
-            bin().args(["repair", "-i"]).arg(robot_fixture(src)).args(&args).arg("-o").arg(&out).output().unwrap();
+            bin().args(ODK_1_7).args(["repair", "-i"]).arg(robot_fixture(src)).args(&args).arg("-o").arg(&out).output().unwrap();
         assert!(run.status.success(), "{expected}: {}", String::from_utf8_lossy(&run.stderr));
         assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text(expected), "{expected}");
         let _ = std::fs::remove_file(&out);
@@ -19070,7 +19093,9 @@ fn a_twice_stated_xref_stands_where_the_frame_sorts_its_first_copy() {
 /// the ontology it imports: lower terms of every kind with their ancestors, a
 /// term the input does not name, upper terms a climb stops at, branch terms of
 /// each kind with their descendants, both trimmings of the intermediates, the
-/// options a locality module reads and MIREOT does not, and a terms file.
+/// options a locality module reads and MIREOT does not, and a terms file. Without
+/// emulation the module is the same, but for the relations of a branch and the
+/// labels under `--intermediates none`.
 #[test]
 fn extract_mireot_as_robot_does() {
     let dir = tmp("extract-mireot");
@@ -19132,15 +19157,19 @@ fn extract_mireot_as_robot_does() {
             "mireot.copy.robot.ofn",
         ),
     ];
-    for (args, robot) in runs {
+    let as_robot = |robot: &str| matches!(robot, "mireot.branch.robot.ofn" | "mireot.none.robot.ofn");
+    let emulations = [&[][..], &ODK_1_7[..]];
+    let runs = runs.iter().flat_map(|run| emulations.map(|emulated| (run, emulated)));
+    for ((args, robot), emulated) in runs.filter(|((_, robot), emulated)| !emulated.is_empty() || !as_robot(robot)) {
         let out = dir.join(format!("out.{}", robot.rsplit('.').next().unwrap()));
         let run = bin()
+            .args(emulated)
             .args(["extract", "--catalog"])
             .arg(robot_fixture("mireot-catalog.xml"))
             .arg("-i")
             .arg(robot_fixture("mireot.ofn"))
             .args(["--method", "MIREOT"])
-            .args(&args)
+            .args(args)
             .arg("-o")
             .arg(&out)
             .output()
@@ -19275,7 +19304,8 @@ fn minimal_intermediates_are_taken_out_in_one_pass() {
 /// A class told only that it is its own subclass has no class above it, `owl:Thing`
 /// neither, and no more has a property: an extracted module, the structural reasoner
 /// and what is under such a class have it so. What the structural reasoner has
-/// asserted it is told, and none of it is redundant. As ROBOT 1.9.11 has it.
+/// asserted it is told, and none of it is redundant. As ROBOT 1.9.11 has it, and
+/// owlmake where it emulates ODK 1.7.
 #[test]
 fn a_class_told_only_itself_has_nothing_above_it() {
     let out = tmp("told-itself.ofn");
@@ -19291,6 +19321,7 @@ fn a_class_told_only_itself_has_nothing_above_it() {
         ("reduced", "reduce -r structural"),
     ] {
         let run = bin()
+            .args(ODK_1_7)
             .args(args.replace('#', "http://example.org/told-itself#").split(' '))
             .arg("-i")
             .arg(robot_fixture("told-itself.ofn"))
@@ -21195,13 +21226,15 @@ fn a_facet_s_value_is_of_the_datatype_it_restricts() {
 
 /// OBO graphs JSON holds what an axiom's annotations say with the definition,
 /// cross-reference, synonym or property value the axiom states, for one that is
-/// also stated without any as for another. The expected file is ROBOT 1.9.11's.
+/// also stated without any as for another. The expected file is ROBOT 1.9.11's, for a
+/// build that follows ODK 1.7.
 #[test]
 fn obo_graphs_json_holds_the_annotations_of_what_it_states() {
-    assert_eq!(
-        convert_fixture("annotated-twice.ofn", "annotated-twice.json", &[]),
-        fixture_text("annotated-twice.robot.json")
-    );
+    let out = tmp("annotated-twice.json");
+    let input = robot_fixture("annotated-twice.ofn");
+    let run = bin().args(ODK_1_7).args(["convert", "-i"]).arg(input).arg("-o").arg(&out).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text("annotated-twice.robot.json"));
 }
 
 /// Every file in `dir` and below it, by its path from there.
@@ -21636,10 +21669,16 @@ fn owltools_tells_a_plain_literal_from_a_string() {
 /// What `owltools` writes with `args`, run in `tests/fixtures/FOLDER`, the name of the
 /// file it writes being the last of them.
 fn owltools_in(folder: &str, args: &[&str]) -> String {
+    owltools_as(&[], folder, args)
+}
+
+/// The same with `emulated`, the release the run follows, ahead of the command.
+fn owltools_as(emulated: &[&str], folder: &str, args: &[&str]) -> String {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(folder);
     let out = tmp(&format!("{folder}-{}", args.last().unwrap()));
     let run = bin_for_recorded(args.last().unwrap())
         .current_dir(fixtures)
+        .args(emulated)
         .arg("owltools")
         .args(&args[..args.len() - 1])
         .arg(&out)
@@ -21844,14 +21883,14 @@ fn owltools_refuses_an_output_without_a_file_and_an_unknown_option() {
     }
 }
 
-/// In Manchester syntax `owltools` states a sameness of any size and a difference of
-/// two individuals in the frame of each, has no place for a general class axiom or for
+/// In Manchester syntax the `owltools` of a build that follows ODK 1.7 states a sameness of
+/// any size and a difference of two individuals in the frame of each, has no place for a general class axiom or for
 /// what annotates a declaration, a sameness or a difference, and declares no default
 /// prefix. The file is the real `owltools`'s (`owltools FILE -o -f omn OUT`).
 #[test]
 fn owltools_writes_manchester_syntax_in_its_own_profile() {
     assert_eq!(
-        owltools_in("owltools-profile", &["manchester.ofn", "-o", "-f", "omn", "manchester.owltools.omn"]),
+        owltools_as(&ODK_1_7, "owltools-profile", &["manchester.ofn", "-o", "-f", "omn", "manchester.owltools.omn"]),
         fixture_in("owltools-profile", "manchester.owltools.omn")
     );
 }

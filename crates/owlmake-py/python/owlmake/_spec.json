@@ -4223,7 +4223,7 @@
           ],
           "defaults": [],
           "hidden": false,
-          "help": "Suppress the degenerate self-subclass `C \u2291 C` that a self-referential genus `C \u2261 C \u2293 X` otherwise relaxes to (`<bool>`, default false). The default emits the `C \u2291 C`, which `reduce` then collapses C's hierarchy to, because that is the shape released ontologies carry. Set true for the cleaner (and arguably more correct) output that keeps C's real parents"
+          "help": "State nothing for the genus of a class defined by itself, `C \u2261 C \u2293 X`, where it would be that `C` is below itself (`<bool>`, default true, and false in a build that emulates an ODK release)"
         },
         {
           "id": "input_iri",
@@ -4627,7 +4627,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "`true` or `yes` in any case: put the materialized axioms in an ontology of their own, which is not written: what is written is the input as it was"
+          "help": "Output a NEW ontology containing only the materialized axioms (`true` or `yes` in any case)"
         },
         {
           "id": "remove_redundant_subclass_axioms",
@@ -7537,17 +7537,16 @@
           "action": "append",
           "value_names": [
             "PROP",
-            "VALUE",
-            "PROP"
+            "VALUE"
           ],
-          "min_values": 3,
+          "min_values": 2,
           "max_values": 3,
           "variadic": false,
           "required": false,
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Annotate the axioms with `PROP VALUE` (literal value). Each occurrence takes three values, and the values of every occurrence are read in `PROP VALUE` pairs. Each pair replaces the annotations of every `SubClassOf`; an ontology with an axiom of any other type is refused"
+          "help": "Annotate every axiom with `PROP VALUE` (literal value), beside the annotations it has. May be repeated: the values of all are read in pairs, so that one may be given the property of the next as a third"
         },
         {
           "id": "language_annotation",
@@ -15182,7 +15181,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "A table of `old base`, `new base` columns under a header row: every entity whose IRI starts with an old base gets the IRI with each occurrence of that base replaced by the new one"
+          "help": "A table of `old base`, `new base` columns under a header row: every entity whose IRI starts with an old base gets the IRI that starts with the new one in its place"
         },
         {
           "id": "input_iri",

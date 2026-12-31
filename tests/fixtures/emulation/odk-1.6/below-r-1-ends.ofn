@@ -1,0 +1,28 @@
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/R_1>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/R_3>))
+Declaration(AnnotationProperty(rdfs:label))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://purl.obolibrary.org/obo/R_1> (relation one)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/R_1> "relation one")
+
+# Object Property: <http://purl.obolibrary.org/obo/R_3> (<http://purl.obolibrary.org/obo/R_3>)
+
+SubObjectPropertyOf(<http://purl.obolibrary.org/obo/R_3> <http://purl.obolibrary.org/obo/R_1>)
+
+
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/R_2> "relation two")
+)

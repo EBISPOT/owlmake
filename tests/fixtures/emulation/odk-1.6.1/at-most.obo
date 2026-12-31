@@ -1,0 +1,26 @@
+format-version: 1.2
+ontology: x
+
+[Term]
+id: X:1
+is_a: X:2
+intersection_of: X:2
+intersection_of: R:1 X:3 {maxCardinality="1"}
+relationship: R:1 X:3
+
+[Term]
+id: X:4
+is_a: X:2
+intersection_of: X:2
+intersection_of: R:1 X:3 {minCardinality="2"}
+intersection_of: R:1 X:5 {cardinality="1"}
+relationship: R:1 X:3
+relationship: R:1 X:5
+
+[Term]
+id: X:5
+relationship: R:1 X:1 {cardinality="2"}
+relationship: R:1 X:1
+relationship: R:1 X:3
+relationship: R:1 X:3 {maxCardinality="2"}
+

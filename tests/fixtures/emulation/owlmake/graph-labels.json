@@ -1,0 +1,64 @@
+{
+  "graphs" : [ {
+    "id" : "http://example.org/o.owl",
+    "nodes" : [ {
+      "id" : "http://example.org/A",
+      "lbl" : "first",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "A definition."
+        },
+        "basicPropertyValues" : [ {
+          "pred" : "http://www.w3.org/2000/01/rdf-schema#label",
+          "val" : "zweite"
+        }, {
+          "pred" : "http://purl.obolibrary.org/obo/IAO_0000115",
+          "val" : "Eine Definition.",
+          "xrefs" : [ "EX:1" ]
+        } ]
+      }
+    }, {
+      "id" : "http://example.org/B",
+      "lbl" : "color",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "A colour.",
+          "xrefs" : [ "EX:3" ]
+        },
+        "basicPropertyValues" : [ {
+          "pred" : "http://www.w3.org/2000/01/rdf-schema#label",
+          "val" : "Farbe"
+        }, {
+          "pred" : "http://www.w3.org/2000/01/rdf-schema#label",
+          "val" : "colour"
+        }, {
+          "pred" : "http://purl.obolibrary.org/obo/IAO_0000115",
+          "val" : "A colour.",
+          "xrefs" : [ "EX:2" ]
+        } ]
+      }
+    }, {
+      "id" : "http://example.org/C",
+      "lbl" : "two",
+      "type" : "CLASS",
+      "meta" : {
+        "basicPropertyValues" : [ {
+          "pred" : "http://www.w3.org/2000/01/rdf-schema#label",
+          "val" : "one"
+        } ]
+      }
+    }, {
+      "id" : "http://example.org/D",
+      "lbl" : "uno",
+      "type" : "CLASS",
+      "meta" : {
+        "basicPropertyValues" : [ {
+          "pred" : "http://www.w3.org/2000/01/rdf-schema#label",
+          "val" : "eins"
+        } ]
+      }
+    } ]
+  } ]
+}
