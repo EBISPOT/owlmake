@@ -1,0 +1,12 @@
+cd src/ontology; make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx14G' travis_test
+cd src/ontology && make RELEASEDATE="2026-12-31" github-release
+cd src/ontology && make pattern-docs && rm -rf dosdp-tools-0.19.3 && rm -rf dosdp-tools-0.19.3.tgz && cd ../..
+cd src/ontology && rm -f extensions/gorel.owl extensions/gorel.obo && make extensions/gorel.owl extensions/gorel.obo
+cd src/ontology && rm ../resources/Pathways2GoTerms_human.txt && make ../resources/Pathways2GoTerms_human.txt
+cd src/ontology && make imports/reactome_xrefs_import.owl
+cd src/ontology && rm ../resources/rhea.rdf.gz && make ../resources/rhea.rdf.gz && cd ../..
+cd src/ontology && rm ../resources/rhea-relationships.tsv && make ../resources/rhea-relationships.tsv && cd ../..
+cd src/ontology && rm ../resources/obsolete_ec.txt && make ../resources/obsolete_ec.txt && cd ../..
+cd src/ontology && make go-obo-status.md go-owl-diff.md go-plus-owl-diff.md go-obo-txt-diff.md
+cd src/ontology && rm ../biochebi/chebi_pH7_3_mapping.tsv && make ../biochebi/chebi_pH7_3_mapping.tsv && cd ../..
+touch src/taxon_constraints/present_in_taxon.tsv && cd src/ontology && make ../taxon_constraints/present_in_taxon_annotations.ofn && cd ../..

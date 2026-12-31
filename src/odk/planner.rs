@@ -4971,8 +4971,10 @@ fn declared_components(repo: &OdkRepo) -> Vec<String> {
 /// `.github/workflows/`. EFO installs v1.9.7 there, the generation its
 /// `ROBOT = ../../bin/robot` launcher points at, so `efo.json` carries no nested `meta`.
 ///
-/// Or its recipes run plain `robot` and nothing installs one, as in the ChEBI and PRO slims.
-/// Then it is the one of the image the repo is built in, and the image is what the repo names.
+/// Or its recipes run plain `robot` and nothing that builds it installs one, as in the ChEBI
+/// and PRO slims and the Gene Ontology, whose one workflow that installs a ROBOT sets a
+/// machine up for an assistant. Then it is the one of the image the repo is built in, and the
+/// image is what the repo names.
 ///
 /// A repo that says none of these has neither, and its outputs follow owlmake's own
 /// conventions. So has one that launches a program of its own (`java -jar ../robot.jar`) and
@@ -4981,7 +4983,7 @@ fn declared_components(repo: &OdkRepo) -> Vec<String> {
 /// The build of another directory, which a recipe starts, runs where the repository's own
 /// does and follows what that one does ([`OdkRepo::releases_of_its_repository`]).
 fn declared_releases(repo: &OdkRepo, make: &super::makefile::MakeModel) -> (Option<Version>, Option<Version>) {
-    use super::workflows::{ci_robot_version, image_of_its_script, odk_image_version, odk_robot_version};
+    use super::workflows::{ci_robot_version, odk_image_version, odk_robot_version, robot_its_builds_install};
     if let Some(releases) = repo.releases_of_its_repository() {
         return releases;
     }
@@ -4993,15 +4995,15 @@ fn declared_releases(repo: &OdkRepo, make: &super::makefile::MakeModel) -> (Opti
         let command = ontology_command(make);
         let is_assigned = |word: &&str| word.split_once('=').is_some_and(|(name, _)| crate::plan::is_parameter_name(name));
         let is_bare = matches!(command.split_whitespace().find(|word| !is_assigned(word)), None | Some("robot"));
-        // One with no path is that of the image the repository's script starts the build in,
-        // whatever its workflows install for something else.
-        if !is_bare || image_of_its_script(&repo.dir).is_none() {
-            if let Some(installed) = ci_robot_version(super::checkout_root(&repo.root)) {
-                return (None, Some(installed));
-            }
-            if !is_bare {
-                return (None, None);
-            }
+        // One with no path is that of the image the repository is built in, unless what builds it
+        // there installs another.
+        let root = super::checkout_root(&repo.root);
+        let installed = match is_bare && odk_image_version(root, &repo.dir).is_some() {
+            true => robot_its_builds_install(root),
+            false => ci_robot_version(root),
+        };
+        if installed.is_some() || !is_bare {
+            return (None, installed);
         }
     }
     let declared = var("ODK_VERSION_MAKEFILE");

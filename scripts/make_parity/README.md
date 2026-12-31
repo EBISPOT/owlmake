@@ -103,6 +103,13 @@ On c1ccaf68:
 | `added-to --every 4` | 120 | 3,840 | 2,100 | A default a line adds to (#1248) |
 | `robot-merge` | 24 | 288 | 198 | What `robot merge` is given of `$^` (#1227) |
 
+Two more came with #1260. On 34d3b729, with the change after it to what a mirror's recipe prints:
+
+| Set | Makefiles | Builds | As make's | What it is |
+|---|---|---|---|---|
+| `script-shell --every 5` | 200 | 3,232 | 2,472 | Makefiles of the other sets with a script as the shell of the recipes; 20 leave other files (#1293) |
+| `mirror-recipes --every 3` | 134 | 2,680 | 2,030 | What the recipe of a mirror reads: a command and a variable in each place of a line; 12 leave other files |
+
 Of the 21,382 others, 544 leave other files, 770 fail on both sides, 400 are of Makefiles no plan was written of, and
 19,668 are refused, 70 of them after something was written. None ends with 0 where make fails.
 

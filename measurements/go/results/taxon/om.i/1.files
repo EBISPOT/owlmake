@@ -1,0 +1,7 @@
+src/design_patterns/Makefile	gone	
+src/ontology/Makefile	gone	
+src/ontology/run.sh	gone	
+src/ontology/subsets/Makefile	gone	
+src/taxon_constraints/present_in_taxon.tsv	571	27daeffea63be3f0eecc17dc400392af61e0a8e620f2474e5a423d99dd4299a4
+src/taxon_constraints/present_in_taxon_annotations.ofn	2139	d47ddf4aab36ea0814c3e670e436fa366e7d1244070c9790aa91f9b489d24f9f
+src/taxon_constraints/present_in_taxon_annotations.tsv	589	7eb2136316e4b92125151c1359a3b66c1decefc58e357f0ea7c47be40ad78d9c

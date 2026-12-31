@@ -1,0 +1,1 @@
+cd src/ontology && rm -f extensions/gorel.owl extensions/gorel.obo && make extensions/gorel.owl extensions/gorel.obo

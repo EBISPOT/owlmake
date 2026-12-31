@@ -9234,21 +9234,22 @@ fn a_pattern_module_has_the_labels_of_the_ontology_its_rule_names() {
 }
 
 /// A plan writes as the ROBOT that builds the repository. One that names it by no path runs the
-/// one of the image its `run.sh` starts the build in, whatever a workflow installs for something
-/// else: the Gene Ontology's has one for an agent, and none of its builds runs it. A repository
-/// that has its own (`../../bin/robot`), and one with no such script, has the one it installs.
+/// one of the image it is built in, whatever a workflow that builds nothing installs: the Gene
+/// Ontology has such a workflow, for an assistant. Where the workflow that installs one builds
+/// with it, where the repository has its own (`../../bin/robot`) and where it names no image, it
+/// is the one that is installed.
 #[test]
 fn a_repository_writes_as_the_robot_its_builds_run() {
     let root = scratch("which_robot_builds");
     let ont = root.join("src/ontology");
     let script = "docker run --rm -ti obolibrary/odkfull:v1.6.1 \"$@\"\n";
-    let releases = |robot: &str, script: Option<&str>| -> Vec<String> {
+    let installs = "curl -L https://github.com/ontodev/robot/releases/download/v1.9.7/robot.jar -o robot.jar";
+    let for_an_assistant = format!("jobs:\n  setup:\n    steps:\n    - run: {installs}\n");
+    let that_builds = format!("{for_an_assistant}    - run: cd src/ontology && make x.owl\n");
+    let releases = |robot: &str, script: Option<&str>, workflow: &str| -> Vec<String> {
         let _ = std::fs::remove_dir_all(&root);
         write(&ont.join("Makefile"), &format!("ROBOT = {robot}\nx.owl: x-edit.owl\n\t$(ROBOT) convert -i $< -o $@\n"));
-        write(
-            &root.join(".github/workflows/agent.yml"),
-            "        curl -L https://github.com/ontodev/robot/releases/download/v1.9.7/robot.jar -o robot.jar\n",
-        );
+        write(&root.join(".github/workflows/any.yml"), workflow);
         if let Some(script) = script {
             write(&ont.join("run.sh"), script);
         }
@@ -9259,10 +9260,12 @@ fn a_repository_writes_as_the_robot_its_builds_run() {
         plan.lines().filter(|line| line.starts_with("emulate_")).map(str::to_string).collect()
     };
     let (of_the_image, installed) = (["emulate_odk_version: 1.6.1"], ["emulate_robot_version: 1.9.7"]);
-    assert_eq!(releases("robot", Some(script)), of_the_image);
-    assert_eq!(releases("ROBOT_JAVA_ARGS=-Xmx12G robot --catalog catalog-v001.xml", Some(script)), of_the_image);
-    assert_eq!(releases("../../bin/robot", Some(script)), installed);
-    assert_eq!(releases("ROBOT_JAVA_ARGS=-Xmx12G robot", None), installed);
+    let with_memory = "ROBOT_JAVA_ARGS=-Xmx12G robot --catalog catalog-v001.xml";
+    assert_eq!(releases("robot", Some(script), &for_an_assistant), of_the_image);
+    assert_eq!(releases(with_memory, Some(script), &for_an_assistant), of_the_image);
+    assert_eq!(releases(with_memory, Some(script), &that_builds), installed);
+    assert_eq!(releases("../../bin/robot", Some(script), &for_an_assistant), installed);
+    assert_eq!(releases(with_memory, None, &for_an_assistant), installed);
     let _ = std::fs::remove_dir_all(&root);
 }
 

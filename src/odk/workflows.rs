@@ -25,7 +25,7 @@
 //! `obolibrary/odkfull:` containers, and neither provides the `robot` that
 //! repo's `$(ROBOT)` resolves to — which is why the image is consulted only for
 //! a repo whose Makefile the ODK generated, and for one whose recipes run plain
-//! `robot` and whose workflows install none (`planner::declared_releases`).
+//! `robot` and is built by no workflow that installs one (`planner::declared_releases`).
 
 use std::path::Path;
 
@@ -34,6 +34,18 @@ pub type Version = (u32, u32, u32);
 
 /// The ROBOT release this repo's CI installs, if it names one.
 pub fn ci_robot_version(root: &Path) -> Option<Version> {
+    installed_by(root, |_| true)
+}
+
+/// The ROBOT release that a workflow this repo is built by installs: one that runs a make,
+/// or that starts in an ODK image. Any other installs it for something else, such as an
+/// assistant that is to call it by a path.
+pub fn robot_its_builds_install(root: &Path) -> Option<Version> {
+    installed_by(root, |workflow| ["odkfull", "odklite"].iter().any(|image| workflow.contains(image)) || super::lines::runs_a_make(workflow))
+}
+
+/// The ROBOT release installed by those workflows whose text `counts`.
+fn installed_by(root: &Path, counts: impl Fn(&str) -> bool) -> Option<Version> {
     let mut found: Option<Version> = None;
     for entry in std::fs::read_dir(root.join(".github/workflows")).ok()?.flatten() {
         let path = entry.path();
@@ -41,7 +53,7 @@ pub fn ci_robot_version(root: &Path) -> Option<Version> {
             continue;
         }
         let Ok(text) = std::fs::read_to_string(&path) else { continue };
-        for v in robot_releases(&text) {
+        for v in robot_releases(&text).into_iter().filter(|_| counts(&text)) {
             // The highest wins: a repo that pins one version for its build and an
             // older one somewhere incidental is built by the newer.
             if found.is_none_or(|f| v > f) {
@@ -50,12 +62,6 @@ pub fn ci_robot_version(root: &Path) -> Option<Version> {
         }
     }
     found
-}
-
-/// The ODK image that the script beside the Makefile starts a build in.
-pub fn image_of_its_script(dir: &Path) -> Option<Version> {
-    let named_in = |script: &str| odk_images(&std::fs::read_to_string(dir.join(script)).ok()?).into_iter().max();
-    ["run.sh", "odk.sh"].into_iter().find_map(named_in)
 }
 
 /// The ODK image this repo builds with, as the repo itself names it.
@@ -67,8 +73,12 @@ pub fn image_of_its_script(dir: &Path) -> Option<Version> {
 /// version for its release and an older one for some incidental job is released
 /// by the newer.
 pub fn odk_image_version(root: &Path, dir: &Path) -> Option<Version> {
-    if let Some(version) = image_of_its_script(dir) {
-        return Some(version);
+    for wrapper in ["run.sh", "odk.sh"] {
+        if let Ok(text) = std::fs::read_to_string(dir.join(wrapper)) {
+            if let Some(v) = odk_images(&text).into_iter().max() {
+                return Some(v);
+            }
+        }
     }
     let mut found: Option<Version> = None;
     for entry in std::fs::read_dir(root.join(".github/workflows")).ok()?.flatten() {

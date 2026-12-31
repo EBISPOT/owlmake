@@ -28,6 +28,11 @@ pub(super) fn started(root: &Path, dirs: &[&Path]) -> Vec<Vec<String>> {
     out
 }
 
+/// Whether a step of `workflow` runs a make.
+pub(super) fn runs_a_make(workflow: &str) -> bool {
+    scripts(workflow).iter().any(|script| !makes(script).is_empty())
+}
+
 /// The files of a folder with one of these extensions, by name.
 fn of_type(dir: &Path, extensions: &[&str]) -> Vec<PathBuf> {
     let is = |path: &PathBuf| path.extension().and_then(|e| e.to_str()).is_some_and(|e| extensions.contains(&e));
