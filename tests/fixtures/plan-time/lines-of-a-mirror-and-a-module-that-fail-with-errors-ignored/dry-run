@@ -1,0 +1,26 @@
+exit 0
+make all || echo failed >> runs.txt
+false
+cp up/b.ofn mirror/b.owl
+false && echo not said >> runs.txt
+echo made mirror/b.owl >> runs.txt
+test -f no-such-file
+cp mirror/b.owl imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
+make -k all || echo failed again >> runs.txt
+false
+cp up/b.ofn mirror/b.owl
+false && echo not said >> runs.txt
+echo made mirror/b.owl >> runs.txt
+test -f no-such-file
+cp mirror/b.owl imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
+make -i all
+false
+cp up/b.ofn mirror/b.owl
+false && echo not said >> runs.txt
+echo made mirror/b.owl >> runs.txt
+test -f no-such-file
+cp mirror/b.owl imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
+cat runs.txt imports/b_import.owl > out.txt

@@ -1,0 +1,39 @@
+exit 0
+echo there > g.b
+touch -d '1 hour ago' g.b
+make all
+cp f.a f.b
+echo f.b >> runs.txt
+cp f.b f.c
+echo f.c >> runs.txt
+cp g.a g.b
+echo g.b >> runs.txt
+cp g.b g.c
+echo g.c >> runs.txt
+echo again >> runs.txt
+rm f.b
+echo there > g.b
+touch -d '1 hour ago' g.c
+make all
+cp f.a f.b
+echo f.b >> runs.txt
+cp f.b f.c
+echo f.c >> runs.txt
+cp g.a g.b
+echo g.b >> runs.txt
+cp g.b g.c
+echo g.c >> runs.txt
+rm g.b
+touch g.a
+touch -d '1 hour ago' g.c
+make all
+cp f.a f.b
+echo f.b >> runs.txt
+cp f.b f.c
+echo f.c >> runs.txt
+cp g.a g.b
+echo g.b >> runs.txt
+cp g.b g.c
+echo g.c >> runs.txt
+ls *.a *.b *.c >> runs.txt
+cat runs.txt f.c g.c > out.txt

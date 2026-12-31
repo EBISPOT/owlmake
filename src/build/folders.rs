@@ -32,8 +32,8 @@ pub struct Folders {
     /// Of each file that a line of the build says is on the way to others, and that the run has
     /// looked at, whether it is a file of its own ([`Repo::look_at`]).
     said: Mutex<HashMap<String, bool>>,
-    /// Of each target that has no recipe and was there when its turn came, when it was made as
-    /// it then was ([`Repo::keep_the_age_of`]).
+    /// Of each target that was there when its turn came and whose recipe did not run, when it
+    /// was made as it then was ([`Repo::keep_the_age_of`]).
     aged: Mutex<HashMap<PathBuf, SystemTime>>,
 }
 
@@ -74,12 +74,28 @@ impl Repo<'_> {
         }
     }
 
-    /// Have the run go by `made` for the age of `target`, which has no recipe and was made then
-    /// when its turn came. What it needs may write the file (`all.txt: write`), and whatever
-    /// needs the target is made again in the next run and not in this one.
+    /// Leave `target`, which is up to date, as it was: made `before`, when its turn came.
+    pub(super) fn leave_as_it_was(&self, target: &str, before: Option<SystemTime>) {
+        self.claims.leave(target);
+        self.keep_the_age_of(target, before);
+    }
+
+    /// Have the run go by `made` for the age of `target`, which was made then when its turn
+    /// came, and whose recipe did not run: it is up to date, or it has none. What it needs may
+    /// write the file (`all.txt: write`), and whatever needs the target is made again in the
+    /// next run and not in this one.
     pub(super) fn keep_the_age_of(&self, target: &str, made: Option<SystemTime>) {
         let Some((made, file)) = made.zip(self.target_file(target)) else { return };
         self.folders.aged.lock().unwrap_or_else(|e| e.into_inner()).insert(plain(&file), made);
+    }
+
+    /// Go by the age that the file of each of `targets` has from here on: the recipe that makes
+    /// them runs, for another that it makes as well (`a.txt b.txt &: c.txt`).
+    pub(super) fn forget_the_ages_of(&self, targets: &[String]) {
+        let mut aged = self.folders.aged.lock().unwrap_or_else(|e| e.into_inner());
+        if !aged.is_empty() {
+            targets.iter().for_each(|target| drop(aged.remove(&plain(&self.dir.join(target)))));
+        }
     }
 
     /// Look at `file`, one that a line of the build says is on the way to others
@@ -122,10 +138,20 @@ impl Repo<'_> {
     }
 
     /// Whether a line of the build says that `file` is on the way to others.
-    fn is_said_to_be_on_the_way(&self, file: &str) -> bool {
+    pub(super) fn is_said_to_be_on_the_way(&self, file: &str) -> bool {
         self.target(file).is_some_and(|a| self.is_intermediate(a))
             && !self.plan.is_phony(file)
             && !self.is_named_by_patterns_alone(file)
+    }
+
+    /// Whether a line of the build says that `file` is on the way to others, and it is not there
+    /// and nothing makes it. What needs it is up to date without it, and is not made again.
+    pub(super) fn is_missed_on_the_way(&self, file: &str) -> bool {
+        self.plan.listed_on_the_way.iter().any(|name| super::names_one_file(self, name, file))
+            && self.target(file).is_none()
+            && !self.plan.is_phony(file)
+            && !self.there(&self.dir.join(file))
+            && super::mirror_import_for(self, file).is_none()
     }
 
     /// Whether a pattern target makes `file` and nothing but patterns gives its name. The
@@ -142,6 +168,9 @@ impl Repo<'_> {
     pub(super) fn is_named_by_patterns_alone(&self, file: &str) -> bool {
         let goes = |name: &str| self.plan.transient_targets.iter().any(|t| t == name);
         let Some(rule) = self.target(file).filter(|a| a.intermediate) else { return false };
+        if self.plan.listed_on_the_way.iter().any(|name| super::names_one_file(self, name, file)) {
+            return false;
+        }
         let Ok(made) = self.pattern_made() else { return false };
         let Some(maker) = made.maker(&rule.target) else { return false };
         let is_kept_with_the_others = || !goes(&self.plan.pattern_targets[maker].target) && !made.is_named(file);

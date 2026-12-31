@@ -958,6 +958,9 @@ pub struct MakeModel {
     /// The names `mirror-<id>` other rules need ([`MakeModel::mirrors_others_need`]),
     /// found when they are first asked for.
     mirrors_others_need: std::cell::OnceCell<std::collections::HashSet<String>>,
+    /// The names `mirror-<id>` whose recipe writes that mirror itself, found when they are
+    /// first asked for.
+    pub(super) names_that_write_mirrors: std::cell::OnceCell<std::collections::HashSet<String>>,
     /// What the configuration says of the variables it names in an `export` or
     /// an `unexport`: whether each is exported ([`MakeModel::exported`]).
     exports: std::collections::BTreeMap<String, bool>,
@@ -4125,10 +4128,11 @@ impl MakeModel {
         if fits.iter().any(|(rule, _, _)| has_a_rule(rule)) {
             fits.retain(|(rule, _, _)| has_a_rule(rule));
         }
-        // A rule that gives prerequisites and no recipe makes no name.
-        let makes = |rule: &Rule| !rule.recipe.is_empty() || rule.prereqs.is_empty() || self.states(rule);
+        // One that gives prerequisites and no recipe makes no name.
+        let needs_something = |rule: &Rule| !(rule.prereqs.is_empty() && rule.order_only.is_empty());
+        fits.retain(|(rule, _, _)| !rule.recipe.is_empty() || !needs_something(rule) || self.states(rule));
         let for_any_name = |rule: &Rule, pattern: &str| pattern == ANY_NAME && !rule.double_colon;
-        if fits.iter().any(|(rule, pattern, _)| *pattern != "%" && makes(rule)) {
+        if fits.iter().any(|(_, pattern, _)| *pattern != "%") {
             fits.retain(|(rule, pattern, _)| !for_any_name(rule, pattern));
         }
         fits.retain(|(rule, pattern, _)| {

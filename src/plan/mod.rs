@@ -2925,8 +2925,11 @@ pub struct Plan {
     /// What a line says is on the way to others and
     /// [`transient_targets`](Self::transient_targets) does not say so of: a listing
     /// (`.INTERMEDIATE: $(patsubst %.x,%.y,$(wildcard *.x))`), and a file that is
-    /// [`precious`](Self::precious) too. The files a listing names go as those do. Each of
-    /// these is on the way while it is there too, as any that a line names is.
+    /// [`precious`](Self::precious) too, or that stays with every other (`.SECONDARY:`). The
+    /// files a listing names go as those do, but where the build keeps every file of the
+    /// pattern that makes them. Each of these is on the way while it is there too, as any that
+    /// a line names is. One that no target makes is missed only by a target that is made again
+    /// for another reason.
     pub listed_on_the_way: Vec<String>,
     /// Which paths those are otherwise under other values of the switches
     /// (`.SECONDARY: mid.txt` inside a conditional on one).

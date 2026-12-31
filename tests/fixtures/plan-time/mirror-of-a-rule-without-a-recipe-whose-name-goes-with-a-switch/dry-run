@@ -1,0 +1,5 @@
+exit 2
+make IMP=true mirror/a.owl || echo no mirror >> runs.txt
+echo old > mirror/a.owl
+touch -d '1 hour ago' mirror/a.owl
+make IMP=true imports/a_import.owl

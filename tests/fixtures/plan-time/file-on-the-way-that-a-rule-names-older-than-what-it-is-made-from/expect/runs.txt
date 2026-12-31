@@ -1,0 +1,16 @@
+g.b
+g.c
+g.d
+h.e
+again
+f.c
+f.d
+g.c
+h.e
+f.a
+f.b
+f.d
+g.a
+g.b
+g.d
+h.e

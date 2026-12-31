@@ -1,0 +1,7 @@
+exit 2
+make imports/c_import.owl || echo failed >> runs.txt
+make -k imports/c_import.owl || echo failed again >> runs.txt
+cp up/c.ofn mirror/c.owl
+echo made mirror/c.owl >> runs.txt
+echo up > up/b.ofn
+make imports/c_import.owl

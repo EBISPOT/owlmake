@@ -1,0 +1,18 @@
+exit 2
+echo old > g.b
+echo old > g.d
+echo old > f.b
+echo old > f.d
+echo old > h.e
+touch -d '4 hours ago' g.b
+touch -d '3 hours ago' g.a f.b
+touch -d '2 hours ago' g.d f.d
+touch -d '1 hour ago' h.e
+make h.e
+cp g.a g.b
+echo g.b >> runs.txt
+cp g.b g.c
+echo g.c >> runs.txt
+cp g.c g.d
+echo g.d >> runs.txt
+rm g.c g.b

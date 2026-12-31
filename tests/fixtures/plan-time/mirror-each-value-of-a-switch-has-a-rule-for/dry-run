@@ -1,0 +1,36 @@
+exit 0
+make MIR=true mirror/a.owl
+if [ true = true ] && [ false = true ]; then cp up/a.ofn mirror/a.owl; fi
+echo asked for mirror/a.owl >> runs.txt
+echo old > mirror/a.owl
+echo module > imports/a_import.owl
+touch -d '1 hour ago' mirror/a.owl
+make MIR=true mirror/a.owl
+if [ true = true ] && [ false = true ]; then cp up/a.ofn mirror/a.owl; fi
+echo asked for mirror/a.owl >> runs.txt
+make IMP=true mirror/a.owl
+echo "Not refreshing mirror/a.owl"
+touch -d '2 hours ago' mirror/a.owl
+touch -d '3 hours ago' up/a.ofn
+make MIR=true mirror/a.owl
+if [ true = true ] && [ false = true ]; then cp up/a.ofn mirror/a.owl; fi
+echo asked for mirror/a.owl >> runs.txt
+make IMP=true MIR=true imports/a_import.owl
+if [ true = true ] && [ true = true ]; then cp up/a.ofn mirror/a.owl; fi
+echo asked for mirror/a.owl >> runs.txt
+cp mirror/a.owl imports/a_import.owl
+echo cut >> runs.txt
+touch -d '1 hour ago' mirror/a.owl imports/a_import.owl
+touch up/a.ofn
+make MIR=true imports/a_import.owl
+if [ true = true ] && [ false = true ]; then cp up/a.ofn mirror/a.owl; fi
+echo asked for mirror/a.owl >> runs.txt
+cp mirror/a.owl imports/a_import.owl
+echo cut >> runs.txt
+touch -d '1 minute ago' imports/a_import.owl
+make IMP=true MIR=true imports/a_import.owl
+if [ true = true ] && [ true = true ]; then cp up/a.ofn mirror/a.owl; fi
+echo asked for mirror/a.owl >> runs.txt
+cp mirror/a.owl imports/a_import.owl
+echo cut >> runs.txt
+cat runs.txt mirror/a.owl imports/a_import.owl > out.txt

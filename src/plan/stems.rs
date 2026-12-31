@@ -1086,7 +1086,8 @@ impl PatternMade {
     pub fn of(plan: &Plan, ruleless: HashSet<String>, goals: &[String]) -> Result<PatternMade> {
         let mut found = PatternMade {
             made: HashMap::new(),
-            named: goals.iter().cloned().collect(),
+            // A line that says a file is on the way to others spells it out too.
+            named: goals.iter().chain(&plan.listed_on_the_way).cloned().collect(),
             goals: goals.iter().cloned().collect(),
             provided: HashSet::new(),
             written: HashMap::new(),

@@ -1,0 +1,7 @@
+exit 2
+echo old > f.c
+echo old > f.d
+touch -d '3 hours ago' f.a
+touch -d '2 hours ago' f.c
+touch -d '1 hour ago' f.d
+make f.c && echo stands >> runs.txt

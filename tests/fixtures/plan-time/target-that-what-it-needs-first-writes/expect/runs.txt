@@ -1,0 +1,4 @@
+wrote a.txt
+old
+wrote a.txt
+made m.txt

@@ -1,0 +1,44 @@
+exit 0
+echo old > mirror/z.owl
+touch -d '1 hour ago' mirror/z.owl
+make MIR=false mirror/z.owl
+cat up/z.ofn > mirror/z.owl
+echo fetched z >> runs.txt
+make MIR=false all
+cat up/y.ofn > mirror/y.owl
+echo fetched y >> runs.txt
+test -f mirror/y.owl
+cp mirror/y.owl imports/y_import.owl
+echo cut imports/y_import.owl >> runs.txt
+cat up/z.ofn > mirror/z.owl
+echo fetched z >> runs.txt
+cp mirror/z.owl imports/z_import.owl
+echo cut imports/z_import.owl >> runs.txt
+touch -d '2 hours ago' mirror/y.owl
+touch -d '1 hour ago' imports/y_import.owl imports/z_import.owl
+make MIR=false mirror-z
+cat up/z.ofn > mirror/z.owl
+echo fetched z >> runs.txt
+make all
+cat up/y.ofn > mirror/y.owl
+echo fetched y >> runs.txt
+test -f mirror/y.owl
+cp mirror/y.owl imports/y_import.owl
+echo cut imports/y_import.owl >> runs.txt
+cat up/z.ofn > mirror/z.owl
+echo made mirror/z.owl >> runs.txt
+cp mirror/z.owl imports/z_import.owl
+echo cut imports/z_import.owl >> runs.txt
+touch -d '1 hour ago' mirror/z.owl
+touch up/z.ofn
+make all
+cat up/y.ofn > mirror/y.owl
+echo fetched y >> runs.txt
+test -f mirror/y.owl
+cp mirror/y.owl imports/y_import.owl
+echo cut imports/y_import.owl >> runs.txt
+cat up/z.ofn > mirror/z.owl
+echo made mirror/z.owl >> runs.txt
+cp mirror/z.owl imports/z_import.owl
+echo cut imports/z_import.owl >> runs.txt
+cat runs.txt imports/y_import.owl imports/z_import.owl > out.txt

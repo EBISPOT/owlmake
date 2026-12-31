@@ -1,0 +1,11 @@
+exit 0
+make || echo failed >> runs.txt
+cp up/a.ofn mirror/a.owl
+echo made mirror/a.owl >> runs.txt
+make IMP=true
+cp up/a.ofn mirror/a.owl
+echo made mirror/a.owl >> runs.txt
+echo t > t.txt
+cp mirror/a.owl imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+cat runs.txt imports/a_import.owl > out.txt
