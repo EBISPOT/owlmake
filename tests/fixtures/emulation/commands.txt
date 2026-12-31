@@ -60,3 +60,27 @@
 1.6 1.6.1 1.7|obo-names-of-lines.obo|robot convert -i obo-names-of-lines.ofn -o obo-names-of-lines.obo
 1.6 1.6.1 1.7|obo-address-without-id.obo|robot convert -i obo-address-without-id.ofn -o obo-address-without-id.obo
 1.6 1.6.1 1.7|obo-axioms-of-lines.ofn|robot convert -i obo-axioms-of-lines.obo -o obo-axioms-of-lines.ofn
+1.6 1.6.1 1.7|obo-subsets.obo|robot convert -i obo-subsets.ofn -o obo-subsets.obo
+1.6 1.6.1 1.7|obo-nested.obo|robot convert -i obo-nested.ofn -o obo-nested.obo
+1.6 1.6.1 1.7|obo-values.obo|robot convert -i obo-values.ofn -o obo-values.obo
+1.6 1.6.1 1.7|obo-words.obo|robot convert -i obo-words.ofn -o obo-words.obo
+1.6 1.6.1 1.7|obo-quotes.obo|robot convert -i obo-quotes.ofn -o obo-quotes.obo
+1.6 1.6.1 1.7|obo-return.obo|robot convert -i obo-return.ofn -o obo-return.obo
+1.6 1.6.1 1.7|obo-label.obo|robot convert -i obo-label.ofn -o obo-label.obo
+1.6 1.6.1 1.7|obo-ontology-name.obo|robot convert -i obo-ontology-name.ofn -o obo-ontology-name.obo
+1.6 1.6.1 1.7|obo-names.obo|robot convert -i obo-names.ofn -o obo-names.obo
+1.6 1.6.1 1.7|obo-parts.obo|robot convert -i obo-parts.ofn -o obo-parts.obo
+1.6 1.6.1 1.7|obo-texts.obo|robot convert -i obo-texts.ofn -o obo-texts.obo
+-|obo-merged.obo|robot convert -i obo-merged.ofn -o obo-merged.obo
+1.6 1.6.1 1.7|obo-addresses.obo|robot convert -i obo-addresses.ofn -o obo-addresses.obo
+1.6 1.6.1 1.7|obo-reference.obo|robot convert -i obo-reference.ofn -o obo-reference.obo
+1.6 1.6.1 1.7|obo-class-level.obo|robot convert -i obo-class-level.ofn -o obo-class-level.obo
+1.6 1.6.1 1.7|obo-disjoint-classes.obo|robot convert -i obo-disjoint-classes.ofn -o obo-disjoint-classes.obo
+1.6 1.6.1 1.7|read-descriptions.ofn|robot convert -i read-descriptions.obo -o read-descriptions.ofn
+1.6 1.6.1 1.7|read-relation.ofn|robot convert -i read-relation.obo -o read-relation.ofn
+1.6 1.6.1 1.7|read-metadata.ofn|robot convert -i read-metadata.obo -o read-metadata.ofn
+1.6 1.6.1 1.7|read-date.ofn|robot convert -i read-date.obo -o read-date.ofn
+1.6 1.6.1 1.7|read-no-description.ofn|robot convert -i read-no-description.obo -o read-no-description.ofn
+1.6 1.6.1 1.7|read-vocabulary.ofn|owltools read-vocabulary.obo -o -f ofn read-vocabulary.ofn
+1.6 1.6.1 1.7|obo-bare.obo|owltools obo-bare.ofn -o -f obo obo-bare.obo
+-|obo-metadata-tag.obo|robot convert -i obo-metadata-tag.ofn -o obo-metadata-tag.obo

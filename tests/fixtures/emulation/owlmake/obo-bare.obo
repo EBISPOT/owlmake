@@ -1,0 +1,10 @@
+format-version: 1.2
+ontology: x
+
+[Term]
+id: X:1
+name: one
+property_value: X:9 "a:b!c" xsd:string
+property_value: X:9 "a:b{c}" xsd:string
+property_value: X:9 https://example.org/plain xsd:string
+
