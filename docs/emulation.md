@@ -19,7 +19,7 @@ the version of a vocabulary. The releases are those of the ODK whose tool does i
 release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
 release before 1.5 has what 1.5 has.
 
-The list has 107 entries, 77 faults and 30 conventions.
+The list has 120 entries, 90 faults and 30 conventions.
 
 ## ROBOT
 
@@ -316,6 +316,97 @@ The list has 107 entries, 77 faults and 30 conventions.
 
 - The tool: Refuses the query.
 - owlmake: Leaves the blanks of the pattern out.
+
+### Classes that are below each other, in `reason`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Removes the axioms that put two classes below each other as redundant, also where no other axiom says that the two are equal.
+- owlmake: Keeps them, unless an axiom states the two equal.
+
+### The parents of a class that is below itself or equal to another, in `reduce`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Removes a parent that a class has as well as the class it is equal to, from both, and every other parent of a class that is stated to be below itself. With `--named-classes-only` it removes what puts two classes below each other.
+- owlmake: Keeps them, unless another parent of the class is below them, or an axiom states the two equal.
+
+### `max` in `relax`
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: States that a class defined by `R max 1 X` is below `R some X`, though it may have none.
+- owlmake: States nothing for it.
+
+### A class defined by itself, in `relax`
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: States that a class defined as `C and R some X` under its own name C is below itself.
+- owlmake: States what the rest of the definition says, `R some X`.
+
+### Relations in a MIREOT module of a branch
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Goes up from the object property of `--branch-from-term` in place of down, and states each relation it comes to as below the one it came from.
+- owlmake: Brings the relations that are below it, each below those the ontology has it below.
+
+### The labels of a MIREOT module with `--intermediates none`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Annotates the term next to the last of a branch, which the module does not hold, in place of the last. It does so of the term next to an upper term too.
+- owlmake: Annotates the terms the module holds.
+
+### `materialize --create-new-ontology true`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes the input as it was, and nothing of what it materialized.
+- owlmake: Writes an ontology that holds what it materialized, and nothing else.
+
+### `reason --annotate-inferred-axioms true` with axioms other than subclass axioms
+
+*fault: refuses a valid input; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Refuses to mark an inferred type, an equivalence or a relation of an individual as inferred, and writes nothing.
+- owlmake: Marks each axiom it infers.
+
+### What an axiom is annotated with before `annotate --axiom-annotation`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Puts the new annotation in the place of every other, so that of several new ones the last is left.
+- owlmake: Adds each to those the axiom has.
+
+### The axioms `annotate --axiom-annotation` takes
+
+*fault: refuses a valid input; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Refuses an ontology that has any axiom but subclass axioms, such as the declaration of a class.
+- owlmake: Annotates every axiom.
+
+### The values of `annotate --axiom-annotation`
+
+*fault: refuses a valid input; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Asks for three, and reads those of all the options together as pairs of a property and a value. A single annotation cannot be given.
+- owlmake: Asks for two, a property and a value, and takes a third as well.
+
+### An address that holds a base twice, in `rename --prefix-mappings`
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Puts the new base in the place of the old one wherever the address has it.
+- owlmake: Puts it at the start of the address, and leaves the rest.
+
+### A term replaced by one that is obsolete itself, in `repair`
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Has the obsolete replacement used in the place of the term.
+- owlmake: Goes on to what replaces that one, until a term is not obsolete. Where there is none, it says so and leaves the term where it is used.
 
 ### Prefixes after `query --update`
 
