@@ -1,0 +1,7 @@
+exit 0
+echo "run" > given.txt
+echo "command line, command line, override, command line, command line" > out.txt
+echo "automatic, default" >> out.txt
+echo "command line command line" >> out.txt
+echo "run is given by the run, and UNSET is run" >> out.txt
+echo "NOWHERE is given" >> out.txt

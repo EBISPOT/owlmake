@@ -1,0 +1,8 @@
+file c
+file b
+all: c.txt b.txt
+newer: c.txt b.txt
+how many: 2
+the others: b.txt
+-i c.txt -i b.txt
+two files

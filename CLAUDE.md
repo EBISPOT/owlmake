@@ -175,6 +175,13 @@ the first makes other files with it. A function that looks for the value in such
 then says how a run may not write the value (`not_written_as: {DIR: ["./"]}`), and one that
 does is refused by its name.
 
+Two names that a target needs may be one file: `$(X).txt` and `b.txt` in a run with `X=b`, and
+`%.txt` and `b.txt` where `b.out` is made. A recipe reads each file it needs once (`$^`, `$?`,
+`$|`), so the plan states the steps for files that are all told apart and, beside them, what is
+done where some of the names are one file (`if_one_file`). A run in which names are one file in a
+way the plan does not state is refused where it would make the target. A recipe that writes the
+names itself does the same either way, and its target says nothing of it.
+
 A folder outside the repository is no part of that shape. Where a path opens with a
 variable that a run may name, and the default of the variable is an absolute path or
 nothing (`$(ODK_RESOURCES_DIR)/obo.epm.json`), no rule of the build makes the file, so the
@@ -184,7 +191,9 @@ and the file is looked for there. A mirror made from such a file is stated so as
 pattern over file names that reads the variable is written under the default.
 
 A default may be made of something else: another variable (`NAME ?= $(OTHER)`),
-what a command prints, the files a pattern names, the target. Or it may be one
+what a command prints, the files a pattern names, the target. A command between backticks
+(``DAY ?= `date +%F` ``) is one the shell of a line runs, and an ontology command is given what it
+prints as the line runs. Or it may be one
 value here and another there, as another variable's value or the line it is read
 on decides. The plan then says so (`computed`), the steps hold what makes it, and
 each target that reads it says how it is built in a run that names a value.
@@ -199,7 +208,9 @@ name as what they are in a run that gives none. They are
 read when the plan is resolved, as a pattern's names are, and a pattern among them
 (`TSV=data/*.tsv`) is the files there are of it then; `$<` and `$^` in the recipe
 are the first of them and all of them. A `filter-out` of texts around the variable
-(`$(filter-out b.txt,$(TSV))`) leaves words out of what the run gives (`except`). The
+(`$(filter-out b.txt,$(TSV))`) leaves words out of what the run gives (`except`), and a `filter`
+takes none but those like its texts (`matching`). A recipe may count the names (`$(words $^)`), take
+the first or the last of them, and have each as often as the run gives it (`$+`, `repeated`). The
 environment gives them only to a variable that is never assigned, as for any parameter. It is
 so only where the plan can state what the recipe makes of the names, as it does for a pattern's.
 Elsewhere a run that gives several names is refused by name, and the plan is written
@@ -455,7 +466,21 @@ and `X=a V=2` is refused by the name of `V`, though `V` is `2` in a run that nam
 variable that one half assigns and the other leaves to the run, or gives a default, takes a
 value of the run's environment in the runs of the other half alone. Where a rule or a conditional
 reads it, such a run is held to the default, and where conditionals alone do, to any value that
-they do not tell from the default (`told_by`).
+they do not tell from the default (`told_by`). In a run of the half that assigns the variable
+nothing is read of what the environment holds for it, and where no value of it is stated for those
+runs the plan says so (`environment_ignored`): a runner's environment holds many variables, and
+one of them is no reason to refuse a line.
+
+Where a variable has its value from is the run's to say (`$(origin NAME)`), and so are the targets
+it is asked for (`$(MAKECMDGOALS)`). The plan refers to each as a parameter that no run names and
+that every run gives a value by what it is (`plan::asked`). `origin NAME` is `command line` or
+`environment`, and in a run that gives `NAME` no value its default, which is what the
+configuration makes of it: `file`, or `undefined`. `origin NAME =` is that of a variable the
+configuration assigns, which the environment has no part in. What a build looks for among the
+targets is one too, `goals clean` for `$(filter clean,$(MAKECMDGOALS))`, so that a run is told by
+whether it asks for that target and not by all it asks for. A conditional on one of these is
+declared parameter space, as it is for any other parameter: GO's `$(error …)` in a run that asks
+for `github-release` and gives `RELEASEDATE` no value is a case of the two (`stops`).
 
 A switch turned off takes away the rules that stand under it and no others. With
 `IMP=false` a module or a file cut from a mirror whose rule stands outside the switch
@@ -524,7 +549,8 @@ them is held to its default.
 
 A value is the whole text, the blank it ends with included: `X=a ` is another value than `a`. The
 version and the day may be given with a blank in them, which a line a shell reads has as it is,
-and a target that takes either as one word, a file's name for one, fails and says so. Where a
+and a target that takes either as one word, a file's name for one, fails and says so. So does one
+that takes as text a version or a day which holds a command between backticks. Where a
 line reads a variable between two that assign it (`V = 0`, `W := $(V)`, `V = 2`), the plan is
 written under both values, and a run that names it is refused by name, though it gives the last.
 
@@ -609,7 +635,12 @@ itself. Ingest reads them off the configuration of the repository's other builds
 of them it is writing the plan of, and that build's plan lists the sets.
 
 A target may differ under such a set by a switch as well, as uPheno's do by `PAT`. The set
-then has a branch of the target for each value of the switch (`assigned` with `under`).
+then has a branch of the target for each value of the switch (`assigned` with `under`). So it is
+where a target differs by a parameter: the set has a branch for each case of it (`assigned` with
+`given`).
+
+A run that names a variable without the blank its value ends with gives such a set too, where the
+blank decides more than a step, and where it is the value of one half of a conditional alone.
 
 **P4 — Determinism.** Same plan plus same run inputs ⇒ same bytes. Anything else
 that changes output is a bug.

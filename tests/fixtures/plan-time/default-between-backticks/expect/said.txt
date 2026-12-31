@@ -1,0 +1,1 @@
+tuesday `sed -n 1p day.txt` http://example.org/tuesday

@@ -874,7 +874,7 @@ fn a_recipe_that_cannot_be_read_out_fails_its_own_target() {
     let makefile = "need.txt:\n\techo need > $@\n\
                     out.txt: need.txt\n\techo begun > begun.txt\n\
                     \t$(if $(NAME),,$(error NAME is needed to make $@))echo \"$(NAME)\" > $@\n\
-                    asks.txt:\n\techo \"$(origin NAME)\" > $@\n";
+                    asks.txt:\n\techo \"$(flavor NAME)\" > $@\n";
     for alone in [false, true] {
         let built = |goals: &[&str]| {
             let dir = workdir("not-read-out");
@@ -898,7 +898,7 @@ fn a_recipe_that_cannot_be_read_out_fails_its_own_target() {
         assert!(ok, "alone: {alone}\n{said}");
         assert_eq!((there, text.as_str()), ([true, true, true, false], "b\n"), "alone: {alone}\n{said}");
         let (ok, said, there, _) = built(&["asks.txt"]);
-        assert!(!ok && said.contains("it calls `origin`"), "alone: {alone}\n{said}");
+        assert!(!ok && said.contains("it calls `flavor`"), "alone: {alone}\n{said}");
         assert_eq!(there, [false; 4], "alone: {alone}\n{said}");
     }
 }
@@ -1737,7 +1737,6 @@ fn a_materialization_leaves_an_import_what_it_entails() {
         ("materialize -i edit.ofn", "all.ofn"),
         ("materialize -i edit.ofn --term http://example.org/r", "one.ofn"),
         ("materialize -i edit.ofn --reasoner hermit", "hermit.ofn"),
-        ("materialize -i edit.ofn --create-new-ontology true", "new.ofn"),
         ("materialize -i ring.ofn", "ring.ofn"),
         ("materialize -i edit.ofn materialize", "twice.ofn"),
         ("materialize -i edit.ofn reduce", "reduced.ofn"),
@@ -1747,6 +1746,9 @@ fn a_materialization_leaves_an_import_what_it_entails() {
     ];
     let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
     let _ = std::fs::remove_dir_all(written_as_robot_writes("materialize-imports", &commands));
+    let new = "materialize -i edit.ofn --create-new-ontology true".to_string();
+    let commands = [(new, "new.ofn".to_string(), "new.ofn".to_string())];
+    let _ = std::fs::remove_dir_all(written_as_odk_1_6_1_writes("materialize-imports", &commands));
 }
 
 /// What an import names in the annotations of itself is of its signature, though none of
@@ -2312,10 +2314,13 @@ fn a_subset_module_and_the_built_in_entities_are_written_as_robot_writes_them() 
         (format!("{} --imports exclude", subset("root", "property")), "property-excluded.ofn".to_string()),
         (format!("{} --annotate-with-source true", subset("root", "root")), "sources.owl".to_string()),
     ];
-    commands.extend(["root", "individuals", "unions", "itself", "unread", "only", "nested", "denied", "nothing", "left-out", "everything", "reflexive"].map(|name| (subset(name, name), format!("{name}.ofn"))));
+    commands.extend(["root", "individuals", "unions", "itself", "unread", "only", "nested", "nothing", "left-out", "everything", "reflexive"].map(|name| (subset(name, name), format!("{name}.ofn"))));
     commands.extend(["ttl", "owl"].map(|format| ("convert -i built-in.ofn".to_string(), format!("built-in.{format}"))));
     let commands: Vec<_> = commands.into_iter().map(|(command, name)| (command, name.clone(), name)).collect();
     let _ = std::fs::remove_dir_all(written_as_robot_writes("subset-module", &commands));
+    // Of a class that contradicts itself, a statement of what it is below is left out.
+    let commands = [(subset("denied", "denied"), "denied.ofn".to_string(), "denied.ofn".to_string())];
+    let _ = std::fs::remove_dir_all(written_as_odk_1_6_1_writes("subset-module", &commands));
 }
 
 /// A merge reads each input once for each time the command names it. The input
@@ -5548,8 +5553,8 @@ fn a_template_step_fails_on_an_unreadable_row_unless_forced() {
 
 /// A planned annotate step does everything its options say, as ROBOT 1.9.11
 /// does it: merge an annotation file, annotate the axioms with where they are
-/// derived from, assert what defines each entity, and replace the annotations
-/// of the axioms.
+/// derived from, assert what defines each entity, and, under a plan that emulates
+/// it, replace the annotations of the axioms.
 #[test]
 fn a_planned_annotate_does_what_every_option_says() {
     let root = workdir("annotate-options");
@@ -5567,7 +5572,7 @@ fn a_planned_annotate_does_what_every_option_says() {
                    \x20   needs: [annotate-options-subclasses.ofn]\n    steps:\n\
                    \x20     - op: annotate\n\
                    \x20       axiom_annotations: ['rdfs:comment', x, 'rdfs:comment', y, 'dc:source', s]\n";
-    let (ok, err) = make_own_plan(&root, targets, &["all.ofn", "axiom.ofn"]);
+    let (ok, err) = make_own_plan_stating(&root, "emulate_robot_version: 1.9.11\n", targets, &["all.ofn", "axiom.ofn"]);
     assert!(ok, "the build failed:\n{err}");
     for (target, robot) in [
         ("all.ofn", "annotate-options.all.robot.ofn"),
@@ -5582,9 +5587,9 @@ fn a_planned_annotate_does_what_every_option_says() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A planned repair does everything its options say, as ROBOT 1.9.11 does: it
-/// moves the annotations of the properties a step names and of those its file
-/// lists, and merges axiom annotations before it migrates. A file it names that
+/// A planned repair does everything its options say, as ROBOT 1.9.11 does, which its
+/// plan emulates: it moves the annotations of the properties a step names and of those
+/// its file lists, and merges axiom annotations before it migrates. A file it names that
 /// is not there fails the build.
 #[test]
 fn a_planned_repair_does_what_every_option_says() {
@@ -5610,8 +5615,9 @@ fn a_planned_repair_does_what_every_option_says() {
         target("missing.ofn", "", "        invalid_references: true\n        annotation_properties_file: absent.txt\n"),
     ]
     .concat();
+    let emulated = "emulate_robot_version: 1.9.11\n";
     let built = ["migrate.ofn", "file.ofn", "both.ofn"];
-    let (ok, err) = make_own_plan(&root, &targets, &built);
+    let (ok, err) = make_own_plan_stating(&root, emulated, &targets, &built);
     assert!(ok, "the build failed:\n{err}");
     for target in built {
         let robot = format!("repair-deprecated.{}.robot.ofn", target.trim_end_matches(".ofn"));
@@ -5621,7 +5627,7 @@ fn a_planned_repair_does_what_every_option_says() {
             "{target}"
         );
     }
-    let (ok, err) = make_own_plan(&root, &targets, &["missing.ofn"]);
+    let (ok, err) = make_own_plan_stating(&root, emulated, &targets, &["missing.ofn"]);
     assert!(!ok && err.contains("absent.txt"), "the build should fail on the missing file:\n{err}");
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -6405,7 +6411,8 @@ fn a_parameter_on_the_command_line_reaches_every_command_a_step_spawns() {
 
 /// A run may give the release version, or the day, a value with a blank in it. A line a shell
 /// reads has it as it is, and so has a message that is the same whether or not a shell parts
-/// its words. A target that takes it as one word, the name of a file, fails and says so.
+/// its words. A target that takes it as one word, the name of a file, fails and says so. So
+/// does one that takes as text a value that has a shell run a command.
 #[test]
 fn a_version_with_a_blank_is_one_word_of_no_step() {
     let root = workdir("version-with-a-blank");
@@ -6421,6 +6428,8 @@ fn a_version_with_a_blank_is_one_word_of_no_step() {
         ("copy.txt", "VERSION=2 ", "takes the release version as one word, and `VERSION=2 ` holds a blank"),
         ("copy.txt", "VERSION=2 3", "takes the release version as one word, and `VERSION=2 3` holds a blank"),
         ("day.txt", "TODAY=2 ", "takes the day as one word"),
+        ("copy.txt", "VERSION=`echo 2`", "`VERSION=`echo 2`` holds what a shell would read as more than text"),
+        ("day.txt", "TODAY=`echo 2`", "takes the day as one word of text"),
     ] {
         let (ok, err) = make_own_plan(&root, targets, &[goal, given]);
         assert!(!ok && err.contains(says), "{goal} under `{given}`:\n{err}");

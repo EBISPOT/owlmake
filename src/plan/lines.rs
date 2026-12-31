@@ -11,6 +11,7 @@
 //! line of a recipe of several is a command that may fail ([`Step::MayFail`]), and the
 //! one line of any other recipe fails and is passed over by the run itself.
 
+use super::one_file::OneFile;
 use super::step::{Op, Step};
 use super::Plan;
 use crate::build::recipe::FileOp;
@@ -33,29 +34,40 @@ pub fn settle(plan: &mut Plan, goes_on: bool) {
     let targets = plan.artefacts.iter_mut().chain(&mut plan.prerequisites).chain(&mut plan.pattern_targets);
     for a in targets {
         let made = |side_effect_only: bool| (!side_effect_only).then_some(a.target.as_str());
+        settle_ways(&mut a.if_one_file, a.input.as_deref(), made(a.side_effect_only), goes_on);
         settle_steps(&mut a.steps, a.input.as_deref(), made(a.side_effect_only), goes_on);
         for b in &mut a.branches {
+            settle_ways(&mut b.if_one_file, b.input.as_deref(), made(b.side_effect_only), goes_on);
             settle_steps(&mut b.steps, b.input.as_deref(), made(b.side_effect_only), goes_on);
         }
     }
+}
+
+/// [`settle`] for what a target of that `input` and that `target` does where names it needs
+/// are one file ([`OneFile`]).
+fn settle_ways(ways: &mut [OneFile], input: Option<&str>, target: Option<&str>, goes_on: bool) {
+    ways.iter_mut().for_each(|way| settle_steps(&mut way.steps, way.input.as_deref().or(input), target, goes_on));
 }
 
 /// [`settle`] for the steps of one recipe, whose pipeline opens on `input`. `target` is
 /// the file the recipe makes, where it makes one. Of a target with several rules each is a
 /// recipe of its own ([`Step::Rule`]).
 fn settle_steps(steps: &mut Vec<Step>, input: Option<&str>, target: Option<&str>, goes_on: bool) {
-    if !steps.iter().any(|s| matches!(s, Step::NextLine)) {
+    let holds_ends = |s: &Step| matches!(s, Step::NextLine) || matches!(s, Step::Rule { if_one_file, .. } if !if_one_file.is_empty());
+    if !steps.iter().any(holds_ends) {
         return;
     }
     if matches!(steps.first(), Some(Step::Rule { .. })) {
         let mut rest = std::mem::take(steps).into_iter().peekable();
-        while let Some(rule) = rest.next() {
+        while let Some(mut rule) = rest.next() {
             let mut recipe = Vec::new();
             while let Some(step) = rest.next_if(|step| !matches!(step, Step::Rule { .. })) {
                 recipe.push(step);
             }
-            if let Step::Rule { input, side_effect_only, .. } = &rule {
-                settle_steps(&mut recipe, input.as_deref(), target.filter(|_| !side_effect_only), goes_on);
+            if let Step::Rule { input, side_effect_only, if_one_file, .. } = &mut rule {
+                let target = target.filter(|_| !*side_effect_only);
+                settle_ways(if_one_file, input.as_deref(), target, goes_on);
+                settle_steps(&mut recipe, input.as_deref(), target, goes_on);
             }
             steps.push(rule);
             steps.extend(recipe);

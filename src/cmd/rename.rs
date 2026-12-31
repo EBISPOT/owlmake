@@ -24,6 +24,7 @@ use horned_owl::visitor::immutable::{Visit, Walk};
 use horned_owl::visitor::mutable::{VisitMut, WalkMut};
 
 use crate::cmd::select;
+use crate::emulation::Behaviour;
 use crate::io::lone_members;
 use crate::model::{BannerDoc, DocLabel, DocLabels, Model};
 use crate::owlapi_hash::{hashset_order, iri_hash, java_hashset_capacity, java_string_hash};
@@ -52,8 +53,8 @@ pub struct Args {
     #[arg(short = 'd', long, num_args = 1, default_missing_value = "true", value_parser = crate::cmd::BoolParser)]
     pub allow_duplicates: Option<bool>,
     /// A table of `old base`, `new base` columns under a header row: every
-    /// entity whose IRI starts with an old base gets the IRI with each
-    /// occurrence of that base replaced by the new one.
+    /// entity whose IRI starts with an old base gets the IRI that starts with the
+    /// new one in its place.
     #[arg(short = 'r', long = "prefix-mappings", value_name = "FILE")]
     pub prefix_mappings: Option<PathBuf>,
 
@@ -135,11 +136,11 @@ pub(crate) fn rename_full(
 }
 
 /// Rename, for each pair of the map in its order, every entity whose IRI starts
-/// with the old base as written: to the IRI with each occurrence of the base
-/// replaced by the new one. The entities are those of the ontology before the
-/// first of these renames, taken in the order of a `java.util.HashSet` of
-/// their IRIs.
+/// with the old base as written: to the IRI that starts with the new one in its
+/// place. The entities are those of the ontology before the first of these
+/// renames, taken in the order of a `java.util.HashSet` of their IRIs.
 fn rename_prefixes(model: &mut Model, mappings: &JavaMap) {
+    let everywhere = Behaviour::RenameReplacesABaseAnywhere.is_reproduced();
     let mut renamer = Renamer::new(model);
     let all: Vec<String> = renamer.entity_iris();
     for (old_base, new_base) in mappings.entries() {
@@ -149,7 +150,11 @@ fn rename_prefixes(model: &mut Model, mappings: &JavaMap) {
             continue;
         }
         for iri in iri_set_order(&matched, all.len()) {
-            let new_iri = select::expand(model, &iri.replace(old_base.as_str(), new_base));
+            let renamed = match iri.strip_prefix(old_base.as_str()) {
+                Some(rest) if !everywhere => format!("{new_base}{rest}"),
+                _ => iri.replace(old_base.as_str(), new_base),
+            };
+            let new_iri = select::expand(model, &renamed);
             renamer.change_iri(iri, &new_iri);
         }
     }
