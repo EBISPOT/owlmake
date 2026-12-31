@@ -1,0 +1,24 @@
+[
+  {
+    "classes": [
+      "http://example.org/x_1",
+      "http://example.org/y_1"
+    ],
+    "source_name": "https://example.org/s",
+    "source": "https://w3id.org/semapv/vocab/ManualMappingCuration",
+    "relation": [
+      "http://www.w3.org/2004/02/skos/core#exactMatch"
+    ]
+  },
+  {
+    "classes": [
+      "http://example.org/x_3",
+      "http://example.org/y_3"
+    ],
+    "source_name": "https://example.org/s",
+    "source": "https://w3id.org/semapv/vocab/ManualMappingCuration",
+    "relation": [
+      "http://www.w3.org/2004/02/skos/core#exactMatch"
+    ]
+  }
+]

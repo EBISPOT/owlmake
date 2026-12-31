@@ -51,3 +51,10 @@ owl-every-slot	convert every-slot.sssom.tsv -O owl
 owl-header	convert header.sssom.tsv -O owl
 owl-predicates	convert predicates.sssom.tsv -O owl
 owl-records	convert records.sssom.tsv -O owl
+json-every-slot	convert every-slot.sssom.tsv -O json
+json-header	convert header.sssom.tsv -O json
+json-texts	convert texts.sssom.tsv -O json
+json-confidences	convert confidences.sssom.tsv -O json
+fhir-every-slot	convert every-slot.sssom.tsv -O fhir_json
+ontoportal-header	convert header.sssom.tsv -O ontoportal_json
+ontoportal-records	convert records.sssom.tsv -O ontoportal_json

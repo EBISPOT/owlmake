@@ -41,7 +41,7 @@ pub(super) fn renamed(pattern: GraphPattern, to: &impl Fn(&str) -> String) -> Gr
         NamedNodePattern::Variable(v) => NamedNodePattern::Variable(variable(v)),
         named => named,
     };
-    let of = |e: Expression| in_expression(e, to);
+    let of = |e: Expression| in_expression(e, to, &|p| renamed(p, to));
     match pattern {
         P::Bgp { patterns } => P::Bgp {
             patterns: patterns
@@ -103,11 +103,20 @@ pub(super) fn renamed(pattern: GraphPattern, to: &impl Fn(&str) -> String) -> Gr
     }
 }
 
-fn in_expression(expression: Expression, to: &impl Fn(&str) -> String) -> Expression {
+/// `expression` with each pattern in it, that of an `EXISTS`, made another by `to`.
+pub(super) fn with_patterns(expression: Expression, to: &dyn Fn(GraphPattern) -> GraphPattern) -> Expression {
+    in_expression(expression, &str::to_string, to)
+}
+
+fn in_expression(
+    expression: Expression,
+    to: &impl Fn(&str) -> String,
+    within: &dyn Fn(GraphPattern) -> GraphPattern,
+) -> Expression {
     use Expression as E;
     let variable = |v: Variable| Variable::new_unchecked(to(v.as_str()));
-    let part = |e: Box<E>| Box::new(in_expression(*e, to));
-    let each = |list: Vec<E>| list.into_iter().map(|e| in_expression(e, to)).collect::<Vec<_>>();
+    let part = |e: Box<E>| Box::new(in_expression(*e, to, within));
+    let each = |list: Vec<E>| list.into_iter().map(|e| in_expression(e, to, within)).collect::<Vec<_>>();
     match expression {
         constant @ (E::NamedNode(_) | E::Literal(_)) => constant,
         E::Variable(v) => E::Variable(variable(v)),
@@ -128,7 +137,7 @@ fn in_expression(expression: Expression, to: &impl Fn(&str) -> String) -> Expres
         E::UnaryPlus(a) => E::UnaryPlus(part(a)),
         E::UnaryMinus(a) => E::UnaryMinus(part(a)),
         E::Not(a) => E::Not(part(a)),
-        E::Exists(pattern) => E::Exists(Box::new(renamed(*pattern, to))),
+        E::Exists(pattern) => E::Exists(Box::new(within(*pattern))),
         E::If(a, b, c) => E::If(part(a), part(b), part(c)),
         E::Coalesce(list) => E::Coalesce(each(list)),
         E::FunctionCall(function, list) => E::FunctionCall(function, each(list)),

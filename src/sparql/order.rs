@@ -22,6 +22,7 @@
 //! answered on its own first, and stands in the pattern as a table of its rows, in its
 //! own order.
 
+use std::cell::RefCell;
 use std::collections::{hash_map::Entry, BTreeSet, HashMap};
 use std::rc::Rc;
 
@@ -35,6 +36,7 @@ use spargebra::algebra::{
 use spargebra::term::{GroundTerm, NamedNodePattern, TermPattern, TriplePattern};
 
 use super::jena_order as jo;
+use crate::emulation::Behaviour;
 use super::{
     any_part, groups, modifiers_of, own_group, scope, selects_all, sorted::Repeats, subqueries_select_all, tables,
     term_to_string, term_to_tsv, Bound, OrderObject, PreparedQuery, QueryTable, Queryable, SolutionModifiers, BLANK,
@@ -43,6 +45,8 @@ use super::{
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 
 type Vars = BTreeSet<String>;
+
+pub(super) mod by_value;
 
 /// A `SELECT` whose rows are asked for: a query, or a subquery of one.
 pub(super) struct Asked<'a> {
@@ -422,6 +426,14 @@ fn in_order(asked: &Asked, pattern: GraphPattern) -> Result<Option<Solutions>> {
     }
     // A `DISTINCT` subquery gives one solution for all that differ in what it hides
     // alone.
+    if select.by_value && !select.told_by.is_empty() {
+        // A pattern that finds `2.5` and `2.50` gives a solution twice, and one in the
+        // subquery reads as one after it. The engine drops the first alone.
+        let mut seen = FxHashSet::default();
+        if !found.iter().all(|(_, row)| seen.insert(row)) {
+            return Ok(None);
+        }
+    }
     for told_by in &select.told_by {
         let mut seen: std::collections::HashSet<Vec<Option<Rc<Term>>>> = Default::default();
         found.retain(|(_, row)| seen.insert(told_by.iter().map(|&at| row[at].clone()).collect()));
@@ -462,6 +474,8 @@ struct Select {
     offset: usize,
     limit: Option<usize>,
     plan: Plan,
+    /// Whether [`by_value::matters`] for it.
+    by_value: bool,
 }
 
 /// The solutions that a `REDUCED` subquery leaves out: each that is as the one before it.
@@ -517,8 +531,11 @@ impl Select {
             reduced: None,
             reduced_apart,
             told: HashMap::new(),
+            in_order: true,
         };
+        let matching = by_value::matters(asked.q, &inner);
         let (inner, op) = reader.read(*inner)?;
+        let read = matching.then(|| op.clone());
         let placed = place_filters(join_strategy(split_disjunctions(op)?), asked.q.on_disk());
         let op = merge_blocks(place_equalities(placed));
         let told = Rc::new(reader.told);
@@ -539,8 +556,15 @@ impl Select {
         };
         let by_columns = !reader.distinct.is_empty() || matches!(reduced, Some(LeftOut::ByColumns(_)));
         let others = if by_columns { every[columns.len()..].to_vec() } else { Vec::new() };
+        let inner = match read {
+            Some(op) => by_value::joined(by_value::with_repeats(op), &bound.none()),
+            None => inner,
+        };
         let every_variable = GraphPattern::Project { inner: Box::new(inner), variables: reader.variables };
-        Some((Select { columns, others, told_by, reduced, repeats, offset, limit, plan }, every_variable))
+        Some((
+            Select { columns, others, told_by, reduced, repeats, offset, limit, plan, by_value: matching },
+            every_variable,
+        ))
     }
 }
 
@@ -710,6 +734,9 @@ struct Reader<'a> {
     /// side of a join binds in some, and the first side reads, has a mark of its own
     /// ([`of_the_second`]).
     told: HashMap<String, String>,
+    /// Whether the order of the solutions is asked for. A pattern without a known one is
+    /// not read then.
+    in_order: bool,
 }
 
 /// Whether a part of a pattern is a subquery.
@@ -815,7 +842,7 @@ impl Reader<'_> {
                 let tests = expression.as_ref().map(|e| self.tests(e)).unwrap_or_default();
                 // An `OPTIONAL` whose condition ties two variables together is
                 // rearranged by which side binds them.
-                if tests.iter().any(|t| t.says == Says::SameAs) {
+                if self.in_order && tests.iter().any(|t| t.says == Says::SameAs) {
                     return None;
                 }
                 let left = self.telling(left, &l, &r);
@@ -882,7 +909,7 @@ impl Reader<'_> {
             GraphPattern::Filter { expr, inner } => {
                 let (inner, op) = self.read(*inner)?;
                 let tests = self.tests(&expr);
-                if tests.iter().any(|t| t.says == Says::SameAs) {
+                if self.in_order && tests.iter().any(|t| t.says == Says::SameAs) {
                     return None;
                 }
                 (GraphPattern::Filter { expr, inner: Box::new(inner) }, Op::Filter(tests, Box::new(op)))
@@ -1908,6 +1935,28 @@ fn in_order_asked(patterns: &[Triple], bound: &Bindings) -> Option<Vec<usize>> {
     Some(order)
 }
 
+/// The order the patterns of a block are asked in under each of `choices`, the ones of which
+/// variables `bound` has ([`Bindings::told`]).
+fn orders_asked(patterns: &[Triple], choices: &[Bindings], bound: &Bindings) -> Option<Vec<Vec<usize>>> {
+    let mut orders = choices.iter().map(|bound| in_order_asked(patterns, bound)).collect::<Option<Vec<_>>>()?;
+    if orders.iter().any(|order| *order != orders[0]) {
+        let some: Vec<&String> = choices[choices.len() - 1].fixed.difference(&choices[0].fixed).collect();
+        match bound.before.clone() {
+            // Asked for one solution at a time, each is the first.
+            Before::One => {}
+            Before::Several => return None,
+            Before::Parts(before) => {
+                let (binds, _) = first_solution(before, bound)?;
+                let bound = some.iter().enumerate().filter(|(_, v)| binds.contains(**v));
+                let first = bound.map(|(at, _)| 1 << at).sum::<usize>();
+                let order = orders[first].clone();
+                orders.fill(order);
+            }
+        }
+    }
+    Some(orders)
+}
+
 /// How the patterns of a block are looked up in the order `order` for a solution that has
 /// the variables `bound`.
 fn lookups(patterns: &[Triple], order: &[usize], bound: &Bindings) -> Option<Plan> {
@@ -2060,7 +2109,11 @@ fn each_solution(
 ) -> Option<Vars> {
     let op = Op::Sequence(parts);
     let plan = plan(&op, &mut bound.none())?;
-    let pattern = *marked(Box::new(pattern_of(&op, &bound.told)?), &op, &bound.told);
+    let mut pattern = pattern_of(&op, &bound.told)?;
+    if by_value::matters(bound.asked.q, &pattern) {
+        pattern = by_value::asked(&op, GraphPattern::default(), &mut bound.none());
+    }
+    let pattern = *marked(Box::new(pattern), &op, &bound.told);
     let mut variables: Vec<Variable> = Vec::new();
     pattern.on_in_scope_variable(|v| {
         if !variables.contains(v) {
@@ -2357,23 +2410,7 @@ fn placed(op: &Op, bound: &mut Bindings) -> Option<Placed> {
             // without it where it does not. The first of those solutions decides the order of
             // the patterns for all of them.
             let (marks, choices) = bound.told(vars_of(patterns))?;
-            let mut orders =
-                choices.iter().map(|bound| in_order_asked(patterns, bound)).collect::<Option<Vec<_>>>()?;
-            if orders.iter().any(|order| *order != orders[0]) {
-                let some: Vec<&String> = choices[choices.len() - 1].fixed.difference(&choices[0].fixed).collect();
-                match bound.before.clone() {
-                    // Asked for one solution at a time, each is the first.
-                    Before::One => {}
-                    Before::Several => return None,
-                    Before::Parts(before) => {
-                        let (binds, _) = first_solution(before, bound)?;
-                        let bound = some.iter().enumerate().filter(|(_, v)| binds.contains(**v));
-                        let first = bound.map(|(at, _)| 1 << at).sum::<usize>();
-                        let order = orders[first].clone();
-                        orders.fill(order);
-                    }
-                }
-            }
+            let orders = orders_asked(patterns, &choices, bound)?;
             let plans = choices.iter().zip(&orders).map(|(bound, order)| lookups(patterns, order, bound));
             let mut plans = plans.collect::<Option<Vec<_>>>()?;
             bound.fixed.extend(vars_of(patterns));

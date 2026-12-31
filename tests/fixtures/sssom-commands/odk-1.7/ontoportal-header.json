@@ -1,0 +1,28 @@
+[
+  {
+    "classes": [
+      "http://example.org/x_1",
+      "http://example.org/y_1"
+    ],
+    "source_name": "https://example.org/v",
+    "date": "2020-01-02",
+    "name": "Caf\u00e9 \u2014 the set",
+    "source": "https://w3id.org/semapv/vocab/LexicalMatching",
+    "relation": [
+      "http://www.w3.org/2004/02/skos/core#exactMatch"
+    ]
+  },
+  {
+    "classes": [
+      "http://example.org/x_2",
+      "http://example.org/y_2"
+    ],
+    "source_name": "https://example.org/v",
+    "date": "2020-01-02",
+    "name": "Caf\u00e9 \u2014 the set",
+    "source": "https://w3id.org/semapv/vocab/LexicalMatching",
+    "relation": [
+      "http://www.w3.org/2004/02/skos/core#exactMatch"
+    ]
+  }
+]

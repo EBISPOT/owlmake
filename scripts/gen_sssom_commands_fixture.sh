@@ -31,6 +31,7 @@ record() {
     case "$name" in
         split-* | partition-*) mkdir "odk-$release/$name" && to="-d odk-$release/$name" ;;
         ttl-* | owl-*) to="-o odk-$release/$name.ttl" ;;
+        json-* | fhir-* | ontoportal-*) to="-o odk-$release/$name.json" ;;
         *) to="-o odk-$release/$name.tsv" ;;
     esac
     sssom $command $to < /dev/null 2> /tmp/"$name".log || { cat /tmp/"$name".log >&2; return 1; }
