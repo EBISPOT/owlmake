@@ -8002,6 +8002,37 @@ fn an_annotation_that_annotates_itself_is_refused() {
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
 }
 
+/// Only a named property has an inverse, so a document that asks for that of a blank node is
+/// refused, whatever else it says of either, and is not read without the statement. An
+/// inverse that nothing uses is in nobody's way. As ROBOT 1.9.11 does with each.
+#[test]
+fn the_inverse_of_a_node_with_no_name_is_refused() {
+    let head = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n@prefix : <http://example.org/> .\n\
+                @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+                <http://example.org/o> a owl:Ontology .\n:p a owl:ObjectProperty . :C a owl:Class .\n";
+    let used = |property: &str| {
+        format!(":C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty {property} ; owl:someValuesFrom :C ] .")
+    };
+    let of = |it: &str, of: &str| Some(format!("Only a named property has an inverse, and {it} is said to be that of {of}"));
+    for (name, statements, said) in [
+        ("alone", "_:a owl:inverseOf _:b .".to_string(), of("_:a", "_:b")),
+        ("of-itself", "_:a owl:inverseOf _:a .".to_string(), of("_:a", "_:a")),
+        ("of-an-inverse", "_:a owl:inverseOf _:b . _:b owl:inverseOf :p .".to_string(), of("_:a", "_:b")),
+        ("above-another", "_:a owl:inverseOf _:b . _:a rdfs:subPropertyOf :p .".to_string(), of("_:a", "_:b")),
+        ("in-a-class", used("[ owl:inverseOf [ owl:inverseOf :p ] ]"), of("an unnamed node", "an unnamed node")),
+        ("named", used("[ owl:inverseOf :p ]"), None),
+        ("unused", "_:a owl:inverseOf :p .".to_string(), None),
+    ] {
+        let input = tmp(&format!("inverse-{name}.ttl"));
+        std::fs::write(&input, format!("{head}{statements}\n")).unwrap();
+        let out = tmp(&format!("inverse-{name}.ofn"));
+        let run = bin().args(["convert", "-i"]).arg(&input).arg("-o").arg(&out).output().unwrap();
+        let error = String::from_utf8_lossy(&run.stderr);
+        assert_eq!(run.status.success(), said.is_none(), "{name}: {error}");
+        assert!(said.is_none_or(|said| error.lines().any(|line| line.trim() == said)), "{name}: {error}");
+    }
+}
+
 /// Two axioms that differ only in what their annotations are annotated with are two axioms,
 /// in every syntax and of every kind, written as the document states them; a rename leaves
 /// them so. ROBOT 1.9.11 does that in functional syntax and OWL/XML while an ontology has no

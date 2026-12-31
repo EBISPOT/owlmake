@@ -3321,6 +3321,11 @@ impl Order {
         }
         if self.blank(t) {
             if let Some(inverse) = self.resource_object(t, self.v.owl_inverseof, true) {
+                if self.blank(inverse) {
+                    let (it, of) = (self.called(t), self.called(inverse));
+                    let message = format!("Only a named property has an inverse, and {it} is said to be that of {of}");
+                    self.refused.get_or_insert(message);
+                }
                 self.inverses.insert(t);
                 self.translate_property(inverse);
             }
