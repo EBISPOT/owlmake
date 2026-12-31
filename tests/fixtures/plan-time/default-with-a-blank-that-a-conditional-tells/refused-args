@@ -1,2 +1,3 @@
 X=a ; V=1 :: V=1
 X=a ; env V=1 :: V=1
+V=false :: V=false
