@@ -7555,8 +7555,9 @@ fn an_option_of_the_launcher_holds_for_every_command() {
 /// is built without it. `robot/` holds every file ROBOT 1.9.11 writes for the lines of `lines.txt`, each after
 /// the file it is for; a line that writes no such file fails, and one marked
 /// `fails` fails having written it. The lines of `given-prefixes`, whose OBO loses a
-/// declaration, and those of `undeclared`, where an ontology refused as OBO leaves an empty
-/// file, follow ODK 1.7. A line marked `refused` is one no plan can
+/// declaration, those of `undeclared`, where an ontology refused as OBO leaves an empty
+/// file, and those of `template`, whose graph has one text definition of two, follow ODK 1.7.
+/// A line marked `refused` is one no plan can
 /// state, and its target fails by name. A module of unsatisfiable classes has the
 /// ontology's IRI, where ROBOT gives it another one each time, so the files of
 /// `unsatisfiable` have the ontology's.
@@ -7607,7 +7608,7 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
             }
         }
         let (options, release) = match set {
-            "given-prefixes" | "undeclared" => ("__emulate-robot-version=1.9.11 __emulate-odk-version=1.7.0 ", "ODK_VERSION_MAKEFILE=v1.7\n"),
+            "given-prefixes" | "undeclared" | "template" => ("__emulate-robot-version=1.9.11 __emulate-odk-version=1.7.0 ", "ODK_VERSION_MAKEFILE=v1.7\n"),
             _ => ("", ""),
         };
         let mut makefile = format!("{release}ROBOT=robot\nall: {}\n\n", lines.iter().map(|l| l.0).collect::<Vec<_>>().join(" "));

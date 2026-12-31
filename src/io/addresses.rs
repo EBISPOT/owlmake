@@ -100,3 +100,24 @@ pub(super) fn of_prefixes(prefixes: Vec<(String, String)>, format: Format) -> Ve
     }
     prefixes.into_iter().map(|(name, ns)| (name, held(&ns, format).into_owned())).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_character_no_iri_has_is_encoded_and_every_other_stays() {
+        for format in [Format::Turtle, Format::Manchester, Format::OwlXml, Format::NTriples] {
+            assert_eq!(held("http://z.org/a b\t{c}|\"d\"", format), "http://z.org/a%20b%09%7Bc%7D%7C%22d%22", "{format}");
+            for same in ["http://z.org/a%20b?c=d&e#f", "http://z.org/é", "urn:swrl#x", "_:genid1", "mailto:a@b.org"] {
+                assert_eq!(held(same, format), same, "{format}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_whole_iri_has_one_fragment_and_no_bracket_in_its_path() {
+        assert_eq!(held("http://z.org/a[1]#b#c", Format::OwlXml), "http://z.org/a%5B1%5D#b%23c");
+        assert_eq!(held("http://z.org/a[1]#b#c", Format::Turtle), "http://z.org/a[1]#b#c");
+    }
+}
