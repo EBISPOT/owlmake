@@ -331,10 +331,13 @@ impl<'m> LeftOut<'m> {
         self.first_annotated.get_or_insert(axiom);
     }
 
-    /// The language or the datatype of `value`, where it has one a reader of its text alone
-    /// does not know.
-    fn kind_of(&mut self, value: &AnnotationValue<RcStr>) {
-        let AnnotationValue::Literal(literal) = value else { return };
+    /// The language or the datatype of the value of `annotation`, where it has one a reader of
+    /// its text alone does not know.
+    fn kind_of(&mut self, annotation: &Annotation<RcStr>) {
+        let AnnotationValue::Literal(literal) = &annotation.av else { return };
+        if is_deprecation(annotation) {
+            return;
+        }
         self.kinds_of_text += match literal {
             Literal::Simple { .. } => 0,
             Literal::Language { .. } => 1,
@@ -922,7 +925,13 @@ fn generate_graph<'m>(model: &'m Model, left_out: &mut LeftOut<'m>) -> Graph {
                     version = v.as_ref().to_string();
                 }
             }
-            Component::OntologyAnnotation(oa) => ontology_annotations.push(&oa.0),
+            Component::OntologyAnnotation(oa) => {
+                left_out.kind_of(&oa.0);
+                if !oa.0.ann.is_empty() {
+                    left_out.annotations_of(ac);
+                }
+                ontology_annotations.push(&oa.0);
+            }
             Component::DocIRI(_) | Component::Import(_) => {}
             _ => axioms.push(ac),
         }
@@ -934,7 +943,7 @@ fn generate_graph<'m>(model: &'m Model, left_out: &mut LeftOut<'m>) -> Graph {
     for ac in axioms {
         let meta = annotations_meta(order, &ac.ann);
         for a in &ac.ann {
-            left_out.kind_of(&a.av);
+            left_out.kind_of(a);
         }
         let (said, annotations_said) = say(&mut g, ac, &meta);
         match said {
@@ -946,9 +955,7 @@ fn generate_graph<'m>(model: &'m Model, left_out: &mut LeftOut<'m>) -> Graph {
             }
         }
         if let Component::AnnotationAssertion(aa) = &ac.component {
-            if !is_deprecation(&aa.ann) {
-                left_out.kind_of(&aa.ann.av);
-            }
+            left_out.kind_of(&aa.ann);
         }
         let annotated = !ac.ann.is_empty();
         if annotated && !annotations_said || ac.ann.iter().any(|a| !a.ann.is_empty()) {
