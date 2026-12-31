@@ -2061,15 +2061,12 @@ impl<'m> Renderer<'m> {
                 _ => true,
             });
         }
-        fn classes(v: &[CE<RcStr>]) -> bool {
-            distinct_ces(v) > 2 || holds_twice(v) && !matches!(v[0], CE::Class(_))
-        }
         fn individuals(v: &[Individual<RcStr>], annotated: bool) -> bool {
             distinct_inds(v) > 2 || in_a_frame(v, distinct_inds) && annotated
         }
         let sections: [Accept<AC>; 8] = [
-            ("DisjointClasses", |ac| matches!(&ac.component, C::DisjointClasses(d) if classes(&d.0))),
-            ("EquivalentClasses", |ac| matches!(&ac.component, C::EquivalentClasses(d) if classes(&d.0))),
+            ("DisjointClasses", |ac| matches!(&ac.component, C::DisjointClasses(d) if of_no_frame(&d.0))),
+            ("EquivalentClasses", |ac| matches!(&ac.component, C::EquivalentClasses(d) if of_no_frame(&d.0))),
             ("DisjointProperties", |ac| {
                 matches!(&ac.component, C::DisjointObjectProperties(d) if distinct_opes(&d.0) > 2)
             }),
@@ -2274,6 +2271,18 @@ fn is_in_the_frame_of(axiom: &Component<RcStr>, (inverse, _): OpeKey<'_>) -> boo
         Component::InverseObjectProperties(of) if inverse && (named(&of.0) || named(&of.1)) => {
             Behaviour::ManchesterFramesAnInverse.is_reproduced()
         }
+        _ => true,
+    }
+}
+
+/// Whether an axiom between the classes `v` has a section of its own: one of three and more
+/// has, and one that no named class is in, which would have it in its frame.
+fn of_no_frame(v: &[CE<RcStr>]) -> bool {
+    let unnamed = || !v.iter().any(|class| matches!(class, CE::Class(_)));
+    match distinct_ces(v) {
+        0 => false,
+        1 => holds_twice(v) && unnamed(),
+        2 => unnamed() && !Behaviour::UnnamedPairsAreLost.is_reproduced(),
         _ => true,
     }
 }

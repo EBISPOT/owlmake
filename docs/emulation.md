@@ -19,7 +19,7 @@ the version of a vocabulary. The releases are those of the ODK whose tool does i
 release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
 release before 1.5 has what 1.5 has.
 
-The list has 91 entries, 61 faults and 30 conventions.
+The list has 100 entries, 70 faults and 30 conventions.
 
 ## ROBOT
 
@@ -219,6 +219,34 @@ The list has 91 entries, 61 faults and 30 conventions.
 - The tool: Writes a control character of a text as it is, and no XML reader takes the file.
 - owlmake: Fails and names the character and where it stands, since no XML document can hold it.
 
+### A disjoint union of one class or of none, in functional syntax and in the `owl-axioms` of an OBO file
+
+*fault: writes an invalid file; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes `DisjointUnion(:V :B)` and `DisjointUnion(:U )`. The syntax asks for two classes, and no reader takes the file, its own included.
+- owlmake: Names the one class twice, `DisjointUnion(:V :B :B)`. States the union of none as what it says, `EquivalentClasses(:U owl:Nothing)`, and says so.
+
+### Two expressions that are disjoint or equivalent, in Manchester syntax
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves the axiom out where neither of the two is a named class.
+- owlmake: Writes it in a `DisjointClasses:` or an `EquivalentClasses:` section of its own.
+
+### `reduce --named-classes-only true` with the `jfact` reasoner
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Removes every `SubClassOf` between two named classes, except between two that nothing can be in.
+- owlmake: Removes those another way through the hierarchy says too, as it does with `hermit`.
+
+### Numbers and dates written in two ways, in a query
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Finds `2.50` and `2.500` where a pattern asks for `2.5`, and joins two patterns by them. An `OPTIONAL` or a `MINUS` that is answered on its own, and a `VALUES` after a pattern, join a number as it is written.
+- owlmake: Joins a number, a date or a boolean as it is written in every part of a query, as SPARQL does. A `FILTER` compares them by value.
+
 ### `IRI()` of a text that is no IRI, in a query
 
 *fault: writes an invalid file; ODK 1.6, 1.6.1, 1.7*
@@ -349,6 +377,13 @@ The list has 91 entries, 61 faults and 30 conventions.
 - The tool: Writes a class below `R only X` as `relationship: R X`, which reads as `R some X`.
 - owlmake: Writes `relationship: R X {all_only="true"}`.
 
+### What annotates a statement that individuals are different, in RDF/XML and Turtle of `owltools`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves the annotations out.
+- owlmake: Writes them.
+
 ### How the classes of a subset are related, in `ontology-release-runner`
 
 *fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
@@ -464,6 +499,34 @@ The list has 91 entries, 61 faults and 30 conventions.
 
 - The tool: Says that its confidence is `NaN` where another mapping of the set has one.
 - owlmake: Says nothing of it.
+
+### A confidence of zero, in SSSOM JSON
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves a number out of a mapping where it is zero, its confidence or its similarity.
+- owlmake: Writes it.
+
+### Terms with no label and predicates FHIR has no code for, in a concept map
+
+*fault: writes an invalid file; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes an empty `display` for such a term, and the predicate itself as the `equivalence`. FHIR allows neither.
+- owlmake: Leaves the `display` out, and writes `equivalent` for `owl:equivalentClass` and `relatedto` for any other.
+
+### The date and the creators of a mapping, in OntoPortal JSON
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Gives a mapping the date of its set for its own, and writes a comma between every two letters of the creators it has itself.
+- owlmake: Gives it its own date and creators.
+
+### A source a set states for all its mappings, in OntoPortal JSON
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves it out.
+- owlmake: Writes it with each mapping.
 
 ### The version of the SSSOM schema in ODK 1.6
 
