@@ -1078,11 +1078,19 @@ fn a_robot_line_opens_over_its_input_file_before_an_input_iri() {
 /// where it runs. What `explain` writes is its report, unless the command names a file for
 /// that itself. Returns that directory.
 fn written_as_robot_writes(fixture: &str, commands: &[(String, String, String)]) -> PathBuf {
-    written_emulating(None, fixture, commands)
+    written_following("", "", fixture, commands)
 }
 
-/// [`written_as_robot_writes`], by a command and a plan that emulate the ROBOT `version`.
-fn written_emulating(version: Option<&str>, fixture: &str, commands: &[(String, String, String)]) -> PathBuf {
+/// As [`written_as_robot_writes`], where the ROBOT of ODK 1.6.1 loses something: the commands
+/// and the build follow that release.
+fn written_as_odk_1_6_1_writes(fixture: &str, commands: &[(String, String, String)]) -> PathBuf {
+    let options = "__emulate-robot-version=1.9.10 __emulate-odk-version=1.6.1 ";
+    written_following(options, "ODK_VERSION_MAKEFILE = v1.6.1\n", fixture, commands)
+}
+
+/// [`written_as_robot_writes`] with `options` ahead of each command, and with `release` at the
+/// top of the Makefile.
+fn written_following(options: &str, release: &str, fixture: &str, commands: &[(String, String, String)]) -> PathBuf {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(fixture);
     let dir = workdir(&format!("{fixture}-{}", commands[0].1));
     for file in std::fs::read_dir(&fixtures).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file()) {
@@ -1095,10 +1103,9 @@ fn written_emulating(version: Option<&str>, fixture: &str, commands: &[(String, 
             assert_eq!(read(dir.join(by).join(wrote)), recorded, "{by}: {command} -> {wrote}");
         }
     };
-    let emulated = version.map(|version| format!("__emulate-robot-version={version}"));
     let om = |line: &str| {
         let args: Vec<&str> = line.split(' ').collect();
-        let out = std::process::Command::new(BIN).args(&emulated).args(args).current_dir(&dir).output().unwrap();
+        let out = std::process::Command::new(BIN).args(args).current_dir(&dir).output().unwrap();
         assert!(out.status.success(), "om {line}: {}", String::from_utf8_lossy(&out.stderr));
     };
     let writing = |command: &str| match command.contains("explain ") && !command.contains("--explanation ") {
@@ -1107,22 +1114,18 @@ fn written_emulating(version: Option<&str>, fixture: &str, commands: &[(String, 
     };
     std::fs::create_dir_all(dir.join("command")).unwrap();
     for (command, wrote, _) in commands {
-        om(&format!("{} command/{wrote}", writing(command)));
+        om(&format!("{options}{} command/{wrote}", writing(command)));
     }
     same("command");
 
     let targets: Vec<String> = commands.iter().map(|(_, wrote, _)| format!("build/{wrote}")).collect();
-    let mut makefile = format!("all: {}\n", targets.join(" "));
+    let mut makefile = format!("{release}all: {}\n", targets.join(" "));
     for ((command, _, _), target) in commands.iter().zip(&targets) {
         makefile += &format!("\n{target}:\n\tmkdir -p build && robot {} $@\n", writing(command));
     }
     std::fs::write(dir.join("Makefile"), makefile).unwrap();
     om("make --plan-only --regenerate");
     std::fs::remove_file(dir.join("Makefile")).unwrap();
-    if let Some(version) = version {
-        let plan = std::fs::read_to_string(dir.join("owlmake.yaml")).unwrap();
-        std::fs::write(dir.join("owlmake.yaml"), format!("emulate_robot_version: {version}\n{plan}")).unwrap();
-    }
     om("make all");
     same("build");
     dir
@@ -1162,7 +1165,7 @@ fn an_updated_ontology_is_written_in_the_format_the_query_names() {
         ),
     ];
     let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
-    let _ = std::fs::remove_dir_all(written_as_robot_writes("updated-ontologies", &commands));
+    let _ = std::fs::remove_dir_all(written_as_odk_1_6_1_writes("updated-ontologies", &commands));
 }
 
 /// `explain` names every ontology that states an axiom: the examined one, where a `reason`
@@ -1581,7 +1584,7 @@ fn a_merge_is_written_as_its_first_input() {
         merges.push((merge, format!("{first}.ttl"), "empty.ttl.ttl".to_string()));
     }
     merges.push(("merge -i empty.ttl -i stamp".into(), "nothing.ttl".into(), "nothing.ttl".into()));
-    let dir = written_as_robot_writes("merge-first-input", &merges);
+    let dir = written_as_odk_1_6_1_writes("merge-first-input", &merges);
     let refused = ["merge", "-i", "empty.json", "-i", "second.ttl", "-o", "none.ttl"];
     let out = std::process::Command::new(BIN).args(refused).current_dir(&dir).output().unwrap();
     assert!(!out.status.success() && !dir.join("none.ttl").exists());
@@ -1740,7 +1743,7 @@ fn a_materialization_leaves_an_import_what_it_entails() {
     let _ = std::fs::remove_dir_all(written_as_robot_writes("materialize-imports", &commands));
     let new = "materialize -i edit.ofn --create-new-ontology true".to_string();
     let commands = [(new, "new.ofn".to_string(), "new.ofn".to_string())];
-    let _ = std::fs::remove_dir_all(written_emulating(Some("1.9.11"), "materialize-imports", &commands));
+    let _ = std::fs::remove_dir_all(written_as_odk_1_6_1_writes("materialize-imports", &commands));
 }
 
 /// What an import names in the annotations of itself is of its signature, though none of
@@ -2292,7 +2295,7 @@ fn a_subset_module_takes_the_options_of_every_module() {
 /// entails nothing, by none of its parts. An `only` or an at-most-one restriction is a
 /// class of its own, which every class stated with it is below. A union is followed to what
 /// a "not" denies as well, and nothing is written to be below a class that contradicts
-/// itself, nor, where ROBOT is emulated, what such a class is below. A link to `owl:Nothing` is one to each class an axiom names. A term is left out
+/// itself. A link to `owl:Nothing` is one to each class an axiom names. A term is left out
 /// that names two entities, as an individual with an entailed type does. Nothing is stated
 /// anew across a term that is left out, and a class that only a declaration names is
 /// linked to none, though every class is below one or linked to itself. An entity the
@@ -2310,8 +2313,9 @@ fn a_subset_module_and_the_built_in_entities_are_written_as_robot_writes_them() 
     commands.extend(["ttl", "owl"].map(|format| ("convert -i built-in.ofn".to_string(), format!("built-in.{format}"))));
     let commands: Vec<_> = commands.into_iter().map(|(command, name)| (command, name.clone(), name)).collect();
     let _ = std::fs::remove_dir_all(written_as_robot_writes("subset-module", &commands));
+    // Of a class that contradicts itself, a statement of what it is below is left out.
     let commands = [(subset("denied", "denied"), "denied.ofn".to_string(), "denied.ofn".to_string())];
-    let _ = std::fs::remove_dir_all(written_emulating(Some("1.9.11"), "subset-module", &commands));
+    let _ = std::fs::remove_dir_all(written_as_odk_1_6_1_writes("subset-module", &commands));
 }
 
 /// A merge reads each input once for each time the command names it. The input
@@ -4725,7 +4729,8 @@ fn a_convert_in_a_recipe_goes_by_the_name_of_its_output() {
 /// What a `convert` in a recipe is told of the OBO document it writes holds for
 /// that document: the commands chained after it have the whole ontology and the
 /// check of an OBO document's structure, from the Makefile and from the plan
-/// alone. The files are ROBOT 1.9.10's (`scripts/gen_clean_obo_fixture.sh`).
+/// alone. The files are ROBOT 1.9.10's (`scripts/gen_clean_obo_fixture.sh`), which the
+/// Makefile says it is written by: that ROBOT leaves a domain out of `last.obo`.
 #[test]
 fn a_cleaned_document_is_one_file_of_its_recipe() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clean-obo");
@@ -4735,7 +4740,8 @@ fn a_cleaned_document_is_one_file_of_its_recipe() {
         format!("robot convert -i $< --check false -f obo --clean-obo {option} -o {out}")
     };
     let makefile = format!(
-        "all: last.obo drop-untranslatable-axioms.obo\n\n\
+        "ODK_VERSION_MAKEFILE = v1.6.1\n\
+         all: last.obo drop-untranslatable-axioms.obo\n\n\
          last.obo: axioms.ofn\n\t{} convert --check false -o $@\n\n\
          drop-untranslatable-axioms.obo: axioms.ofn\n\t{} convert -o next.ofn\n\n\
          refused.obo: axioms.ofn\n\t{} annotate --annotation rdfs:comment x -o $@\n",
@@ -4755,7 +4761,7 @@ fn a_cleaned_document_is_one_file_of_its_recipe() {
         }
         for (goal, succeeds) in [("all", true), ("refused.obo", false)] {
             let out = std::process::Command::new(BIN)
-                .args(["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1", "make", "-B", goal])
+                .args(["make", "-B", goal])
                 .current_dir(&dir)
                 .output()
                 .expect("running om");
@@ -5464,7 +5470,9 @@ fn a_chains_prefix_options_bind_for_each_of_its_commands() {
          \x20         - {property: 'baz:r', value: z}\n",
     );
     let built = ["stamped.ofn", "stamped.obo", "filtered.ofn"];
-    let (ok, err) = make_own_plan(&root, &targets, &built);
+    // ROBOT writes the properties in OBO as `p`, `q` and `r`, so the plan names its release.
+    let release = "emulate_odk_version: 1.7.0\nemulate_robot_version: 1.9.11\n";
+    let (ok, err) = make_own_plan_stating(&root, release, &targets, &built);
     assert!(ok, "the build failed:\n{err}");
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/robot-1.9.11");
     for (target, robot) in built.iter().zip([
@@ -7552,7 +7560,9 @@ fn an_option_of_the_launcher_holds_for_every_command() {
 /// or that imports one that cannot, stops every command but a `template`, which
 /// is built without it. `robot/` holds every file ROBOT 1.9.11 writes for the lines of `lines.txt`, each after
 /// the file it is for; a line that writes no such file fails, and one marked
-/// `fails` fails having written it. A line marked `refused` is one no plan can
+/// `fails` fails having written it. The lines of `given-prefixes`, whose OBO loses a
+/// declaration, and those of `undeclared`, where an ontology refused as OBO leaves an empty
+/// file, follow ODK 1.7. A line marked `refused` is one no plan can
 /// state, and its target fails by name. A module of unsatisfiable classes has the
 /// ontology's IRI, where ROBOT gives it another one each time, so the files of
 /// `unsatisfiable` have the ontology's.
@@ -7602,10 +7612,14 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
                 std::fs::write(dir.join(name), text).unwrap();
             }
         }
-        let mut makefile = format!("ROBOT=robot\nall: {}\n\n", lines.iter().map(|l| l.0).collect::<Vec<_>>().join(" "));
+        let (options, release) = match set {
+            "given-prefixes" | "undeclared" => ("__emulate-robot-version=1.9.11 __emulate-odk-version=1.7.0 ", "ODK_VERSION_MAKEFILE=v1.7\n"),
+            _ => ("", ""),
+        };
+        let mut makefile = format!("{release}ROBOT=robot\nall: {}\n\n", lines.iter().map(|l| l.0).collect::<Vec<_>>().join(" "));
         for (target, line, how) in &lines {
             let ran = std::process::Command::new("sh")
-                .args(["-c", &format!("{BIN} {line}")])
+                .args(["-c", &format!("{BIN} {options}{line}")])
                 .current_dir(&typed)
                 .output()
                 .unwrap();

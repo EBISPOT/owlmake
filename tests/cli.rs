@@ -2090,7 +2090,7 @@ fn a_comment_names_a_merged_class_as_robot_does() {
         ("renamed-labels.ofn", "-s ZFA=2 convert -f obo", "renamed-labels.robot.obo"),
     ] {
         let out = tmp(name);
-        let run = bin()
+        let run = bin_for_recorded(name)
             .args(["uberon:merge-equivalent-sets", "-i"])
             .arg(fixtures.join(input))
             .args(args.split(' '))
@@ -5103,6 +5103,27 @@ fn robot_fixture(name: &str) -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/robot-1.9.11").join(name)
 }
 
+/// What a build that follows ODK 1.7 has ahead of each of its commands.
+const ODK_1_7: [&str; 2] = ["__emulate-robot-version=1.9.11", "__emulate-odk-version=1.7.0"];
+
+/// `om` as a build that follows ODK 1.7 runs it, so that what it writes in OBO has the faults
+/// of the tools the file beside it was recorded from.
+fn bin_as_odk_1_7() -> std::process::Command {
+    let mut om = bin();
+    om.args(ODK_1_7);
+    om
+}
+
+/// `om` for a file of the format `extension` that a tool of ODK 1.7 recorded: as a build that
+/// follows that release has it for an OBO file, and as every other build has it for the rest.
+fn bin_for_recorded(extension: &str) -> std::process::Command {
+    if extension.ends_with("obo") {
+        bin_as_odk_1_7()
+    } else {
+        bin()
+    }
+}
+
 /// `om convert` a fixture with `args`, to a file named `out` (whose extension
 /// picks the format); the text written.
 fn convert_fixture(src: &str, out: &str, args: &[&str]) -> String {
@@ -6153,8 +6174,8 @@ fn owlxml_names_an_iri_by_prefix_only_in_abbreviated_iri() {
 /// `prefixed-terms` and `custom-prefixes`.
 #[test]
 fn a_turtle_sources_prefixes_become_idspaces_as_xmlns_bindings_do() {
-    assert_eq!(convert_fixture("prefixed-terms.ttl", "prefixed.obo", &[]), fixture_text("prefixed-terms.obo"));
-    assert_eq!(convert_fixture("custom-prefixes.ttl", "custom.obo", &[]), fixture_text("custom-prefixes.obo"));
+    assert_eq!(convert_fixture_to_obo_as_robot("prefixed-terms.ttl"), fixture_text("prefixed-terms.obo"));
+    assert_eq!(convert_fixture_to_obo_as_robot("custom-prefixes.ttl"), fixture_text("custom-prefixes.obo"));
 }
 
 /// An OBO document read as ROBOT 1.9.11 reads it: every header tag kept (the
@@ -6166,14 +6187,14 @@ fn a_turtle_sources_prefixes_become_idspaces_as_xmlns_bindings_do() {
 fn obo_tags_are_read_and_written_as_robot_does() {
     for ext in ["ofn", "owx", "owl"] {
         assert_eq!(
-            convert_fixture("obo-terms.obo", &format!("obo-terms.{ext}"), &[]),
+            convert_fixture_as_recorded("obo-terms.obo", &format!("obo-terms.{ext}"), &[]),
             fixture_text(&format!("obo-terms.{ext}")),
             "{ext}"
         );
     }
     for ext in ["ofn", "owx", "obo"] {
         assert_eq!(
-            convert_fixture("obo-tags.obo", &format!("obo-tags.out.{ext}"), &[]),
+            convert_fixture_as_recorded("obo-tags.obo", &format!("obo-tags.out.{ext}"), &[]),
             fixture_text(&format!("obo-tags.out.{ext}")),
             "{ext}"
         );
@@ -6190,25 +6211,31 @@ fn obo_tags_are_read_and_written_as_robot_does() {
 #[test]
 fn clean_obo_leaves_the_axioms_it_does_not_write_in_the_ontology() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clean-obo");
+    // The last document of the chain, whose `owl-axioms:` ROBOT leaves a domain out of, is the
+    // one that differs by itself.
+    let odk_1_6_1 = ["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1"];
+    let runs: [(&[&str], &[&str]); 2] = [(&[], &["obo", "next.ofn"]), (&odk_1_6_1, &["obo", "next.ofn", "next.obo"])];
     for option in ["drop-untranslatable-axioms", "simple"] {
-        let files = ["obo", "next.ofn", "next.obo"].map(|ext| tmp(&format!("clean-obo-{option}.{ext}")));
-        let run = bin()
-            .args(["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1"])
-            .args(["convert", "--check", "false", "--clean-obo", option, "-i"])
-            .arg(dir.join("axioms.ofn"))
-            .arg("-o")
-            .arg(&files[0])
-            .args(["convert", "-o"])
-            .arg(&files[1])
-            .args(["convert", "--check", "false", "-o"])
-            .arg(&files[2])
-            .output()
-            .unwrap();
-        assert!(run.status.success(), "{option}: {}", String::from_utf8_lossy(&run.stderr));
-        for (file, ext) in files.iter().zip(["obo", "next.ofn", "next.obo"]) {
-            let expected = std::fs::read_to_string(dir.join(format!("{option}.{ext}"))).unwrap();
-            assert_eq!(std::fs::read_to_string(file).unwrap(), expected, "{option}.{ext}");
-            let _ = std::fs::remove_file(file);
+        for (follows, as_recorded) in runs {
+            let files = ["obo", "next.ofn", "next.obo"].map(|ext| tmp(&format!("clean-obo-{option}.{ext}")));
+            let run = bin()
+                .args(follows)
+                .args(["convert", "--check", "false", "--clean-obo", option, "-i"])
+                .arg(dir.join("axioms.ofn"))
+                .arg("-o")
+                .arg(&files[0])
+                .args(["convert", "-o"])
+                .arg(&files[1])
+                .args(["convert", "--check", "false", "-o"])
+                .arg(&files[2])
+                .output()
+                .unwrap();
+            assert!(run.status.success(), "{option}: {}", String::from_utf8_lossy(&run.stderr));
+            for (file, ext) in files.iter().zip(as_recorded) {
+                let expected = std::fs::read_to_string(dir.join(format!("{option}.{ext}"))).unwrap();
+                assert_eq!(std::fs::read_to_string(file).unwrap(), expected, "{follows:?} {option}.{ext}");
+            }
+            files.iter().for_each(|file| std::fs::remove_file(file).unwrap());
         }
     }
 }
@@ -6252,18 +6279,17 @@ fn added_prefixes_become_obo_idspaces_only_when_cleaned() {
     let baz = "baz: http://example.org/baz/";
     for src in ["ttl", "owl", "obo"] {
         let input = format!("obo-prefixes.{src}");
-        let out = format!("obo-prefixes-{src}.obo");
         let plain = fixture_text(&format!("obo-prefixes.{src}.out.obo"));
         for args in [&[][..], &["--add-prefixes", context], &["--add-prefix", baz], &["--clean-obo", "strict"]] {
-            assert_eq!(convert_fixture(&input, &out, args), plain, "{src} {args:?}");
+            assert_eq!(convert_fixture_to_obo_as_robot_with(&input, args), plain, "{src} {args:?}");
         }
         assert_eq!(
-            convert_fixture(&input, &out, &["--add-prefixes", context, "--clean-obo", "strict"]),
+            convert_fixture_to_obo_as_robot_with(&input, &["--add-prefixes", context, "--clean-obo", "strict"]),
             fixture_text(&format!("obo-prefixes.{src}.add-prefixes-clean.obo")),
             "{src}"
         );
         assert_eq!(
-            convert_fixture(&input, &out, &["--add-prefix", baz, "--clean-obo", "strict"]),
+            convert_fixture_to_obo_as_robot_with(&input, &["--add-prefix", baz, "--clean-obo", "strict"]),
             fixture_text(&format!("obo-prefixes.{src}.add-prefix-clean.obo")),
             "{src}"
         );
@@ -6600,11 +6626,20 @@ fn an_import_is_numbered_where_its_importer_names_it() {
 /// Check what `command`, with the options it is given after its name, writes of
 /// each input under `tests/fixtures/DIR` against the file recorded for it there.
 fn assert_fixture_writes(dir: &str, cases: &[(&str, &str, &str)]) {
+    assert_writes(bin, dir, cases);
+}
+
+/// The same, for OBO files recorded from a tool of ODK 1.7, by a build that follows it.
+fn assert_fixture_writes_as_odk_1_7(dir: &str, cases: &[(&str, &str, &str)]) {
+    assert_writes(bin_as_odk_1_7, dir, cases);
+}
+
+fn assert_writes(om: fn() -> std::process::Command, dir: &str, cases: &[(&str, &str, &str)]) {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(dir);
     let mut wrong = Vec::new();
     for (command, input, expected) in cases {
         let out = tmp(&format!("{}-{}", dir.file_name().unwrap().to_string_lossy(), expected.replace('/', "-")));
-        let run = bin().args(command.split(' ')).arg("-i").arg(dir.join(input)).arg("-o").arg(&out).output().unwrap();
+        let run = om().args(command.split(' ')).arg("-i").arg(dir.join(input)).arg("-o").arg(&out).output().unwrap();
         assert!(run.status.success(), "{command} {input}: {}", String::from_utf8_lossy(&run.stderr));
         let written = std::fs::read_to_string(&out).unwrap();
         if written == std::fs::read_to_string(dir.join(expected)).unwrap() {
@@ -6638,7 +6673,7 @@ fn a_relaxed_superclass_is_one_node_with_the_conjunct_it_is_made_of() {
 /// (`scripts/gen_obo_idspaces_fixture.sh`).
 #[test]
 fn a_namespace_that_goes_on_from_a_vocabulary_has_an_idspace() {
-    assert_fixture_writes("obo-idspaces", &[("convert", "prefixes.ofn", "prefixes.robot.obo")]);
+    assert_fixture_writes_as_odk_1_7("obo-idspaces", &[("convert", "prefixes.ofn", "prefixes.robot.obo")]);
 }
 
 /// Twelve things of an OBO frame, as ROBOT 1.9.11 writes them
@@ -6661,7 +6696,7 @@ fn a_namespace_that_goes_on_from_a_vocabulary_has_an_idspace() {
 /// before 1.7 make that set with room for one more.
 #[test]
 fn a_frame_has_the_clauses_of_every_tag_in_order() {
-    assert_fixture_writes(
+    assert_fixture_writes_as_odk_1_7(
         "obo-frame-clauses",
         &[
             ("convert --check false", "tags.ofn", "tags.robot.obo"),
@@ -6718,7 +6753,7 @@ fn a_merged_term_keeps_every_replacement() {
 /// (`scripts/gen_clean_obo_fixture.sh`).
 #[test]
 fn a_cleaned_document_keeps_the_first_text_in_the_natural_order() {
-    assert_fixture_writes(
+    assert_fixture_writes_as_odk_1_7(
         "clean-obo",
         &[
             ("convert --check false --clean-obo strict", "several-texts.ofn", "several-texts.ofn.strict.obo"),
@@ -6847,8 +6882,13 @@ fn an_id_with_a_brace_is_escaped_where_a_clause_names_it() {
         "obo-escaped-ids",
         &[
             ("convert", "braces.ofn", "braces.robot.obo"),
-            ("convert", "escaped.obo", "escaped.robot.obo"),
             ("convert", "escaped.obo", "escaped.robot.ofn"),
+        ],
+    );
+    assert_fixture_writes_as_odk_1_7(
+        "obo-escaped-ids",
+        &[
+            ("convert", "escaped.obo", "escaped.robot.obo"),
         ],
     );
 }
@@ -6917,8 +6957,13 @@ fn an_obo_document_keeps_its_ids_from_the_obo_document_it_imports() {
         "nested-documents",
         &[
             ("convert", "root.obo", "root.convert.robot.ofn"),
-            ("convert", "root.obo", "root.convert.robot.obo"),
             ("merge", "root.obo", "root.merge.robot.ofn"),
+        ],
+    );
+    assert_fixture_writes_as_odk_1_7(
+        "nested-documents",
+        &[
+            ("convert", "root.obo", "root.convert.robot.obo"),
             ("merge", "root.obo", "root.merge.robot.obo"),
         ],
     );
@@ -7038,8 +7083,13 @@ fn a_bare_name_in_obo_is_one_property() {
         &[
             ("convert", "names.obo", "names.robot.ofn"),
             ("convert", "first-use.obo", "first-use.robot.ofn"),
-            ("convert --check false", "first-use.obo", "first-use.robot.obo"),
             ("convert", "tagged-subsets.obo", "tagged-subsets.robot.obo"),
+        ],
+    );
+    assert_fixture_writes_as_odk_1_7(
+        "obo-names",
+        &[
+            ("convert --check false", "first-use.obo", "first-use.robot.obo"),
         ],
     );
 }
@@ -7289,6 +7339,11 @@ fn logical_definitions_are_under_the_view_relation_of_their_document() {
             ("convert", "relation.obo", "relation.robot.ofn"),
             ("convert", "relation.obo", "relation.robot.obo"),
             ("convert", "three-operands.obo", "three-operands.robot.obo"),
+        ],
+    );
+    assert_fixture_writes_as_odk_1_7(
+        "obo-view-relation",
+        &[
             ("convert --check false", "definitions.ofn", "definitions.robot.obo"),
         ],
     );
@@ -7300,7 +7355,7 @@ fn logical_definitions_are_under_the_view_relation_of_their_document() {
 fn a_definition_the_view_relation_leaves_out_is_reported() {
     let out = tmp("view-relation-report.obo");
     let input = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/obo-view-relation/definitions.ofn");
-    let run = bin().args(["convert", "--check", "false", "-i"]).arg(input).arg("-o").arg(&out).output().unwrap();
+    let run = bin_as_odk_1_7().args(["convert", "--check", "false", "-i"]).arg(input).arg("-o").arg(&out).output().unwrap();
     let said = String::from_utf8_lossy(&run.stderr);
     assert!(
         said.contains("logical-definition-view-relation: has_part") && said.contains("1 are left out of the file: D:1"),
@@ -7321,11 +7376,16 @@ fn every_clause_of_an_obo_frame_is_read() {
         "obo-clauses",
         &[
             ("convert", "clauses.obo", "clauses.robot.ofn"),
-            ("convert --check false", "clauses.obo", "clauses.robot.obo"),
             ("convert", "alternate-ids.obo", "alternate-ids.robot.ofn"),
             ("convert", "alternate-ids.obo", "alternate-ids.robot.obo"),
             ("convert", "not-utf-8.obo", "not-utf-8.robot.ofn"),
             ("convert", "not-utf-8.obo", "not-utf-8.robot.obo"),
+        ],
+    );
+    assert_fixture_writes_as_odk_1_7(
+        "obo-clauses",
+        &[
+            ("convert --check false", "clauses.obo", "clauses.robot.obo"),
         ],
     );
 }
@@ -8512,7 +8572,7 @@ fn reifications_of_ontology_annotations_are_read_as_robot_reads_them() {
     for name in ["rdf-header-reifications", "rdf-header-typed-reifications"] {
         for ext in ["ofn", "owl", "ttl", "owx", "omn", "obo", "json"] {
             assert_eq!(
-                convert_fixture(&format!("{name}.rdf"), &format!("{name}.{ext}"), &[]),
+                convert_fixture_as_recorded(&format!("{name}.rdf"), &format!("{name}.{ext}"), &[]),
                 fixture_text(&format!("{name}.robot.{ext}")),
                 "{name}.{ext}"
             );
@@ -8520,7 +8580,7 @@ fn reifications_of_ontology_annotations_are_read_as_robot_reads_them() {
     }
     for ext in ["ofn", "owl", "ttl"] {
         assert_eq!(
-            convert_fixture("turtle-header-reifications.ttl", &format!("turtle-header-reifications.{ext}"), &[]),
+            convert_fixture_as_recorded("turtle-header-reifications.ttl", &format!("turtle-header-reifications.{ext}"), &[]),
             fixture_text(&format!("turtle-header-reifications.robot.{ext}")),
             "{ext}"
         );
@@ -8550,10 +8610,21 @@ fn an_ontology_holds_the_annotations_robot_holds_of_those_it_is_given() {
             "{ext}"
         );
     }
-    assert_eq!(
-        convert_fixture("obo-header-duplicates.obo", "obo-header-duplicates.ofn", &[]),
-        fixture_text("obo-header-duplicates.robot.ofn")
-    );
+    // ROBOT passes over an annotation of the ontology that `owl-axioms:` states.
+    let out = tmp("obo-header-duplicates.ofn");
+    let run = bin_as_odk_1_7()
+        .args(["convert", "-i"])
+        .arg(robot_fixture("obo-header-duplicates.obo"))
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text("obo-header-duplicates.robot.ofn"));
+    let _ = std::fs::remove_file(&out);
+    let read = convert_fixture("obo-header-duplicates.obo", "obo-header-duplicates-read.ofn", &[]);
+    assert_eq!(read.replace("Annotation(rdfs:comment \"z\")\n", ""), fixture_text("obo-header-duplicates.robot.ofn"));
+    assert!(read.contains("\nAnnotation(rdfs:comment \"z\")\n"), "{read}");
 
     let annotated = tmp("ontology-annotation-duplicates-annotated.ofn");
     let run = bin()
@@ -9484,14 +9555,14 @@ fn keys_on_anonymous_classes_are_read_and_written_as_robot_does() {
     let name = "rdf-anonymous-keys";
     for ext in ["ofn", "owl", "ttl", "owx", "omn", "obo", "json"] {
         assert_eq!(
-            convert_fixture(&format!("{name}.ttl"), &format!("{name}.{ext}"), &[]),
+            convert_fixture_as_recorded(&format!("{name}.ttl"), &format!("{name}.{ext}"), &[]),
             fixture_text(&format!("{name}.robot.{ext}")),
             "{ext}"
         );
     }
     for ext in ["owl", "ttl"] {
         let src = format!("{name}.robot.{ext}");
-        assert_eq!(convert_fixture(&src, &format!("{src}.ofn"), &[]), fixture_text(&format!("{name}.robot.ofn")), "{src}");
+        assert_eq!(convert_fixture_as_recorded(&src, &format!("{src}.ofn"), &[]), fixture_text(&format!("{name}.robot.ofn")), "{src}");
     }
 }
 
@@ -9500,7 +9571,7 @@ fn keys_on_anonymous_classes_are_read_and_written_as_robot_does() {
 /// definitions, and a disjointness of object properties with an inverse member.
 #[test]
 fn obo_carries_every_untranslatable_axiom_in_owl_axioms() {
-    assert_eq!(convert_fixture("obo-owl-axioms.ofn", "obo-owl-axioms.obo", &[]), fixture_text("obo-owl-axioms.obo"));
+    assert_eq!(convert_fixture_to_obo_as_robot("obo-owl-axioms.ofn"), fixture_text("obo-owl-axioms.obo"));
 }
 
 /// Classes defined twice, over has-values, one-ofs, data restrictions, unions,
@@ -9513,7 +9584,7 @@ fn obo_carries_every_untranslatable_axiom_in_owl_axioms() {
 #[test]
 fn classes_defined_twice_are_written_as_robot_writes_them_in_obo() {
     assert_eq!(
-        convert_fixture("obo-two-definitions.ofn", "obo-two-definitions.obo", &[]),
+        convert_fixture_to_obo_as_robot("obo-two-definitions.ofn"),
         fixture_text("obo-two-definitions.obo")
     );
 }
@@ -9527,7 +9598,7 @@ fn classes_defined_twice_are_written_as_robot_writes_them_in_obo() {
 #[test]
 fn a_class_whose_axioms_have_no_clause_keeps_its_frame() {
     assert_eq!(
-        convert_fixture("obo-empty-frames.ofn", "obo-empty-frames.obo", &[]),
+        convert_fixture_to_obo_as_robot("obo-empty-frames.ofn"),
         fixture_text("obo-empty-frames.obo")
     );
 }
@@ -9551,7 +9622,7 @@ fn a_relationship_through_an_inverse_property_is_not_written_as_obo() {
     )
     .unwrap();
     let out = tmp("obo-inverse-relationship.obo");
-    let run = bin().args(["convert", "-i"]).arg(&src).arg("-o").arg(&out).output().unwrap();
+    let run = bin_as_odk_1_7().args(["convert", "-i"]).arg(&src).arg("-o").arg(&out).output().unwrap();
     let _ = std::fs::remove_file(&src);
     let stderr = String::from_utf8_lossy(&run.stderr);
     assert!(!run.status.success(), "{stderr}");
@@ -9566,7 +9637,7 @@ fn a_relationship_through_an_inverse_property_is_not_written_as_obo() {
 #[test]
 fn obo_translates_property_equivalence_and_disjointness_as_robot_does() {
     assert_eq!(
-        convert_fixture("obo-property-axioms.ofn", "obo-property-axioms.obo", &[]),
+        convert_fixture_to_obo_as_robot("obo-property-axioms.ofn"),
         fixture_text("obo-property-axioms.obo")
     );
 }
@@ -9578,6 +9649,15 @@ fn obo_owl_axioms_write_data_restrictions() {
     let clause = |text: &str| text.lines().find(|l| l.starts_with("owl-axioms: ")).map(str::to_string);
     let written = convert_fixture("obo-data-restrictions.ofn", "obo-data-restrictions.obo", &[]);
     assert_eq!(clause(&written), clause(&fixture_text("obo-data-restrictions.obo")));
+}
+
+/// `om convert` a fixture with `args` to `out`, as `bin_for_recorded` has the format.
+fn convert_fixture_as_recorded(src: &str, out: &str, args: &[&str]) -> String {
+    if out.ends_with(".obo") {
+        convert_fixture_to_obo_as_robot_with(src, args)
+    } else {
+        convert_fixture(src, out, args)
+    }
 }
 
 /// `om convert` a fixture to OBO as ROBOT 1.9.11, under ODK 1.6.1, writes it —
@@ -10141,7 +10221,7 @@ fn turtle_types_an_undeclared_annotation_property_after_its_annotations() {
 fn axioms_stated_from_both_ends_are_written_once() {
     for ext in ["ofn", "owl", "obo"] {
         assert_eq!(
-            convert_fixture("symmetric-pairs.owl", &format!("symmetric-pairs-written.{ext}"), &[]),
+            convert_fixture_as_recorded("symmetric-pairs.owl", &format!("symmetric-pairs-written.{ext}"), &[]),
             fixture_text(&format!("symmetric-pairs.robot.{ext}")),
             "{ext}"
         );
@@ -10761,9 +10841,10 @@ fn an_rdfxml_documents_prefixes_are_its_entities_and_every_namespace_declaration
             "{ext}"
         );
     }
-    // The individual is an `[Instance]` frame, which ROBOT does not write.
-    let obo = convert_fixture("rdf-declared-prefixes.rdf", "rdf-declared-prefixes.obo", &[]);
-    assert_eq!(obo.split("[Instance]").next().unwrap(), fixture_text("rdf-declared-prefixes.robot.obo"));
+    assert_eq!(
+        convert_fixture_to_obo_as_robot("rdf-declared-prefixes.rdf"),
+        fixture_text("rdf-declared-prefixes.robot.obo")
+    );
 }
 
 /// An inverse-properties axiom relates a pair, not an ordered couple:
@@ -11396,7 +11477,7 @@ fn axioms_and_operands_are_ordered_as_robot_orders_them() {
     ] {
         for ext in exts {
             let out = tmp(&format!("{name}.{ext}"));
-            let run = bin()
+            let run = bin_for_recorded(ext)
                 .args(["convert", "-i"])
                 .arg(robot_fixture(&format!("{name}.ofn")))
                 .arg("-o")
@@ -15896,7 +15977,7 @@ fn a_module_without_individuals_declares_none_to_a_later_command() {
         ("included.ofn", "BOT", "include", &gone),
     ] {
         let out = tmp(&format!("module-individuals-{file}"));
-        let run = bin()
+        let run = bin_for_recorded(file)
             .args(["extract", "-i"])
             .arg(dir.join("members.ofn"))
             .args(["--method", method, "--term", "http://example.org/m#Final", "--term", "http://example.org/m#Report"])
@@ -16828,8 +16909,6 @@ fn select_star_has_the_columns_in_the_order_the_query_names_them() {
 
 /// What a build that follows ODK 1.6 has ahead of each of its commands.
 const ODK_1_6: [&str; 2] = ["__emulate-robot-version=1.9.8", "__emulate-odk-version=1.6.0"];
-/// What one that follows ODK 1.7 has.
-const ODK_1_7: [&str; 2] = ["__emulate-robot-version=1.9.11", "__emulate-odk-version=1.7.0"];
 
 /// `om arq --results tsv` writes the variables whether or not there is a row, and
 /// a number or a boolean bare where Turtle has it so. The expected tables are Jena
@@ -18656,7 +18735,7 @@ fn owltools_writes_each_format_with_its_own_prefixes() {
     ] {
         let out = tmp(&format!("owltools-formats.{ending}"));
         let run =
-            bin().arg("owltools").arg(dir.join("root.ofn")).args(options.split(' ')).arg(&out).output().unwrap();
+            bin_for_recorded(ending).arg("owltools").arg(dir.join("root.ofn")).args(options.split(' ')).arg(&out).output().unwrap();
         assert!(run.status.success(), "{options}: {}", String::from_utf8_lossy(&run.stderr));
         let written = std::fs::read_to_string(&out).unwrap();
         if written == std::fs::read_to_string(dir.join(format!("root.owltools.{ending}"))).unwrap() {
@@ -18702,7 +18781,7 @@ fn owltools_takes_axiom_annotations_off_an_ontology_that_imports() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-merge-imports");
     for (ext, format) in [("obo", ["-f", "obo"].as_slice()), ("owl", &[])] {
         let out = tmp(&format!("unannotated-imports.{ext}"));
-        let run = bin()
+        let run = bin_for_recorded(ext)
             .arg("owltools")
             .arg("--use-catalog")
             .arg(fixtures.join("main.obo"))
@@ -21088,7 +21167,7 @@ fn an_obo_document_comments_the_entities_its_imports_label() {
         ("cleaned", &["convert", "-i", "x.ofn", "--clean-obo", "simple"]),
     ] {
         let out = tmp(&format!("import-labels-{name}.obo"));
-        let run = bin().current_dir(&fixtures).args(args).arg("-o").arg(&out).output().unwrap();
+        let run = bin_as_odk_1_7().current_dir(&fixtures).args(args).arg("-o").arg(&out).output().unwrap();
         assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
         let want = std::fs::read_to_string(fixtures.join(format!("{name}.robot.obo"))).unwrap();
         assert_eq!(std::fs::read_to_string(&out).unwrap(), want, "{name}");
@@ -21322,7 +21401,7 @@ fn declarations_of_undeclared_entities_come_in_the_order_of_a_table_filled_to_it
 /// comments: neither is written.
 #[test]
 fn an_obo_file_names_its_ontology_without_the_obo_base_and_checks_only_frames() {
-    assert_eq!(convert_fixture("obo-names.ofn", "obo-names.obo", &[]), fixture_text("obo-names.robot.obo"));
+    assert_eq!(convert_fixture_to_obo_as_robot("obo-names.ofn"), fixture_text("obo-names.robot.obo"));
 }
 
 /// `owltools` reads an OBO document and writes RDF/XML and OBO in the profile
@@ -21338,7 +21417,7 @@ fn owltools_reads_and_writes_in_its_own_profile() {
     for (source, name) in [("ids.obo", "ids"), ("strings.ofn", "strings"), ("prefixes.ofn", "prefixes")] {
         for (format, extension) in [(&[][..], "owl"), (&["-f", "obo"], "obo")] {
             let out = tmp(&format!("owltools-profile-{name}.{extension}"));
-            let run = bin().arg("owltools").arg(fixtures.join(source)).arg("-o").args(format).arg(&out).output().unwrap();
+            let run = bin_for_recorded(extension).arg("owltools").arg(fixtures.join(source)).arg("-o").args(format).arg(&out).output().unwrap();
             assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
             assert_eq!(
                 std::fs::read_to_string(&out).unwrap(),
@@ -21403,7 +21482,7 @@ fn owltools_tells_a_plain_literal_from_a_string() {
     ] {
         let out = tmp(&format!("owltools-literals-{source}.{format}"));
         let run =
-            bin().arg("owltools").arg(fixtures.join(source)).args(["-o", "-f", format]).arg(&out).output().unwrap();
+            bin_for_recorded(format).arg("owltools").arg(fixtures.join(source)).args(["-o", "-f", format]).arg(&out).output().unwrap();
         assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
         let expected = fixtures.join(source).with_extension(format!("owltools.{format}"));
         assert_eq!(
@@ -21420,7 +21499,7 @@ fn owltools_tells_a_plain_literal_from_a_string() {
 fn owltools_in(folder: &str, args: &[&str]) -> String {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(folder);
     let out = tmp(&format!("{folder}-{}", args.last().unwrap()));
-    let run = bin()
+    let run = bin_for_recorded(args.last().unwrap())
         .current_dir(fixtures)
         .arg("owltools")
         .args(&args[..args.len() - 1])
@@ -21648,7 +21727,7 @@ fn owltools_binds_dc_for_a_manchester_source() {
 fn an_obo_file_orders_and_qualifies_the_clauses_of_one_text() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-profile");
     let out = tmp("clauses.robot.obo");
-    let run = bin()
+    let run = bin_as_odk_1_7()
         .args(["convert", "--check", "false", "-i"])
         .arg(fixtures.join("clauses.ofn"))
         .arg("-o")
@@ -21670,7 +21749,7 @@ fn an_obo_file_orders_and_qualifies_the_clauses_of_one_text() {
 #[test]
 fn an_obo_file_names_a_property_by_the_first_of_its_shorthands() {
     assert_eq!(
-        convert_fixture("obo-several-shorthands.ofn", "obo-several-shorthands.obo", &["--check", "false"]),
+        convert_fixture_to_obo_as_robot_with("obo-several-shorthands.ofn", &["--check", "false"]),
         fixture_text("obo-several-shorthands.robot.obo")
     );
 }
@@ -21685,7 +21764,7 @@ fn an_obo_file_names_a_property_by_the_first_of_its_shorthands() {
 fn an_obo_file_names_what_only_its_imports_label() {
     let catalog = robot_fixture("closure-names-catalog.xml");
     let args = ["--catalog", catalog.to_str().unwrap()];
-    assert_eq!(convert_fixture("closure-names.ofn", "closure-names.obo", &args), fixture_text("closure-names.robot.obo"));
+    assert_eq!(convert_fixture_to_obo_as_robot_with("closure-names.ofn", &args), fixture_text("closure-names.robot.obo"));
 }
 
 /// `owltools --ontology-to-markdown` writes a page for each class and property of the
@@ -21831,9 +21910,10 @@ fn owltools_operation(name: &str, line: &str) -> (std::process::Output, std::pat
             std::fs::copy(file.path(), dir.join(file.file_name())).unwrap();
         }
     }
+    let emulation: &[&str] = if name.ends_with(".obo") { &ODK_1_7 } else { &[] };
     let ran = std::process::Command::new("sh")
         .arg("-c")
-        .arg(format!("\"$OM\" owltools {}", line.replace("OUT", name)))
+        .arg(format!("\"$OM\" {} owltools {}", emulation.join(" "), line.replace("OUT", name)))
         .env("OM", env!("CARGO_BIN_EXE_om"))
         .current_dir(&dir)
         .output()
@@ -21923,7 +22003,7 @@ fn owltools_lists_the_cross_references_to_each_database() {
 fn owltools_extracts_the_class_graph() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-mingraph");
     let run = |options: &str, out: &std::path::Path| {
-        bin()
+        bin_for_recorded(&out.to_string_lossy())
             .args(["owltools", "--use-catalog"])
             .arg(fixtures.join("root.ofn"))
             .args(options.split_whitespace())
@@ -21986,7 +22066,7 @@ fn owltools_extracts_the_class_graph() {
 fn owltools_removes_the_classes_and_the_annotations_of_an_ontology() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-remove-tbox");
     let run = |source: &str, options: &[&str], out: &std::path::Path| {
-        bin().arg("owltools").arg(fixtures.join(source)).args(options).arg(out).output().unwrap()
+        bin_for_recorded(&out.to_string_lossy()).arg("owltools").arg(fixtures.join(source)).args(options).arg(out).output().unwrap()
     };
     let chado = "--merge-imports-closure --remove-tbox --remove-annotation-assertions -r -l -s -d \
                  --remove-dangling --set-ontology-id http://purl.obolibrary.org/obo/x/chado.obo -o -f obo";

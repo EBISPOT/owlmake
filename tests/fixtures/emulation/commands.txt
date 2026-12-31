@@ -42,3 +42,32 @@
 1.6 1.6.1 1.7|at-most-defined.ofn|robot relax -i at-most.ofn -o at-most-defined.ofn
 1.6 1.6.1 1.7|commented-twice.ofn|robot annotate -i only-below.ofn --axiom-annotation rdfs:comment new --axiom-annotation rdfs:comment newer -o commented-twice.ofn
 1.6 1.6.1 1.7|commented-thrice.ofn|robot annotate -i only-below.ofn --axiom-annotation rdfs:comment new rdfs:comment --axiom-annotation newer rdfs:comment newest -o commented-thrice.ofn
+1.6 1.6.1 1.7|obo-two-definitions.obo|robot convert -i obo-two-definitions.ofn -o obo-two-definitions.obo
+1.6 1.6.1 1.7|obo-definition-obo-cannot-state.obo|robot convert -i obo-definition-obo-cannot-state.ofn -o obo-definition-obo-cannot-state.obo
+1.6 1.6.1 1.7|obo-inverse.obo|robot convert -i obo-inverse.ofn -o obo-inverse.obo
+1.6 1.6.1 1.7|obo-inverse-range.obo|robot convert -i obo-inverse-range.ofn -o obo-inverse-range.obo
+1.6 1.6.1 1.7|obo-inverse-definition.obo|robot convert -i obo-inverse-definition.ofn -o obo-inverse-definition.obo
+1.6 1.6.1 1.7|obo-equal-relations.obo|robot convert -i obo-equal-relations.ofn -o obo-equal-relations.obo
+1.6 1.6.1 1.7|obo-disjoint-relations.obo|robot convert -i obo-disjoint-relations.ofn -o obo-disjoint-relations.obo
+1.6 1.6.1 1.7|obo-domain.obo|robot convert -i obo-domain.ofn -o obo-domain.obo
+1.6 1.6.1 1.7|obo-view-other-form.obo|robot convert -i obo-view-other-form.ofn -o obo-view-other-form.obo
+1.6 1.6.1 1.7|obo-view-other-relation.obo|robot convert -i obo-view-other-relation.ofn -o obo-view-other-relation.obo
+1.6 1.6.1 1.7|obo-one-name-two-classes.obo|robot convert -i obo-one-name-two-classes.ofn -o obo-one-name-two-classes.obo
+1.6 1.6.1 1.7|obo-other-namespace.obo|robot convert -i obo-other-namespace.ofn -o obo-other-namespace.obo
+1.6 1.6.1 1.7|obo-shorthand.obo|robot convert -i obo-shorthand.ofn -o obo-shorthand.obo
+1.6 1.6.1 1.7|obo-subset.obo|robot convert -i obo-subset.ofn -o obo-subset.obo
+1.6 1.6.1 1.7|obo-see-also.obo|robot convert -i obo-see-also.ofn -o obo-see-also.obo
+1.6 1.6.1 1.7|obo-exclamation-mark.obo|robot convert -i obo-exclamation-mark.ofn -o obo-exclamation-mark.obo
+1.6 1.6.1 1.7|obo-other-subjects.obo|robot convert -i obo-other-subjects.ofn -o obo-other-subjects.obo
+1.6 1.6.1 1.7|obo-unnamed-value.obo|robot convert -i obo-unnamed-value.ofn -o obo-unnamed-value.obo
+1.6 1.6.1 1.7|obo-unnamed-value-header.obo|robot convert -i obo-unnamed-value-header.ofn -o obo-unnamed-value-header.obo
+1.6 1.6.1 1.7|obo-annotated-annotation.obo|robot convert -i obo-annotated-annotation.ofn -o obo-annotated-annotation.obo
+1.6 1.6.1 1.7|obo-language.obo|robot convert -i obo-language.ofn -o obo-language.obo
+1.6 1.6.1 1.7|obo-address-for-text.obo|robot convert -i obo-address-for-text.ofn -o obo-address-for-text.obo
+1.6 1.6.1 1.7|obo-unread-values.obo|robot convert -i obo-unread-values.ofn -o obo-unread-values.obo
+1.6 1.6.1 1.7|obo-only-declared.obo|robot convert -i obo-only-declared.ofn -o obo-only-declared.obo
+1.6 1.6.1 1.7|obo-only-in-an-and.obo|robot convert -i obo-only-in-an-and.ofn -o obo-only-in-an-and.obo
+1.6 1.6.1 1.7|obo-only-and-some.obo|robot convert -i obo-only-and-some.ofn -o obo-only-and-some.obo
+1.6 1.6.1 1.7|obo-names-of-lines.obo|robot convert -i obo-names-of-lines.ofn -o obo-names-of-lines.obo
+1.6 1.6.1 1.7|obo-address-without-id.obo|robot convert -i obo-address-without-id.ofn -o obo-address-without-id.obo
+1.6 1.6.1 1.7|obo-axioms-of-lines.ofn|robot convert -i obo-axioms-of-lines.obo -o obo-axioms-of-lines.ofn
