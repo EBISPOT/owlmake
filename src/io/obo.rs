@@ -33,9 +33,11 @@ use crate::model::{default_prefixes, Model};
 use crate::io::natural_order::NaturalOrder;
 use crate::owlapi_hash::axiom_annotations_hash;
 
+mod namespaces;
 mod said;
 mod unsaid;
 
+use namespaces::Namespaces;
 use said::Axiom;
 use unsaid::Unsaid;
 
@@ -203,7 +205,8 @@ thread_local! {
 ///
 ///  * `replaced_by:` and `consider:` give the id they hold, a string, and not
 ///    the IRI of what it names;
-///  * `idspace:` lines bind nothing;
+///  * `idspace:` lines bind nothing, in a build that reproduces it
+///    ([`Behaviour::IdspacesNameNothing`]);
 ///  * an `owl:`, `rdf:`, `rdfs:` or `xsd:` id names what any other prefix does,
 ///    in a build that reproduces it ([`Behaviour::VocabularyIdsLoseTheAddress`]);
 ///  * an id whose local part holds a `_` is `PREFIX#_LOCAL` under the OBO base;
@@ -224,6 +227,11 @@ fn reads_456() -> bool {
 /// Whether an `owl:`, `rdf:`, `rdfs:` or `xsd:` id is read as the term of that vocabulary.
 fn reads_vocabulary_ids() -> bool {
     !(reads_456() && Behaviour::VocabularyIdsLoseTheAddress.is_reproduced())
+}
+
+/// Whether an `idspace:` line says what its prefix stands for.
+fn reads_idspaces() -> bool {
+    !(reads_456() && Behaviour::IdspacesNameNothing.is_reproduced())
 }
 
 /// `prop`, recorded as introduced by a tag of the document being parsed.
@@ -252,12 +260,12 @@ fn expand_curie(id: &str) -> String {
         return iri;
     }
     match id.split_once(':') {
-        Some((pre, local)) if local.contains('_') && reads_456() => {
-            format!("{OBO_BASE}{pre}#_{}", url_encode_local(local))
-        }
         Some((pre, local)) => {
             if let Some(ns) = document(|d| d.id_spaces.get(pre).cloned()) {
                 return format!("{ns}{local}");
+            }
+            if local.contains('_') && reads_456() {
+                return format!("{OBO_BASE}{pre}#_{}", url_encode_local(local));
             }
             expand_obo_id(id)
         }
@@ -332,6 +340,14 @@ fn vocabulary_iri(id: &str) -> Option<String> {
     };
     terms.contains(&local).then(|| format!("{ns}{local}"))
 }
+
+/// The prefixes and the namespaces of the vocabularies whose terms have ids of their own.
+const VOCABULARIES: [(&str, &str); 4] = [
+    ("owl", "http://www.w3.org/2002/07/owl#"),
+    ("rdfs", "http://www.w3.org/2000/01/rdf-schema#"),
+    ("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#"),
+    ("xsd", "http://www.w3.org/2001/XMLSchema#"),
+];
 
 /// The terms of the OWL namespace an id names by their prefixed name: the RDF
 /// vocabulary, the datatypes and the OWL/XML element names.
@@ -1182,7 +1198,7 @@ fn read<R: BufRead>(reader: R, written: bool) -> Result<(SetOntology<RcStr>, Vec
             let xrefs = st.all("xref").filter_map(|x| Cursor::new(x).xref_id().ok()).filter(|x| !x.is_empty());
             d.typedef_xrefs.entry(id.to_string()).or_default().extend(xrefs);
         }
-        for line in header.all("idspace").into_iter().filter(|_| !reads_456()) {
+        for line in header.all("idspace").filter(|_| reads_idspaces()) {
             let mut it = line.split_whitespace();
             if let (Some(prefix), Some(ns)) = (it.next(), it.next()) {
                 d.id_spaces.insert(prefix.to_string(), ns.to_string());
@@ -3194,6 +3210,8 @@ const IAO_EXPAND_ASSERTION_TO: &str = "http://purl.obolibrary.org/obo/IAO_000042
 struct Ctx {
     /// (prefix, namespace), longest namespace first so the most specific wins.
     idspaces: Vec<(String, String)>,
+    /// The prefixes the document declares beside these, for its own terms.
+    namespaces: Namespaces,
     /// The ontology's `default-namespace` (oboInOwl:default-namespace), if any. A
     /// term/typedef whose own `namespace:` equals it is written WITHOUT the tag —
     /// `namespace:` is emitted only when it differs from the default.
@@ -3421,6 +3439,7 @@ impl Ctx {
         });
         Ctx {
             idspaces,
+            namespaces: Namespaces::default(),
             default_namespace,
             shorthands,
             properties,
@@ -3438,7 +3457,8 @@ impl Ctx {
     /// Have every id be one a reader of the document takes for its address, and make
     /// [`DOCUMENT`] say what the reader goes by: the document's prefixes, its name, the names
     /// of its tags and qualifiers, and the `xref:`s of the relations whose ids are shorthands.
-    /// A shorthand no `xref:` explains is no id.
+    /// A shorthand no `xref:` explains is no id. A namespace whose short ids name something
+    /// else gets a prefix of the document's ([`namespaces`]).
     fn read_back(&mut self, model: &Model) {
         self.reads_back = true;
         let ontology = model.ont.iter().find_map(|ac| match &ac.component {
@@ -3480,11 +3500,15 @@ impl Ctx {
                 }
             }
         }
+        let mut namespaces = Namespaces::of_the_source(model);
         document(|d| {
-            d.id_spaces = self.idspaces.iter().cloned().collect();
+            d.id_spaces = self.idspaces.iter().cloned().chain(namespaces.lines()).collect();
             d.default_id_space = format!("{OBO_BASE}{}#", ontology.unwrap_or_default());
             d.first_uses = tags;
         });
+        namespaces.declare_those_of(self, model);
+        document(|d| d.id_spaces.extend(namespaces.lines()));
+        self.namespaces = namespaces;
         let ids = |mut xrefs: Vec<String>| -> Vec<String> {
             xrefs.sort_by_cached_key(|xref| (fold(xref), xref.clone()));
             xrefs.iter().filter_map(|xref| Some(xref.split_whitespace().next()?.to_string())).collect()
@@ -3512,7 +3536,7 @@ impl Ctx {
                 self.renamed_by_xref.insert(iri.to_string());
                 of_it.retain(|xref| !names_relation_of_ro(xref));
             }
-            let id = self.short_id(iri);
+            let id = self.namespaces.id(iri).unwrap_or_else(|| self.short_id(iri));
             document(|d| {
                 d.typedef_xrefs.insert(iri.to_string(), of_it.clone());
                 d.typedef_xrefs.entry(id).or_insert(of_it);
@@ -3521,24 +3545,32 @@ impl Ctx {
     }
 
     /// The id of an address: the short one, in a document whose ids read back only where it
-    /// does ([`Ctx::read_back`]). Any other address stands in full, but for a term of the
-    /// OWL, RDF, RDFS and XML Schema vocabularies.
+    /// does ([`Ctx::read_back`]). Any other address stands in full, but for one in a namespace
+    /// the document declares ([`namespaces`]) and a term of the OWL, RDF, RDFS and XML Schema
+    /// vocabularies.
     fn id(&self, iri: &str) -> String {
         let short = self.short_id(iri);
-        if !self.reads_back || reads_as(&short, iri) {
+        if !self.reads_back {
             return short;
         }
-        for (prefix, ns) in [
-            ("rdfs", "http://www.w3.org/2000/01/rdf-schema#"),
-            ("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#"),
-            ("xsd", "http://www.w3.org/2001/XMLSchema#"),
-        ] {
+        if reads_as(&short, iri) {
+            return short;
+        }
+        if let Some(id) = self.declared_id(iri) {
+            return id;
+        }
+        for (prefix, ns) in VOCABULARIES {
             let term = iri.strip_prefix(ns).map(|local| format!("{prefix}:{local}"));
             if let Some(id) = term.filter(|id| reads_as(id, iri)) {
                 return id;
             }
         }
         if reads_as(iri, iri) { iri.to_string() } else { short }
+    }
+
+    /// The short id of an address in a namespace the document declares for its own terms.
+    fn declared_id(&self, iri: &str) -> Option<String> {
+        self.namespaces.id(iri).filter(|id| reads_as(id, iri))
     }
 
     /// The OBO id for an IRI: a declared idspace prefix first, then OBO 1.4 table
@@ -3640,6 +3672,9 @@ impl Ctx {
     fn expands_to(&self, id: &str, iri: &str) -> bool {
         if id.starts_with("http://") || id.starts_with("https://") {
             return id == iri;
+        }
+        if self.namespaces.prefix_in(id).is_some() {
+            return reads_as(id, iri);
         }
         let declared = id
             .split_once(':')
@@ -4970,6 +5005,11 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
         }
         document = render(model, &ctx, &no_lines, &framed_too)?;
     }
+    for prefix in ctx.namespaces.of_terms() {
+        if !document.has_an_id_of(prefix) {
+            document.header.retain(|clause| clause.tag != "idspace" || clause.key.0 != prefix);
+        }
+    }
     // The `owl-axioms:` clause — OWL functional syntax carrying the axioms OBO has
     // no tag for, escaped as an unquoted value (a tab stays as it is).
     // `--clean-obo drop-untranslatable-axioms` leaves the clause out (see
@@ -5017,6 +5057,13 @@ struct Rendered {
 }
 
 impl Rendered {
+    /// Whether a line of the document, its `idspace:` lines aside, has an id with `prefix`.
+    fn has_an_id_of(&self, prefix: &str) -> bool {
+        let id = regex::bytes::Regex::new(&format!(r"(?-u)(?:^|[^\w.-]){}:", regex::escape(prefix))).unwrap();
+        let mut header = self.header.iter().filter(|clause| clause.tag != "idspace").filter_map(|clause| clause.text.as_ref());
+        header.any(|text| id.is_match(text.as_bytes())) || id.is_match(&self.body)
+    }
+
     fn write_header<W: Write>(&self, writer: &mut W) -> Result<()> {
         let header = &self.header;
         // `format-version` is always 1.2, the version of the document this writer
@@ -5320,7 +5367,11 @@ fn render(
                     true => Some(id.as_str()),
                     false => data.get(&iri).filter(|_| property).and_then(|sd| expanded_shorthand(&id, sd)),
                 };
-                if stands_for.is_some_and(|id| vocabulary_iri(id).unwrap_or_else(|| expand_obo_id(id)) == iri) {
+                let names_it = |id: &str| match ctx.namespaces.prefix_in(id) {
+                    Some(_) => reads_as(id, &iri),
+                    None => vocabulary_iri(id).unwrap_or_else(|| expand_obo_id(id)) == iri,
+                };
+                if stands_for.is_some_and(names_it) {
                     labels.entry(id).or_insert_with(|| name.clone());
                 }
             }
@@ -5525,6 +5576,7 @@ fn render(
         // An OWL source: emit the exact prefix set the document declares.
         crate::io::declared_idspaces(model)
     };
+    idspaces.extend(ctx.namespaces.lines());
     // Header order: case-insensitive by prefix, ties broken by the prefix ASCENDING
     // (so a same-fold pair like `ICD10CM`/`icd10cm` lists uppercase first — the
     // OPPOSITE of the abbreviation tie-break, which prefers the alpha-greatest).
@@ -6810,7 +6862,7 @@ fn record_annotation(
 /// CURIE in a prefix the document declares, for an IRI outside the obo PURL
 /// space (`vocab:ManualMappingCuration` where the header binds `vocab:` to
 /// `https://w3id.org/semapv/vocab/`), and otherwise the identifier
-/// [`iri_identifier`] gives it.
+/// [`iri_identifier`] gives it, or the one it has in a namespace of the document's own.
 fn qualifier_iri_value(ctx: &Ctx, iri: &str) -> String {
     if !iri.starts_with(OBO_BASE) {
         if let Some(curie) = ctx.declared_curie(iri) {
@@ -6819,10 +6871,9 @@ fn qualifier_iri_value(ctx: &Ctx, iri: &str) -> String {
     }
     let id = iri_identifier(iri);
     if !ctx.reads_back || reads_as(&id, iri) {
-        id
-    } else {
-        iri.to_string()
+        return id;
     }
+    ctx.declared_id(iri).unwrap_or_else(|| iri.to_string())
 }
 
 /// The OBO identifier of an IRI by the rows of OBO 1.4's table 5.9.2, with no
