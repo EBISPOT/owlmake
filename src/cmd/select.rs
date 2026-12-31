@@ -96,7 +96,7 @@ fn gather(
     }
     for f in term_files {
         let content =
-            std::fs::read_to_string(f).with_context(|| format!("reading term file {}", f.display()))?;
+            crate::table::text_of(f).with_context(|| format!("reading term file {}", f.display()))?;
         for line in content.lines() {
             let Some(line) = term_line(line) else { continue };
             set.extend(read(line));

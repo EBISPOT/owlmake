@@ -133,6 +133,18 @@ pub fn read_instructions(text: &str, delim: char) -> Result<Vec<Vec<String>>, St
     Ok(records)
 }
 
+/// The text of a file a person writes for a command: a table, a list of terms or a
+/// query. Bytes that are no UTF-8 are read as U+FFFD, and the run says in which line the
+/// first of them stands.
+pub fn text_of(path: &std::path::Path) -> std::io::Result<String> {
+    let bytes = std::fs::read(path)?;
+    Ok(String::from_utf8(bytes).unwrap_or_else(|e| {
+        let line = 1 + e.as_bytes()[..e.utf8_error().valid_up_to()].iter().filter(|&&b| b == b'\n').count();
+        status!("{}: line {line} is not UTF-8: what cannot be read is U+FFFD", path.display());
+        String::from_utf8_lossy(e.as_bytes()).into_owned()
+    }))
+}
+
 /// The delimiter of the table in the file `path`, by the ending of its name in any
 /// case: a comma for `.csv`, a tab for `.tsv` and `.tab`. No other file is a table.
 pub fn delimiter_of(path: &std::path::Path) -> Result<char, String> {

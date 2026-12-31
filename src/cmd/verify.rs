@@ -65,7 +65,7 @@ pub fn step(
 
     let mut total_violations = 0usize;
     for qpath in &args.queries {
-        let sparql = std::fs::read_to_string(qpath)
+        let sparql = crate::table::text_of(qpath)
             .with_context(|| format!("reading query {}", qpath.display()))?;
         // A violation is a row, and only a SELECT gives rows: any other query is no
         // check, whatever it finds.

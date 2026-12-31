@@ -7359,6 +7359,41 @@ fn a_template_is_a_table_by_the_ending_of_its_name() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A byte that is no UTF-8 in a template, a mapping table, a list of terms or a query is
+/// read as U+FFFD, as ROBOT 1.9.5 to 1.9.7 read it, and the run names the file and the line.
+#[test]
+fn a_byte_that_is_not_utf_8_is_read_as_u_fffd() {
+    let dir = tmp("not-utf-8");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let files: [(&str, &[u8]); 5] = [
+        ("in.ofn", b"Prefix(obo:=<http://purl.obolibrary.org/obo/>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+            Ontology(<http://example.org/o>\nDeclaration(Class(obo:X_1))\nDeclaration(Class(obo:X_2))\n\
+            AnnotationAssertion(rdfs:label obo:X_1 \"K\xef\xbf\xbdrm\xef\xbf\xbdn line\")\n)\n"),
+        ("t.tsv", b"ID\tLabel\nID\tLABEL\nobo:X_7\tK\xe1rm\xe1n line\nobo:X_8\tb\xe2\x82c\n"),
+        ("map.tsv", b"Old IRI\tNew IRI\tNew Label\nobo:X_1\tobo:Y_1\tK\xe1rm\xe1n line\n"),
+        ("terms.txt", b"obo:X_1 # K\xe1rm\xe1n line\n"),
+        ("q.rq", b"SELECT ?x WHERE {\n?x ?p \"K\xe1rm\xe1n line\" }\n"),
+    ];
+    for (name, text) in files {
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+    for (line, says, holds, not) in [
+        ("template -t t.tsv -o out.ofn", "t.tsv: line 3", "obo/X_7> \"K\u{fffd}rm\u{fffd}n line\")", "\u{fffd}\u{fffd}"),
+        ("template -t t.tsv -o out.ofn", "t.tsv: line 3", "obo/X_8> \"b\u{fffd}c\")", "\u{fffd}\u{fffd}"),
+        ("rename -i in.ofn --mappings map.tsv -o out.ofn", "map.tsv: line 2", "obo:Y_1 \"K\u{fffd}rm\u{fffd}n line\")", "obo:X_1"),
+        ("filter -i in.ofn --term-file terms.txt -o out.ofn", "terms.txt: line 1", "obo/X_1>))", "obo/X_2"),
+        ("query -i in.ofn --query q.rq out.csv", "q.rq: line 2", "obo/X_1", "obo/X_2"),
+    ] {
+        let run = bin().args(line.split(' ')).current_dir(&dir).output().unwrap();
+        let said = String::from_utf8_lossy(&run.stderr);
+        assert!(run.status.success() && said.contains(says), "{line}: {said}");
+        let made = std::fs::read_to_string(dir.join(line.rsplit(' ').next().unwrap())).unwrap();
+        assert!(made.contains(holds) && !made.contains(not), "{line}: {made}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The format of an output is one of the names `--format` takes, in any case, and an
 /// extension is read as such a name. Another name for one of the formats is refused, as
 /// ROBOT 1.9.10 refuses it.
