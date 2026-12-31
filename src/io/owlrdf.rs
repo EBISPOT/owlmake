@@ -4921,8 +4921,9 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     (OPE::ObjectProperty(a), EdgeObject::Property(OPE::InverseObjectProperty(b))) => {
                         let (a, b) = (a.0.as_ref().to_string(), b.0.as_ref().to_string());
                         let mut node = None;
+                        let owner = if pred == P_SUB_PROPERTY || iri_key(&a) <= iri_key(&b) { &a } else { &b };
+                        let is_lost = *owner != a && Behaviour::RdfLosesAxiomsOfAnInverse.is_reproduced();
                         if annotated(ac) {
-                            let owner = if pred == P_SUB_PROPERTY || iri_key(&a) <= iri_key(&b) { &a } else { &b };
                             let twin = format!("{pred}\u{1}{a}\u{1}{b}");
                             let stated = twin_ids.get(&twin).copied();
                             let id = stated.or_else(|| {
@@ -4951,7 +4952,9 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                                 None => left_out.push(ac),
                             }
                         }
-                        op_edge_inv.entry(a).or_default().push((rank, tag, b, node));
+                        if !is_lost {
+                            op_edge_inv.entry(a).or_default().push((rank, tag, b, node));
+                        }
                     }
                     // An inverse subject is a node of its own: unannotated, a block
                     // of its own after the property it names; annotated, the nested
