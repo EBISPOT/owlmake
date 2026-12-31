@@ -1,0 +1,13 @@
+Prefix(:=<http://x/>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(efo:=<http://www.ebi.ac.uk/efo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Ontology(<http://x/chain.owl>
+
+SubObjectPropertyOf(obo:RO_0004027 :disease_location)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0004027 obo:BFO_0000050) obo:RO_0004027)
+InverseObjectProperties(:disease_location efo:EFO_0000785)
+EquivalentClasses(:HeadDisorder ObjectSomeValuesFrom(:disease_location :Head))
+SubClassOf(:Blepharitis ObjectSomeValuesFrom(obo:RO_0004027 :Eyelid))
+SubClassOf(:Eyelid ObjectSomeValuesFrom(obo:BFO_0000050 :Head))
+)
