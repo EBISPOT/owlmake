@@ -1,0 +1,101 @@
+diff --git a/src/cmd/owltools_ops.rs b/src/cmd/owltools_ops.rs
+index a77d07ef..56952e6b 100644
+--- a/src/cmd/owltools_ops.rs
++++ b/src/cmd/owltools_ops.rs
+@@ -1221,7 +1221,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
+         crate::cmd::set_imports_apart(&mut read);
+         named.push_back((read, other.file()));
+     }
+-    let names = if named.is_empty() { Vec::new() } else { ontology_names(std::iter::once(&model).chain(named.iter().map(|(read, _)| read))) };
++    let (names, imported_names) = ontology_names(std::iter::once(&model).chain(named.iter().map(|(read, _)| read)));
+     let mut names = names.into_iter().skip(1);
+     // The support ontologies, each by what it is called: those named before the first
+     // operation, and each of the others from where the line names it.
+@@ -1478,7 +1478,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
+                 let merged = merge_support_ontologies(model, std::mem::take(&mut support), keep_labels)?;
+                 with_its_imports(merged, &catalog, &opened)?
+             }
+-            OwltoolsAct::MergeImportsClosure => merge_imports_closure(model)?,
++            OwltoolsAct::MergeImportsClosure => merge_imports_closure(model, &imported_names)?,
+             OwltoolsAct::MergeAxiomAnnotations => crate::cmd::repair::repair_with(
+                 model,
+                 &crate::cmd::repair::RepairOptions { merge_axiom_annotations: true, ..Default::default() },
+@@ -1680,18 +1680,19 @@ fn take_profile(model: &mut Model, format: crate::io::Format) {
+ 
+ /// What the run calls each of the ontologies it was given, in the order they were
+ /// read: by its IRI and its version IRI, and one with no IRI by a number,
+-/// `Anonymous-4`.
++/// `Anonymous-4`. With them, what it calls each one they import, by the IRI that is
++/// imported under.
+ ///
+ /// Reading a document takes as many numbers as its syntax needs, and one more in
+ /// functional or Manchester syntax where the ontology has no IRI; the documents it
+ /// imports, those not read before, take theirs after it. An ontology is called by
+ /// the first, second or third of its document's own. An OBO document always gives
+ /// its ontology an IRI.
+-fn ontology_names<'a>(inputs: impl Iterator<Item = &'a Model>) -> Vec<String> {
++fn ontology_names<'a>(inputs: impl Iterator<Item = &'a Model>) -> (Vec<String>, HashMap<String, String>) {
+     use crate::io::Format;
+     let mut taken = 0;
+     let mut read: Vec<crate::model::BannerDoc> = Vec::new();
+-    let mut names = Vec::new();
++    let (mut names, mut imported_names) = (Vec::new(), HashMap::new());
+     for input in inputs {
+         let own = crate::cmd::banner_doc_of(input, true);
+         let imported = input.banner_docs.iter().filter(|doc| !doc.root).cloned();
+@@ -1705,18 +1706,21 @@ fn ontology_names<'a>(inputs: impl Iterator<Item = &'a Model>) -> Vec<String> {
+                 Some(Format::Obo) => (1, 4),
+                 _ => (1, 2),
+             };
+-            if i == 0 {
+-                names.push(match (&doc.iri, doc.syntax) {
+-                    (Some(iri), _) => ontology_name(iri, doc.version.as_deref()),
+-                    (None, Some(Format::Obo)) => ontology_name(OBO_WITH_NO_NAME, None),
+-                    (None, _) => format!("Anonymous-{}", taken + own),
+-                });
++            let name = match (&doc.iri, doc.syntax) {
++                (Some(iri), _) => ontology_name(iri, doc.version.as_deref()),
++                (None, Some(Format::Obo)) => ontology_name(OBO_WITH_NO_NAME, None),
++                (None, _) => format!("Anonymous-{}", taken + own),
++            };
++            match &doc.imported_as {
++                _ if i == 0 => names.push(name),
++                Some(iri) => _ = imported_names.entry(iri.clone()).or_insert(name),
++                None => {}
+             }
+             taken += takes;
+         }
+         read.append(&mut docs);
+     }
+-    names
++    (names, imported_names)
+ }
+ 
+ /// The IRI of an OBO document's ontology where its header has no `ontology:`.
+@@ -1862,8 +1866,9 @@ fn with_its_imports(mut model: Model, catalog: &Catalog, opened: &[Support]) ->
+ 
+ /// `owltools --merge-imports-closure`: what `model`'s imports lent it becomes
+ /// its own, and it imports nothing. A comment on the ontology names each one
+-/// merged, with the number of its axioms.
+-fn merge_imports_closure(mut model: Model) -> Result<Model> {
++/// merged, with the number of its axioms: one with no IRI by the number the run
++/// calls it by, which `names` has by the IRI it is imported under ([`ontology_names`]).
++fn merge_imports_closure(mut model: Model, names: &HashMap<String, String>) -> Result<Model> {
+     if model.import_sources.is_empty() {
+         return Ok(model);
+     }
+@@ -1875,11 +1880,12 @@ fn merge_imports_closure(mut model: Model) -> Result<Model> {
+         };
+         model.imports_changed.give(&source, &mut imported);
+         let (iri, version) = crate::cmd::annotate::ontology_iris(&imported);
+-        let iri = iri.with_context(|| {
++        let name = iri.map(|iri| ontology_name(&iri, version.as_deref())).or_else(|| names.get(&source.iri).cloned());
++        let name = name.with_context(|| {
+             format!("owltools --merge-imports-closure: the import <{}> is an ontology with no IRI", source.iri)
+         })?;
+         comments.push(RDFS_COMMENT.to_string());
+-        comments.push(includes(&imported, &ontology_name(&iri, version.as_deref())));
++        comments.push(includes(&imported, &name));
+     }
+     model.detach_import_closure();
+     crate::cmd::annotate::annotate(model, None, None, &comments, &[], false)

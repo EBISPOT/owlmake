@@ -337,8 +337,17 @@ build (`shell: [bash, -eu, -o, pipefail, -c]`), and every recipe line, branch te
 captured command runs in it. Under `-e` a line that goes on behind a `;` is one step
 that shell runs whole, since what follows a command that fails is the shell's to say.
 What a plan cannot state is refused by name: a shell for one target alone, one known
-only when the build runs, `.ONESHELL`. So is a run whose shell is a program that is no
-shell: `ODK_DEBUG=yes` has every line run by `run-command.sh`, and the plan says so.
+only when the build runs, `.ONESHELL`, a program that is no shell.
+
+The shell may be a script of the repository's: the Gene Ontology's `SHELL=./stamp.sh` times
+each line. What a script does with a line is its own to say, so the plan names it
+(`shell: [./stamp.sh, -c]`) and states every line of a recipe whole, an ontology command too,
+and owlmake carries out no part of one itself: the script is given each, and the `robot` a line
+starts is owlmake's. Every reading of a variable in a recipe is then text a shell runs, so one
+that only recipes read is a run's to give wherever it stands (`ROBOT_ENV='ROBOT_JAVA_ARGS=…'`).
+A target is stated one way, by the shell the plan is written with. A run that has a script for
+its shell where the plan has steps of owlmake's own is refused by name: `ODK_DEBUG=yes`, which
+has every line run by `run-command.sh`, and `SHELL=./stamp.sh` on a command line.
 
 A target whose recipe does not finish is left as make leaves it. A run that is
 interrupted takes the file it was making with it, in every build. A recipe that fails
@@ -398,7 +407,13 @@ import module, the pattern products — are read with their switches on, and the
 plan says under `gating_flags` which they test: whether the engine runs is what a
 run says of the switch. Any other variable the test of such a recipe reads
 (`if [ $(IMP_LARGE) = true ]`) is a branch of the steps of the mirror or the module, and a
-run that turns every step away leaves the file as it was, there or not. In a build that makes any of those, one the configuration
+run that turns every step away leaves the file as it was, there or not. What else such a
+recipe reads is the run's to say as in any other recipe: a command (`$(shell echo $* | tr a-z A-Z)`)
+runs when the recipe is about to run, once for the mirror at hand, and the steps of the mirror
+hold it as a `capture`; a variable the configuration leaves to its caller is a parameter. Where a
+case of one gives a mirror another recipe, the import states the mirror whole for that case
+(`mirror_branches`, with `given`), and where a switch gives it one too, the parameter is held to
+its default. In a build that makes any of those, one the configuration
 gives only a default (`IMP ?= true`), or tests and never assigns, takes its value
 from the environment of a run as well, and is off where nothing gives it one; the
 plan states it under `parameters` too (`switch: true`). In any other build it is a

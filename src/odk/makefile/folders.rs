@@ -264,35 +264,6 @@ impl MakeModel {
         self.files_needed.borrow().iter().any(is_it)
     }
 
-    /// `text`, a recipe line, with each parameter in it at its default, but for the one that is
-    /// the folder of a file a rule needs ([`MakeModel::in_a_folder_of_the_run`]) and those of
-    /// which `stay` says so, in the order the line has them.
-    pub(super) fn settled_but_for_folders(
-        &self,
-        text: &str,
-        stay: &[bool],
-        why: &dyn Fn() -> crate::odk::gate::Structural,
-    ) -> String {
-        let is_a_folder = |word: &str| self.in_a_folder_of_the_run(word).is_some() && self.is_a_file_needed(&self.path_stated(word));
-        let mut stay = stay.iter();
-        let mut out = String::with_capacity(text.len());
-        for (word, blank) in words_with_blanks(text) {
-            let whole = is_a_folder(word);
-            for piece in pieces(word) {
-                match piece {
-                    Piece::Text(text) => out.push_str(text),
-                    Piece::Held(held) => {
-                        let stays = held.kind == HeldKind::Param && stay.next() == Some(&true);
-                        let held = hold(held.kind, &held.key, &held.command);
-                        out.push_str(&if whole || stays { held } else { self.settle_parameters(&held, why) });
-                    }
-                }
-            }
-            out.push_str(blank);
-        }
-        out
-    }
-
     /// Note each of `names`, what a target needs as a plan states it, that a run names.
     pub(in crate::odk) fn note_files_needed<'a>(&self, names: impl Iterator<Item = &'a String>) {
         let of_a_run = names.filter(|name| name.contains(crate::plan::PARAM_REF_OPEN));

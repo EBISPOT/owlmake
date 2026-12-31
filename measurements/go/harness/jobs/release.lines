@@ -1,0 +1,1 @@
+cd src/ontology && make RELEASEDATE="2026-12-31" github-release
