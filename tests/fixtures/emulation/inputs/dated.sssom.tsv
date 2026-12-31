@@ -1,0 +1,12 @@
+#curie_map:
+#  X: http://ex/x/
+#  Y: http://ex/y/
+#  orcid: https://orcid.org/
+#mapping_set_id: http://ex/sets/two
+#license: https://creativecommons.org/publicdomain/zero/1.0/
+#mapping_date: "2025-05-06"
+#creator_id:
+#  - orcid:0000-0009
+subject_id	predicate_id	object_id	mapping_justification	mapping_date	creator_id	subject_source	object_source	mapping_tool
+X:1	skos:exactMatch	Y:1	semapv:ManualMappingCuration	2024-01-02	orcid:0000-0002|orcid:0000-0003	X:s	Y:s	tool
+X:2	skos:exactMatch	Y:2	semapv:ManualMappingCuration	2024-01-03	orcid:0000-0002	X:s	Y:s	tool
