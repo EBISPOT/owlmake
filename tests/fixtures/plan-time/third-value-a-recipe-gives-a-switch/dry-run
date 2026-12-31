@@ -1,0 +1,4 @@
+exit 0
+make d1 X=2
+echo "other 2" > d1
+cat d1 > out.txt

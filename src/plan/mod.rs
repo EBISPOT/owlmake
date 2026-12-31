@@ -6,12 +6,14 @@
 //! `owlmake.yaml` ([`crate::spec`]) — and once it exists nothing else is consulted:
 //! the executor ([`crate::build`]) has no route back to whatever produced it.
 
+pub mod asked;
 pub(crate) mod command;
 pub mod gaps;
 pub mod lines;
 pub mod listing;
 pub mod made;
 pub mod names;
+pub mod one_file;
 pub mod shell;
 pub mod stem_values;
 pub mod stems;
@@ -190,6 +192,10 @@ pub struct ArtefactPlan {
     /// Of a pattern target: what its rule computes from the text its name holds, in
     /// the order the target's texts refer to them ([`stem_values`]).
     pub stem_values: Vec<stem_values::StemValue>,
+    /// How the target is built in a run in which some of the names it `needs` are one file,
+    /// for each way they may come to be ([`one_file`]). `steps` are for files that are all
+    /// told apart.
+    pub if_one_file: Vec<one_file::OneFile>,
     /// What the target's recipe gives to the recipes run after it, and takes from
     /// those run before it.
     pub recipe_variables: RecipeVariables,
@@ -291,6 +297,10 @@ pub enum BranchOf {
     /// its own. A run whose assignments to those variables are exactly these
     /// builds the target this way.
     Assigned(std::collections::BTreeMap<String, String>),
+    /// The values of [`BranchOf::Assigned`] in the runs of one case of each parameter that the
+    /// build under them depends on. A run of these is built this way, and not as what is stated
+    /// of the values alone says ([`settle_sets`]).
+    AssignedIn { values: std::collections::BTreeMap<String, String>, cases: Vec<(String, Case)> },
     /// Values of switches in the runs that `run` selects, which is [`BranchOf::Parameters`]
     /// or [`BranchOf::Assigned`]. A target or a goal that states one for a run is built under
     /// the switches of that run as these say, and not as what it states of the switches for
@@ -715,13 +725,22 @@ pub struct AssignedCase {
     /// leaves to the run there: it may give one any value, and the cases of the parameter say
     /// what that builds.
     pub left_to_the_run: std::collections::BTreeSet<String>,
+    /// The parameters of other runs that the configuration assigns there, where no value of
+    /// them is stated in `assigned`: what the environment of a run holds for one is not read.
+    pub environment_ignored: std::collections::BTreeSet<String>,
 }
 
 impl AssignedCase {
     /// The case of the runs that `of` selects, with nothing said of them yet.
     pub fn of(of: BranchOf) -> AssignedCase {
-        let (assigned, fixed, told_by, left_to_the_run) = Default::default();
-        AssignedCase { of, assigned, fixed, told_by, left_to_the_run }
+        let (assigned, fixed, told_by, left_to_the_run, environment_ignored) = Default::default();
+        AssignedCase { of, assigned, fixed, told_by, left_to_the_run, environment_ignored }
+    }
+
+    /// Whether the configuration assigns the variable `name` there, whatever the environment of a
+    /// run holds.
+    pub fn assigns(&self, name: &str) -> bool {
+        matches!(self.assigned.get(name), Some(Some(_))) || self.environment_ignored.contains(name)
     }
 
     /// Whether a run of these that gives the variable `name` the value `given` is the one the
@@ -873,6 +892,7 @@ impl Plan {
                 fixed: std::mem::take(&mut case.fixed),
                 told_by: std::mem::take(&mut case.told_by),
                 left_to_the_run: std::mem::take(&mut case.left_to_the_run),
+                environment_ignored: std::mem::take(&mut case.environment_ignored),
             };
             of_the_run.extend(is_so.then_some(stated));
         }
@@ -1058,6 +1078,40 @@ pub fn select<T>(
     chosen
 }
 
+/// Have the `ways` a thing is built in say what is built under values that a recipe gives as they
+/// do for the cases of the parameters that a run is of, `is_the_runs` says which: where one is
+/// stated for those ([`BranchOf::AssignedIn`]) it stands in the place of the one stated for the
+/// values alone, and those for other cases go.
+pub fn settle_sets<T>(
+    ways: &mut Vec<T>,
+    of: impl Fn(&mut T) -> &mut BranchOf,
+    is_the_runs: impl Fn(&[(String, Case)]) -> bool,
+) {
+    let mut of_these: Vec<BranchOf> = Vec::new();
+    let mut kept: Vec<(bool, T)> = Vec::new();
+    for mut way in std::mem::take(ways) {
+        let what = of(&mut way);
+        let run = match what {
+            BranchOf::Together { run, .. } => &mut **run,
+            alone => alone,
+        };
+        let is_in_a_case = match run {
+            BranchOf::AssignedIn { cases, .. } if !is_the_runs(cases) => continue,
+            BranchOf::AssignedIn { values, .. } => {
+                *run = BranchOf::Assigned(std::mem::take(values));
+                true
+            }
+            _ => false,
+        };
+        if is_in_a_case {
+            of_these.push(of(&mut way).clone());
+        }
+        kept.push((is_in_a_case, way));
+    }
+    kept.retain_mut(|(is_in_a_case, way)| *is_in_a_case || !of_these.contains(of(way)));
+    ways.extend(kept.into_iter().map(|(_, way)| way));
+}
+
 impl BranchOf {
     /// One value of one switch.
     pub fn switch(flag: &str, value: &str) -> BranchOf {
@@ -1099,6 +1153,14 @@ impl BranchOf {
     pub fn cases(&self) -> Option<&[(String, Case)]> {
         match self {
             BranchOf::Parameters(cases) => Some(cases),
+            _ => None,
+        }
+    }
+
+    /// The values a recipe gives that this is stated for, whatever else it asks of a run.
+    pub fn set(&self) -> Option<&std::collections::BTreeMap<String, String>> {
+        match self.run()? {
+            BranchOf::Assigned(values) | BranchOf::AssignedIn { values, .. } => Some(values),
             _ => None,
         }
     }
@@ -1146,6 +1208,8 @@ pub struct Branch {
     pub not_written_as: std::collections::BTreeMap<String, Vec<String>>,
     /// What this branch of a pattern target computes from the text of the name.
     pub stem_values: Vec<stem_values::StemValue>,
+    /// As [`ArtefactPlan::if_one_file`], of what this branch needs.
+    pub if_one_file: Vec<one_file::OneFile>,
     /// As [`ArtefactPlan::recipe_variables`].
     pub recipe_variables: RecipeVariables,
 }
@@ -1173,6 +1237,7 @@ impl Branch {
             own_variables: plan.own_variables.clone(),
             not_written_as: plan.not_written_as.clone(),
             stem_values: plan.stem_values.clone(),
+            if_one_file: plan.if_one_file.clone(),
             recipe_variables: plan.recipe_variables.clone(),
         }
     }
@@ -1225,6 +1290,39 @@ impl ArtefactPlan {
         !self.steps.is_empty() || !self.recipe_variables.gives.is_empty()
     }
 
+    /// The steps of every recipe the target states: its own, and that of each case of it.
+    pub fn recipes(&self) -> impl Iterator<Item = &Vec<Step>> {
+        let of_branches = self.branches.iter().map(|b| (&b.steps, &b.if_one_file));
+        let ways = std::iter::once((&self.steps, &self.if_one_file)).chain(of_branches);
+        ways.flat_map(|(steps, if_one_file)| {
+            let of_rules = steps.iter().filter_map(|step| match step {
+                Step::Rule { if_one_file, .. } => Some(if_one_file),
+                _ => None,
+            });
+            let of_one_file = std::iter::once(if_one_file).chain(of_rules).flatten().map(|way| &way.steps);
+            std::iter::once(steps).chain(of_one_file)
+        })
+    }
+
+    /// Give `change` the steps of every recipe the target states, as [`ArtefactPlan::recipes`]
+    /// does, each with the file its pipeline opens with.
+    pub fn change_recipes(&mut self, change: &mut dyn FnMut(&mut Vec<Step>, Option<&String>)) {
+        let of_branches = self.branches.iter_mut().map(|b| (&mut b.steps, &b.input, &mut b.if_one_file));
+        for (steps, input, if_one_file) in std::iter::once((&mut self.steps, &self.input, &mut self.if_one_file)).chain(of_branches) {
+            for way in if_one_file {
+                change(&mut way.steps, way.input.as_ref().or(input.as_ref()));
+            }
+            for step in steps.iter_mut() {
+                if let Step::Rule { input, if_one_file, .. } = step {
+                    for way in if_one_file {
+                        change(&mut way.steps, way.input.as_ref().or(input.as_ref()));
+                    }
+                }
+            }
+            change(steps, input.as_ref());
+        }
+    }
+
     /// What dates the target: each thing it needs but the order-only ones, whose age says
     /// nothing.
     pub fn dating_needs(&self) -> impl Iterator<Item = &str> {
@@ -1268,7 +1366,17 @@ impl ArtefactPlan {
         for step in &self.steps {
             match (step, rules.last_mut()) {
                 (
-                    Step::Rule { needs, order_only, input, side_effect_only, stdout_file, gives, overrides, by_pattern },
+                    Step::Rule {
+                        needs,
+                        order_only,
+                        input,
+                        side_effect_only,
+                        stdout_file,
+                        gives,
+                        overrides,
+                        by_pattern,
+                        if_one_file,
+                    },
                     _,
                 ) => {
                     rules.push(ArtefactPlan {
@@ -1284,6 +1392,7 @@ impl ArtefactPlan {
                         stdout_file: stdout_file.clone(),
                         always: needs.is_empty(),
                         by_pattern: by_pattern.then_some(true),
+                        if_one_file: if_one_file.clone(),
                         steps: Vec::new(),
                         gaps: Vec::new(),
                         branches: Vec::new(),
@@ -1314,6 +1423,7 @@ impl ArtefactPlan {
             always: false,
             phony: false,
             by_pattern: None,
+            if_one_file: Vec::new(),
             recipe_variables: RecipeVariables { takes, holds, ..Default::default() },
             ..self.clone()
         }
@@ -1343,6 +1453,7 @@ impl ArtefactPlan {
             gives: one.recipe_variables.gives,
             overrides: one.recipe_variables.overrides,
             by_pattern: one.by_pattern == Some(true),
+            if_one_file: one.if_one_file,
         });
         self.steps.extend(one.steps);
         self.gaps.extend(one.gaps);
@@ -1403,6 +1514,7 @@ impl ArtefactPlan {
         self.own_variables = branch.own_variables;
         self.not_written_as = branch.not_written_as;
         self.stem_values = branch.stem_values;
+        self.if_one_file = branch.if_one_file;
         self.recipe_variables = branch.recipe_variables;
         self.own_rule = branch.own_rule;
         self.by_pattern = branch.by_pattern;
@@ -2041,12 +2153,17 @@ impl Parameter {
         other: &Parameter,
         assigned: &std::collections::BTreeMap<String, String>,
     ) -> Result<Option<DefaultGiven>, ()> {
-        let with_other = Parameter {
+        let mut with_other = Parameter {
             default: other.default.clone(),
             command_line_only: other.command_line_only,
             defaults_given: other.defaults_given.clone(),
             ..self.clone()
         };
+        // Fewer texts may tell its values apart there. What is stated by the case of a value for
+        // those runs is stated by the texts of both ([`Parameter::is_told_as`]).
+        if other.cases.is_subset(&self.cases) && other.stripped_cases.is_subset(&self.stripped_cases) {
+            (with_other.cases, with_other.stripped_cases) = (other.cases.clone(), other.stripped_cases.clone());
+        }
         if with_other != *other {
             return Err(());
         }
@@ -2060,6 +2177,11 @@ impl Parameter {
         }
         let (default, command_line_only) = (other.default.clone(), other.command_line_only);
         Ok(Some(DefaultGiven { assigned: assigned.clone(), default, command_line_only }))
+    }
+
+    /// Whether the values of this parameter are told apart by the texts that those of `other` are.
+    pub fn is_told_as(&self, other: &Parameter) -> bool {
+        (&self.cases, &self.stripped_cases) == (&other.cases, &other.stripped_cases)
     }
 
     /// Take the default it has in a run that gives other variables the values `assigned`.
@@ -3162,23 +3284,21 @@ impl Plan {
     /// mirror, and of each case of one of these.
     pub fn recipes(&self) -> impl Iterator<Item = &Vec<step::Step>> {
         let targets = self.prerequisites.iter().chain(&self.artefacts).chain(&self.pattern_targets);
-        let of_targets = targets.flat_map(|a| std::iter::once(&a.steps).chain(a.branches.iter().map(|b| &b.steps)));
+        let of_targets = targets.flat_map(ArtefactPlan::recipes);
         let of_imports = self.imports.iter().flat_map(|i| {
             [&i.steps, &i.mirror_steps].into_iter().chain(i.mirror_branches.iter().map(|b| &b.mirror_steps))
         });
         of_targets.chain(of_imports)
     }
 
-    /// [`Plan::recipes`], to be written.
-    pub fn recipes_mut(&mut self) -> impl Iterator<Item = &mut Vec<step::Step>> {
+    /// Give `change` the steps of each of [`Plan::recipes`].
+    pub fn change_recipes(&mut self, change: &mut dyn FnMut(&mut Vec<step::Step>)) {
         let targets = self.prerequisites.iter_mut().chain(&mut self.artefacts).chain(&mut self.pattern_targets);
-        let of_targets =
-            targets.flat_map(|a| std::iter::once(&mut a.steps).chain(a.branches.iter_mut().map(|b| &mut b.steps)));
-        let of_imports = self.imports.iter_mut().flat_map(|i| {
+        targets.for_each(|a| a.change_recipes(&mut |steps, _| change(steps)));
+        for i in &mut self.imports {
             let of_cases = i.mirror_branches.iter_mut().map(|b| &mut b.mirror_steps);
-            [&mut i.steps, &mut i.mirror_steps].into_iter().chain(of_cases)
-        });
-        of_targets.chain(of_imports)
+            [&mut i.steps, &mut i.mirror_steps].into_iter().chain(of_cases).for_each(&mut *change);
+        }
     }
 
     /// Whether a run of this plan reads each folder once, and goes to its end by the files

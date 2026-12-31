@@ -1,0 +1,11 @@
+exit 0
+cat a.txt b.txt > a.out
+echo "2 of a.txt b.txt" >> a.out
+cat b.txt > b.out
+echo "1 of b.txt b.txt" >> b.out
+cat c.txt a.txt b.txt > a.both
+echo "c.txt a.txt b.txt" >> a.both
+cat c.txt b.txt > b.both
+echo "c.txt b.txt" >> b.both
+cat c.txt b.txt > c.both
+echo "c.txt b.txt" >> c.both

@@ -1,0 +1,6 @@
+exit 0
+echo "file, file, override, undefined, file" > out.txt
+echo "automatic, default" >> out.txt
+echo "undefined file" >> out.txt
+echo "default is given by no one, and UNSET is made here" >> out.txt
+echo "" >> out.txt

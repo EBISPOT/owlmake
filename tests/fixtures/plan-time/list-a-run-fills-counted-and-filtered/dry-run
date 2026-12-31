@@ -1,0 +1,8 @@
+exit 0
+echo "one.dat" > one.dat
+echo "last.dat" > last.dat
+echo "4 from b.txt to last.dat" > said.txt
+if [ 4 -gt 1 ]; then echo several >> said.txt; fi
+cat b.txt a.txt > texts.txt
+echo 2 one.dat a.txt > others.txt
+echo "5: b.txt one.dat a.txt last.dat b.txt" > given.txt

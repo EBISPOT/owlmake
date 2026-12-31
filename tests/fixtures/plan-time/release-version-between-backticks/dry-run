@@ -1,0 +1,4 @@
+exit 0
+cp a.txt copy-5.txt
+touch kept.txt
+echo "5" > out.txt

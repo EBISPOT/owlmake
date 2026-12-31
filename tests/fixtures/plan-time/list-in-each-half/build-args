@@ -1,2 +1,3 @@
 X=true
 TSV=data/b.tsv data/a.tsv
+COUNTED=data/a.tsv

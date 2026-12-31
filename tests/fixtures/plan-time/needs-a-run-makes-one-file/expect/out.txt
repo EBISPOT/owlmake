@@ -1,0 +1,7 @@
+file b
+all: b.txt b.txt
+newer: b.txt
+how many: 1
+the others:
+-i b.txt
+one file
