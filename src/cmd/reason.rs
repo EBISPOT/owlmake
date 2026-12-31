@@ -922,8 +922,15 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
         })
         .map(|(sub, _)| sub.as_str())
         .collect();
+    // A class that can have no members is below every class, and a reasoner gives it
+    // none of them for a direct superclass: its own are those it is stated to have.
+    let stated_supers = match &model {
+        Some(model) if !fresh && !unsat.is_empty() => stated_superclasses(model, &unsat),
+        _ => HashMap::new(),
+    };
     // Whether the top node holds `c`'s direct superclasses.
-    let top_is_direct = |c: &str| !top_node.contains(c) && !has_named_super.contains(c);
+    let top_is_direct =
+        |c: &str| !top_node.contains(c) && !has_named_super.contains(c) && !stated_supers.contains_key(c);
     // The member of the top node other than `owl:Thing` that whelk gives a class for
     // its direct superclass.
     let named_top: HashMap<&str, &str> = match kind {
@@ -1286,6 +1293,12 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
                             // A superclass of `owl:Thing` or `owl:Nothing` is
                             // never redundant.
                             if c == OWL_THING || c == OWL_NOTHING {
+                                return false;
+                            }
+                            // Nor is one that a class with no members is stated to
+                            // have: the mistake is in those, and nothing else in the
+                            // file says them.
+                            if stated_supers.get(c).is_some_and(|stated| stated.contains(x)) {
                                 return false;
                             }
                             // The structural reasoner is told every axiom there is
@@ -2379,6 +2392,22 @@ fn existing_subclass_pairs(model: &Model, fresh: bool) -> HashSet<(String, Strin
         if let Component::SubClassOf(sc) = component {
             if let (CE::Class(a), CE::Class(b)) = (&sc.sub, &sc.sup) {
                 out.insert((a.0.as_ref().to_string(), b.0.as_ref().to_string()));
+            }
+        }
+    }
+    out
+}
+
+/// The named superclasses that the root or an import states each of the classes `of` to
+/// have, but for the class itself and `owl:Thing`. A class without one is not in it.
+fn stated_superclasses(model: &Model, of: &[String]) -> HashMap<String, HashSet<String>> {
+    let of: HashSet<&str> = of.iter().map(String::as_str).collect();
+    let mut out: HashMap<String, HashSet<String>> = HashMap::new();
+    for ac in naming_axioms(model) {
+        if let Component::SubClassOf(SubClassOf { sub: CE::Class(c), sup: CE::Class(x) }) = &ac.component {
+            let (c, x) = (c.0.as_ref(), x.0.as_ref());
+            if x != OWL_THING && x != c && of.contains(c) {
+                out.entry(c.to_string()).or_default().insert(x.to_string());
             }
         }
     }

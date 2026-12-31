@@ -9003,6 +9003,59 @@ fn a_class_disjoint_with_itself_is_unsatisfiable_in_every_document() {
     }
 }
 
+/// `om reason --allow-incoherent` leaves a class that can have no members the superclasses it is
+/// stated to have, whichever reasoner finds it out: `:X`, which is below two disjoint classes,
+/// and `:Y`, whose one superclass is `:X`. The file read again says that both have no members.
+/// `:X` is no child of `owl:Thing` beside them, and the class `:Z`, which has only a condition
+/// that nothing meets, is one. Of a class that has members, a superclass that another implies
+/// goes, and so do an axiom that says a class is below itself and, with every superclass asked
+/// for, those the reasoner adds to the stated ones.
+#[test]
+fn reason_keeps_the_stated_superclasses_of_a_class_that_can_have_no_members() {
+    let source = tmp("no-members.ofn");
+    std::fs::write(
+        &source,
+        "Prefix(:=<http://e.org/>)\nPrefix(owl:=<http://www.w3.org/2002/07/owl#>)\nOntology(<http://e.org/o>\n\
+         Declaration(Class(:A)) Declaration(Class(:B)) Declaration(Class(:C)) Declaration(Class(:D))\n\
+         Declaration(Class(:M)) Declaration(Class(:X)) Declaration(Class(:Y)) Declaration(Class(:Z))\n\
+         Declaration(ObjectProperty(:r))\nDisjointClasses(:A :B)\nSubClassOf(:A :D)\n\
+         SubClassOf(:X :A) SubClassOf(:X :B) SubClassOf(:X :C) SubClassOf(:X :X) SubClassOf(:Y :X)\n\
+         SubClassOf(:Z ObjectSomeValuesFrom(:r :X))\nSubClassOf(:M :A) SubClassOf(:M :D)\n)\n",
+    )
+    .unwrap();
+    let stated = ["A D", "B Thing", "C Thing", "D Thing", "M A", "X A", "X B", "X C", "Y X", "Z Thing"];
+    let logged = ["X", "Y", "Z"].map(|c| format!("    unsatisfiable: http://e.org/{c}"));
+    let reason = |reasoner: &str, options: &[&str], input: &std::path::Path, name: &str| {
+        let out = tmp(&format!("no-members.{reasoner}.{name}.ofn"));
+        let mut om = bin();
+        let run = om.args(["reason", "--allow-incoherent", "-r", reasoner]).args(options);
+        let run = run.arg("-i").arg(input).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{reasoner}: {}", String::from_utf8_lossy(&run.stderr));
+        let said = String::from_utf8_lossy(&run.stdout).into_owned();
+        assert!(logged.iter().all(|c| said.contains(c)), "{reasoner} of {}: {said}", input.display());
+        let text = std::fs::read_to_string(&out).unwrap();
+        let mut edges: Vec<String> = text
+            .lines()
+            .filter_map(|line| line.strip_prefix("SubClassOf(")?.strip_suffix(')'))
+            .filter(|edge| !edge.contains("ObjectSomeValuesFrom"))
+            .map(|edge| edge.replace("<http://e.org/", "").replace("owl:", "").replace('>', ""))
+            .collect();
+        edges.sort();
+        (out, edges)
+    };
+    for reasoner in ["elk", "owlmake", "whelk", "hermit", "jfact"] {
+        let (out, edges) = reason(reasoner, &[], &source, "once");
+        assert_eq!(edges, stated, "{reasoner}");
+        assert_eq!(reason(reasoner, &[], &out, "twice").1, stated, "{reasoner}, a second time");
+        let (_, edges) = reason(reasoner, &["--include-indirect", "true"], &source, "indirect");
+        assert_eq!(edges, stated, "{reasoner}, with every superclass");
+    }
+    // `emr` takes no superclass for one that another implies.
+    let edges = reason("emr", &[], &source, "once").1;
+    let kept: Vec<&str> = edges.iter().map(String::as_str).filter(|e| *e != "M D" && *e != "X X").collect();
+    assert_eq!(kept, stated, "emr");
+}
+
 /// Several axioms that give a data property one expression as its range, and differ only in
 /// their annotations, share its node in RDF: a statement has the node, and each axiom node
 /// names it. Read back, they are all there, each with the range, the one without annotations
