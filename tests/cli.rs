@@ -6860,16 +6860,11 @@ fn a_cell_names_what_an_earlier_table_made_by_the_end_of_its_iri() {
 /// written as they are. As ROBOT 1.9.11 converts both documents.
 #[test]
 fn an_id_with_a_brace_is_escaped_where_a_clause_names_it() {
-    assert_fixture_writes(
+    assert_fixture_writes_as_odk_1_7(
         "obo-escaped-ids",
         &[
             ("convert", "braces.ofn", "braces.robot.obo"),
             ("convert", "escaped.obo", "escaped.robot.ofn"),
-        ],
-    );
-    assert_fixture_writes_as_odk_1_7(
-        "obo-escaped-ids",
-        &[
             ("convert", "escaped.obo", "escaped.robot.obo"),
         ],
     );
@@ -7088,7 +7083,7 @@ fn an_id_and_a_tag_of_one_name_have_one_address_in_obo() {
         names.iter().map(|name| (format!("{name}.obo"), format!("{name}.robot.ofn"))).collect();
     let cases: Vec<(&str, &str, &str)> =
         files.iter().map(|(obo, ofn)| ("convert", obo.as_str(), ofn.as_str())).collect();
-    assert_fixture_writes("obo-first-uses", &cases);
+    assert_fixture_writes_as_odk_1_7("obo-first-uses", &cases);
 }
 
 /// A backslash stands for one character in an OBO text, quoted or not: `\W` is a space,
@@ -7096,7 +7091,7 @@ fn an_id_and_a_tag_of_one_name_have_one_address_in_obo() {
 /// description and a value alike. As ROBOT 1.9.10 converts `obo-escapes`.
 #[test]
 fn an_escape_in_a_quoted_obo_text_is_the_character_it_stands_for() {
-    assert_fixture_writes("obo-escapes", &[("convert", "quoted.obo", "quoted.robot.ofn")]);
+    assert_fixture_writes_as_odk_1_7("obo-escapes", &[("convert", "quoted.obo", "quoted.robot.ofn")]);
 }
 
 /// A synonym with a scope of its own states its text under the property the scope names,
@@ -7357,7 +7352,6 @@ fn every_clause_of_an_obo_frame_is_read() {
     assert_fixture_writes(
         "obo-clauses",
         &[
-            ("convert", "clauses.obo", "clauses.robot.ofn"),
             ("convert", "alternate-ids.obo", "alternate-ids.robot.ofn"),
             ("convert", "alternate-ids.obo", "alternate-ids.robot.obo"),
             ("convert", "not-utf-8.obo", "not-utf-8.robot.ofn"),
@@ -7367,6 +7361,7 @@ fn every_clause_of_an_obo_frame_is_read() {
     assert_fixture_writes_as_odk_1_7(
         "obo-clauses",
         &[
+            ("convert", "clauses.obo", "clauses.robot.ofn"),
             ("convert --check false", "clauses.obo", "clauses.robot.obo"),
         ],
     );
@@ -9824,12 +9819,19 @@ fn a_definition_of_one_line_is_an_equivalence() {
         (std::fs::read_to_string(&out).unwrap(), out)
     };
     let expected = fixture_text("obo-single-operand.robot.ofn");
-    assert_eq!(converted(&[], &source, "single-operand.ofn", &[]).0, expected);
+    assert_eq!(converted(&ODK_1_7, &source, "single-operand.ofn", &[]).0, expected);
     let (lines, _) = converted(&ODK_1_7, &source, "single-operand-lines.obo", &["--check", "false"]);
     assert_eq!(lines, fixture_text("obo-single-operand.robot.obo"));
 
     let (stated, written) = converted(&[], &source, "single-operand-stated.obo", &[]);
-    assert!(!stated.lines().any(|line| line.starts_with("intersection_of:") || line.starts_with("union_of:")), "{stated}");
+    let (terms, relations) = stated.split_once("\n[Typedef]\n").unwrap();
+    let parts = |frames: &str| -> Vec<String> {
+        let is_part = |line: &&str| line.starts_with("intersection_of:") || line.starts_with("union_of:");
+        frames.lines().filter(is_part).map(str::to_string).collect()
+    };
+    assert!(parts(terms).is_empty(), "{stated}");
+    // The format asks for two of a relation as well, and `r3` has two.
+    assert_eq!(parts(relations), ["intersection_of: part_of ! part of", "intersection_of: r1"], "{stated}");
     let equivalences = |text: &str| {
         // The two classes of one are in either order.
         let line = |line: &str| {
@@ -10025,7 +10027,7 @@ fn a_data_version_is_the_version_iri_relative_to_the_ontology_id() {
     for (n, (iri, version, value)) in cases.iter().enumerate() {
         let (src, out) = (tmp(&format!("data-version-{n}.ofn")), tmp(&format!("data-version-{n}.obo")));
         std::fs::write(&src, format!("Ontology(<{iri}> <{version}>\n)\n")).unwrap();
-        let run = bin().args(["convert", "-i"]).arg(&src).arg("-o").arg(&out).output().unwrap();
+        let run = bin_as_odk_1_7().args(["convert", "-i"]).arg(&src).arg("-o").arg(&out).output().unwrap();
         assert!(run.status.success(), "{iri}: {}", String::from_utf8_lossy(&run.stderr));
         let text = std::fs::read_to_string(&out).unwrap();
         assert!(
@@ -10055,7 +10057,7 @@ fn a_qualifier_iri_whose_percent_starts_no_escape_is_written_as_it_is() {
     )
     .unwrap();
     let out = tmp("bad-escape.obo");
-    let run = bin().args(["convert", "-i"]).arg(&src).args(["-f", "obo", "-o"]).arg(&out).output().unwrap();
+    let run = bin_as_odk_1_7().args(["convert", "-i"]).arg(&src).args(["-f", "obo", "-o"]).arg(&out).output().unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     let text = std::fs::read_to_string(&out).unwrap();
     let _ = (std::fs::remove_file(&src), std::fs::remove_file(&out));
@@ -10141,11 +10143,8 @@ fn obo_clauses_robot_cannot_read_are_refused() {
 #[test]
 fn obo_relations_metadata_tags_and_dates_are_read_and_written_as_robot_does() {
     for name in ["obo-relation-qualifiers", "obo-metadata-tags", "obo-header-date", "obo-header-dates"] {
-        assert_eq!(
-            convert_fixture(&format!("{name}.obo"), &format!("{name}.ofn"), &[]),
-            fixture_text(&format!("{name}.robot.ofn")),
-            "{name} to functional syntax"
-        );
+        let functional = format!("{name}.robot.ofn");
+        assert_fixture_writes_as_odk_1_7("robot-1.9.11", &[("convert", &format!("{name}.obo"), &functional)]);
         assert_eq!(
             convert_fixture_to_obo_as_robot(&format!("{name}.obo")),
             fixture_text(&format!("{name}.robot.obo")),
@@ -21512,7 +21511,7 @@ fn owltools_reads_and_writes_in_its_own_profile() {
     for (source, name) in [("ids.obo", "ids"), ("strings.ofn", "strings"), ("prefixes.ofn", "prefixes")] {
         for (format, extension) in [(&[][..], "owl"), (&["-f", "obo"], "obo")] {
             let out = tmp(&format!("owltools-profile-{name}.{extension}"));
-            let run = bin_for_recorded(extension).arg("owltools").arg(fixtures.join(source)).arg("-o").args(format).arg(&out).output().unwrap();
+            let run = bin_as_odk_1_7().arg("owltools").arg(fixtures.join(source)).arg("-o").args(format).arg(&out).output().unwrap();
             assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
             assert_eq!(
                 std::fs::read_to_string(&out).unwrap(),
@@ -21746,7 +21745,7 @@ fn owltools_writes_each_file_where_the_command_line_names_it() {
     let _ = std::fs::remove_dir_all(&out);
     std::fs::create_dir_all(&out).unwrap();
     let files = ["first.owltools.owl", "before.owltools.ofn", "merged.owltools.obo", "last.owltools.ofn"];
-    let run = bin()
+    let run = bin_as_odk_1_7()
         .current_dir(&dir)
         .args(["owltools", "main.ofn", "-o"])
         .arg(out.join(files[0]))
