@@ -534,7 +534,7 @@ mod tests {
         let m = model("");
         let mut autos = Autos::default();
         autos.set("@", "x.txt");
-        for (text, says) in [("$(origin A)", "`origin`"), ("$(call flavor,A)", "`flavor`"), ("$(join a)", "`join` with 1 of the 2")] {
+        for (text, says) in [("$(value A)", "`value`"), ("$(call flavor,A)", "`flavor`"), ("$(join a)", "`join` with 1 of the 2")] {
             let (_, met) = m.met_by(|| m.expand_with(text, &autos));
             assert!(met.unstated.iter().any(|why| why.contains(says)), "{text}: {:?}", met.unstated);
         }

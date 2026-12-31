@@ -817,6 +817,13 @@ pub enum CaptureWord {
         /// Names left out as they are written.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         except: Vec<String>,
+        /// Where there are any, the names that are one of these as they are written, and no
+        /// others. One that holds a `*` takes each name that has any text there.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        matching: Vec<String>,
+        /// A name that a run gives a parameter twice is there twice.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        repeated: bool,
         /// The pattern is a prerequisite as a rule writes it: it names folders
         /// as well as files, and itself where it names nothing.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -886,11 +893,13 @@ impl CaptureWord {
                     Err(e) => return Err(anyhow::Error::new(e).context(format!("reading `{text_of}`"))),
                 },
                 CaptureWord::Choice(_) => anyhow::bail!("`{}` is one word among several: it is all a capture gives", word.shown()),
-                CaptureWord::Each { each, excluding, except, required, only, r#as } => {
+                CaptureWord::Each { each, excluding, except, matching, repeated, required, only, r#as } => {
                     let each = super::listing::Each {
                         pattern: each.clone(),
                         excluding: excluding.clone(),
                         except: except.clone(),
+                        matching: matching.clone(),
+                        repeated: *repeated,
                         required: *required,
                         only: *only,
                     };
@@ -901,6 +910,17 @@ impl CaptureWord {
             }
         }
         Ok(out)
+    }
+
+    /// The word with what `write` makes of each text of it that is a word as it is written.
+    fn rewritten(&self, write: &dyn Fn(&str) -> anyhow::Result<String>) -> anyhow::Result<CaptureWord> {
+        let all = |words: &[CaptureWord]| words.iter().map(|word| word.rewritten(write)).collect::<anyhow::Result<Vec<_>>>();
+        Ok(match self {
+            CaptureWord::Plain(text) => CaptureWord::Plain(write(text)?),
+            CaptureWord::Newer { newer } => CaptureWord::Newer { newer: all(newer)? },
+            CaptureWord::Count { count } => CaptureWord::Count { count: all(count)? },
+            CaptureWord::Each { .. } | CaptureWord::Text { .. } | CaptureWord::Choice(_) => self.clone(),
+        })
     }
 
     /// The word as a message names it.
@@ -1023,7 +1043,7 @@ impl Capture {
             Some(Choice { r#if, then, r#else }) => {
                 vec![CaptureWord::Choice(Choice { r#if: write(r#if)?, then: write(then)?, r#else: write(r#else)? })]
             }
-            None => self.words.clone(),
+            None => self.words.iter().map(|word| word.rewritten(write)).collect::<anyhow::Result<_>>()?,
         };
         let message = self.message.as_ref().map(|message| Ok::<_, anyhow::Error>(message.saying(write(message.text())?)));
         let value = |value: &Option<crate::plan::Exported>| value.as_ref().map(|value| value.rewritten(write)).transpose();
@@ -1188,6 +1208,9 @@ pub enum Step {
     /// and what that needs before the rule's own `needs`
     /// ([`crate::plan::stems::choose_for_the_files`]). Where there is none the rule makes what
     /// it needs and does nothing more.
+    ///
+    /// `if_one_file` says of this rule what [`crate::plan::ArtefactPlan::if_one_file`] says of a
+    /// target.
     Rule {
         needs: Vec<String>,
         order_only: Vec<String>,
@@ -1197,6 +1220,7 @@ pub enum Step {
         gives: std::collections::BTreeMap<String, Option<String>>,
         overrides: std::collections::BTreeSet<String>,
         by_pattern: bool,
+        if_one_file: Vec<super::one_file::OneFile>,
     },
     /// A subcommand owlmake implements as a CLI command but does not model
     /// as a pipeline [`Op`] — `uberon:create-species-subset`, which writes two
