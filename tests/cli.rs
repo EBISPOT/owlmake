@@ -3914,7 +3914,15 @@ fn validate_tsv_fails_for_a_finding_under_odk_1_5() {
         );
         std::fs::write(dir.join("owlmake.yaml"), plan).unwrap();
         let out = bin().args(["make", "validate-tsv"]).current_dir(&dir).output().unwrap();
-        (out.status.success(), std::fs::read_to_string(dir.join("said.txt")).unwrap())
+        let said = std::fs::read_to_string(dir.join("said.txt")).unwrap_or_else(|e| {
+            panic!(
+                "said.txt of {table} under {release}: {e}\nom make validate-tsv: {}\n--- standard output\n{}\n--- standard error\n{}",
+                out.status,
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            )
+        });
+        (out.status.success(), said)
     };
     let found = "crlf.tsv:1:0: E1: Invalid line break in line 1.\ncrlf.tsv:2:0: E1: Invalid line break in line 2.\n";
     assert_eq!(check("1.5.4", "crlf.tsv"), (false, found.to_string()));
