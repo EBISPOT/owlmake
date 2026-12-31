@@ -1609,6 +1609,18 @@ pub enum JoinAlgorithm {
         keys: Vec<Variable>,
         exact: Vec<Variable>,
     },
+    /// The right side is asked once for each set of terms that the solutions of the left side
+    /// have for `shared`, the variables of theirs that it reads, as a
+    /// [`GraphPattern::Lateral`] asks it for each solution. What it finds is put together with
+    /// the solutions for which `left` may have the value that `right` has for it. A filter
+    /// above the join lets through those for which the two are equal. `exact` as in
+    /// [`GraphPattern::Lateral`].
+    MatchByValue {
+        shared: Vec<Variable>,
+        exact: Vec<Variable>,
+        left: Box<Expression>,
+        right: Box<Expression>,
+    },
 }
 
 impl Default for JoinAlgorithm {

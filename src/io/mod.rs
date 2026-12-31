@@ -23,7 +23,7 @@ use horned_owl::curie::PrefixMapping;
 use horned_owl::io::ParserConfiguration;
 
 use crate::emulation::Behaviour;
-use crate::identity::Stated;
+use crate::identity::Taken;
 use crate::model::{CmOnto, Model, Onto};
 pub use limits::Limits;
 #[cfg(not(target_arch = "wasm32"))]
@@ -2389,9 +2389,6 @@ fn load_functional(text: String) -> Result<Model> {
     if names_nodes {
         bare_labels(&mut ont);
     }
-    if in_path().is_some_and(|p| crate::build::is_work_file(&p)) {
-        crate::strings::taken_over(&mut ont);
-    }
     let mut model = Model::from_parts(ont, prefixes);
     model.made_of_one = lone_members::made_among(&model.ont, &made_of_one);
     model.stated_order = stated_order;
@@ -2490,7 +2487,7 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
     let lax = !run_options().strict;
     let mut cfg = ParserConfiguration::default();
     cfg.lax = lax;
-    cfg.hold_ontology_annotations = Some(crate::owlapi_annotations::hold);
+    cfg.hold_ontology_annotations = Some(crate::owlapi_annotations::hold_marked);
     match fmt {
         Format::RdfXml => {
             let mut buf = Vec::new();
@@ -2504,10 +2501,12 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             let mut text = String::new();
             reader.read_to_string(&mut text)?;
             let owx::Normalised { text, prefixes: declared, base } = owx::normalise(&text)?;
-            let (ont, _): (Stated, PrefixMapping) =
+            let (read, _): (stated_order::InOrder, PrefixMapping) =
                 horned_owl::io::owx::reader::read(&mut text.as_bytes(), cfg)
                     .map_err(|e| anyhow::anyhow!("OWL/XML parse error: {e}"))?;
-            let (ont, stated_order) = ont.into_parts();
+            let mut taken = Taken::default();
+            read.0.into_iter().for_each(|ac| taken.take(ac));
+            let (ont, stated_order) = taken.stated.into_parts();
             let stated_order = stated_order.with_annotations(&ont, || owx::annotations_of(&text));
             let mut prefixes = PrefixMapping::default();
             for (name, ns) in &declared {

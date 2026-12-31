@@ -19,7 +19,8 @@ use spareval::{cmp_as_written, cmp_terms, cmp_text, stable_sort_by, Dialect, Sor
 use spargebra::algebra::{Expression, GraphPattern, OrderExpression};
 use spargebra::term::{NamedNodePattern, TermPattern, TriplePattern};
 
-use super::order::{in_order_written, mentioned, Ordered};
+use super::order::{in_order_written, mentioned};
+use super::solutions::{Seen, Solutions};
 use crate::tree_sort::run_merge_sort;
 
 /// What a query says of the rows that are equal in every column.
@@ -151,48 +152,54 @@ impl Sorting {
     /// Whether the order the solutions are found in shows in the one they are sorted into:
     /// some values of a condition compare in a circle, or a `REDUCED` drops rows ahead of
     /// the sorting.
-    pub(super) fn needs_order(&self, solutions: &Ordered) -> bool {
+    pub(super) fn needs_order(&self, solutions: &Solutions) -> bool {
         self.apart && self.repeats == Repeats::Reduced || self.keys.iter().any(|key| {
             let at = solutions.columns.iter().position(|c| *c == key.variable);
-            at.is_some_and(|at| !of_one_kind(solutions.rows.iter().filter_map(|row| row[at].as_ref())))
+            at.is_some_and(|at| !of_one_kind(shown(solutions, &[at]).iter().filter_map(|&n| solutions.terms.get(n))))
         })
     }
 
     /// The query's rows, from the solutions the pattern of [`Sorting::read`] gives.
-    pub(super) fn apply(self, solutions: Ordered) -> Ordered {
-        let Ordered { columns, mut rows } = solutions;
-        let at = |name: &String| columns.iter().position(|c| c == name);
+    pub(super) fn apply(self, solutions: Solutions) -> Solutions {
+        let at = |name: &String| solutions.columns.iter().position(|c| c == name);
         let keys: Vec<(Option<usize>, bool)> = self.keys.iter().map(|k| (at(&k.variable), k.descending)).collect();
         let ties: Vec<usize> = self.ties.iter().filter_map(at).collect();
-        let values: Vec<Vec<Option<SortedTerm>>> = rows
-            .iter()
-            .map(|row| keys.iter().map(|(c, _)| c.and_then(|c| row[c].clone()).map(SortedTerm::from)).collect())
-            .collect();
-        let tie = |a: &usize, b: &usize| -> Ordering {
+        // The values the rows are sorted by, by the number of the term each is.
+        let mut values: Vec<Option<SortedTerm>> = Vec::new();
+        values.resize_with(solutions.terms.len(), || None);
+        for number in shown(&solutions, &keys.iter().filter_map(|(column, _)| *column).collect::<Vec<_>>()) {
+            values[number as usize] = solutions.terms.get(number).cloned().map(SortedTerm::from);
+        }
+        let value = |at: usize, column: Option<usize>| {
+            column.and_then(|column| values.get(solutions.row(at)[column] as usize)).and_then(Option::as_ref)
+        };
+        let tie = |a: usize, b: usize| -> Ordering {
+            let (a, b) = (solutions.row(a), solutions.row(b));
             ties.iter()
-                .map(|&c| as_written(rows[*a][c].as_ref(), rows[*b][c].as_ref(), self.literals))
+                .filter(|&&c| a[c] != b[c])
+                .map(|&c| as_written(solutions.terms.get(a[c]), solutions.terms.get(b[c]), self.literals))
                 .find(|o| *o != Ordering::Equal)
                 .unwrap_or(Ordering::Equal)
         };
-        let by_keys = |a: &usize, b: &usize| -> Ordering {
+        let by_keys = |a: usize, b: usize| -> Ordering {
             keys.iter()
-                .enumerate()
-                .map(|(k, (_, descending))| {
-                    let order = cmp_terms(values[*a][k].as_ref(), values[*b][k].as_ref(), self.literals);
-                    if *descending { order.reverse() } else { order }
+                .map(|&(column, descending)| {
+                    let order = cmp_terms(value(a, column), value(b, column), self.literals);
+                    if descending { order.reverse() } else { order }
                 })
                 .find(|o| *o != Ordering::Equal)
                 .unwrap_or(Ordering::Equal)
         };
-        let compare = |a: &usize, b: &usize| by_keys(a, b).then_with(|| tie(a, b));
-        let mut order: Vec<usize> = (0..rows.len()).collect();
+        let compare = |a: &usize, b: &usize| by_keys(*a, *b).then_with(|| tie(*a, *b));
+        let mut order: Vec<usize> = (0..solutions.len()).collect();
+        let width = self.columns.len();
+        let row = |at: usize| &solutions.row(at)[..width];
         if self.apart {
-            let shown = |at: usize| &rows[at][..self.columns.len()];
-            let mut seen = std::collections::HashSet::new();
+            let mut seen = Seen::default();
             match self.repeats {
                 Repeats::Kept => {}
-                Repeats::Dropped => order.retain(|at| seen.insert(shown(*at))),
-                Repeats::Reduced => order.dedup_by(|a, b| shown(*a) == shown(*b)),
+                Repeats::Dropped => order.retain(|&at| seen.is_new(row(at))),
+                Repeats::Reduced => order.dedup_by(|a, b| row(*a) == row(*b)),
             }
         }
         let rows_wanted = self.limit.map(|limit| self.offset.saturating_add(limit));
@@ -205,30 +212,30 @@ impl Sorting {
         if run_merge_sort(&mut order, |a, b| compare(&a, &b)).is_err() {
             order = stable_sort_by(found, &compare);
         }
-
-        let width = self.columns.len();
-        let mut kept: Vec<Vec<Option<Term>>> = Vec::new();
-        let mut seen = std::collections::HashSet::new();
-        for i in order {
-            let mut row = std::mem::take(&mut rows[i]);
-            row.truncate(width);
-            let repeated = match self.repeats {
-                _ if self.apart => false,
-                Repeats::Kept => false,
-                Repeats::Dropped => !seen.insert(row.clone()),
-                Repeats::Reduced => kept.last() == Some(&row),
-            };
-            if !repeated {
-                kept.push(row);
-            }
-            if self.limit.is_some_and(|limit| kept.len() >= self.offset.saturating_add(limit)) {
-                kept.truncate(self.offset.saturating_add(self.limit.unwrap_or(0)));
-                break;
+        if !self.apart {
+            let mut seen = Seen::default();
+            match self.repeats {
+                Repeats::Kept => {}
+                Repeats::Dropped => order.retain(|&at| seen.is_new(row(at))),
+                Repeats::Reduced => order.dedup_by(|a, b| row(*a) == row(*b)),
             }
         }
-        kept.drain(..self.offset.min(kept.len()));
-        Ordered { columns: self.columns, rows: kept }
+        let kept = order.into_iter().skip(self.offset).take(self.limit.unwrap_or(usize::MAX));
+        solutions.picked(self.columns, kept)
     }
+}
+
+/// The numbers of the terms that the solutions have for these columns, each of them once.
+fn shown(solutions: &Solutions, columns: &[usize]) -> Vec<u32> {
+    let mut met = vec![false; solutions.terms.len()];
+    for row in solutions.rows() {
+        for &column in columns {
+            if let Some(met) = met.get_mut(row[column] as usize) {
+                *met = true;
+            }
+        }
+    }
+    met.iter().zip(0..).filter(|(met, _)| **met).map(|(_, number)| number).collect()
 }
 
 /// The `wanted` first of `found` by `compare`, in the order of the heap that holds the last

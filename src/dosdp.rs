@@ -1110,8 +1110,7 @@ pub fn query(pattern_yaml: &str, graph: &crate::sparql::Queryable, opts: &QueryO
 /// The answers to a pattern's query `sparql` in `graph`, in the order its
 /// `ORDER BY` puts them.
 fn query_with(sparql: &str, graph: &crate::sparql::Queryable) -> Result<QueryResult> {
-    let (columns, rows) = graph.raw_solutions(sparql)?;
-    let table = query::Table::from_solutions(columns, rows);
+    let table = query::Table::from_solutions(&graph.raw_solutions(sparql)?);
     Ok(QueryResult { columns: table.columns, rows: table.rows })
 }
 

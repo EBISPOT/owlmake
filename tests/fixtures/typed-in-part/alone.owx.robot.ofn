@@ -1,0 +1,131 @@
+Prefix(:=<http://ex.org/o#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex.org/o>
+
+Declaration(Class(<http://ex.org/S>))
+Declaration(Class(<http://ex.org/X_0>))
+Declaration(Class(<http://ex.org/X_1>))
+Declaration(Class(<http://ex.org/X_10>))
+Declaration(Class(<http://ex.org/X_11>))
+Declaration(Class(<http://ex.org/X_12>))
+Declaration(Class(<http://ex.org/X_13>))
+Declaration(Class(<http://ex.org/X_14>))
+Declaration(Class(<http://ex.org/X_15>))
+Declaration(Class(<http://ex.org/X_16>))
+Declaration(Class(<http://ex.org/X_17>))
+Declaration(Class(<http://ex.org/X_18>))
+Declaration(Class(<http://ex.org/X_19>))
+Declaration(Class(<http://ex.org/X_2>))
+Declaration(Class(<http://ex.org/X_3>))
+Declaration(Class(<http://ex.org/X_4>))
+Declaration(Class(<http://ex.org/X_5>))
+Declaration(Class(<http://ex.org/X_6>))
+Declaration(Class(<http://ex.org/X_7>))
+Declaration(Class(<http://ex.org/X_8>))
+Declaration(Class(<http://ex.org/X_9>))
+Declaration(AnnotationProperty(<http://ex.org/v>))
+Declaration(AnnotationProperty(<http://ex.org/x>))
+Declaration(AnnotationProperty(<http://ex.org/y>))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex.org/X_0> (<http://ex.org/X_0>)
+
+SubClassOf(Annotation(<http://ex.org/x> "B:1") Annotation(<http://ex.org/x> "C:1") Annotation(<http://ex.org/x> "z") <http://ex.org/X_0> <http://ex.org/S>)
+SubClassOf(Annotation(<http://ex.org/x> "B:1") Annotation(<http://ex.org/x> "z") Annotation(<http://ex.org/x> "C:1") <http://ex.org/X_0> <http://ex.org/S>)
+
+# Class: <http://ex.org/X_1> (<http://ex.org/X_1>)
+
+SubClassOf(Annotation(<http://ex.org/x> "C:1") Annotation(<http://ex.org/x> "a b") Annotation(<http://ex.org/y> "B:1") Annotation(<http://ex.org/y> "C:1") <http://ex.org/X_1> <http://ex.org/S>)
+SubClassOf(Annotation(<http://ex.org/x> "a b") Annotation(<http://ex.org/x> "C:1") Annotation(<http://ex.org/y> "B:1") Annotation(<http://ex.org/y> "C:1") <http://ex.org/X_1> <http://ex.org/S>)
+
+# Class: <http://ex.org/X_10> (<http://ex.org/X_10>)
+
+SubClassOf(Annotation(<http://ex.org/x> "z") Annotation(<http://ex.org/y> "C:1") <http://ex.org/X_10> <http://ex.org/S>)
+
+# Class: <http://ex.org/X_11> (<http://ex.org/X_11>)
+
+SubClassOf(Annotation(<http://ex.org/x> "a b") Annotation(<http://ex.org/y> "B:1") Annotation(<http://ex.org/y> "C:1") Annotation(<http://ex.org/y> "a b") <http://ex.org/X_11> <http://ex.org/S>)
+SubClassOf(Annotation(<http://ex.org/x> "a b") Annotation(<http://ex.org/y> "a b") Annotation(<http://ex.org/y> "B:1") Annotation(<http://ex.org/y> "C:1") <http://ex.org/X_11> <http://ex.org/S>)
+
+# Class: <http://ex.org/X_12> (<http://ex.org/X_12>)
+
+SubClassOf(Annotation(<http://ex.org/x> "B:1") Annotation(<http://ex.org/x> "z") Annotation(<http://ex.org/x> "A:1") Annotation(<http://ex.org/y> "z") <http://ex.org/X_12> <http://ex.org/S>)
+SubClassOf(Annotation(<http://ex.org/x> "A:1") Annotation(<http://ex.org/x> "B:1") Annotation(<http://ex.org/x> "z") Annotation(<http://ex.org/y> "z") <http://ex.org/X_12> <http://ex.org/S>)
+
+# Class: <http://ex.org/X_13> (<http://ex.org/X_13>)
+
+SubClassOf(Annotation(<http://ex.org/x> "C:1") Annotation(<http://ex.org/y> "z") <http://ex.org/X_13> <http://ex.org/S>)
+
+# Class: <http://ex.org/X_14> (<http://ex.org/X_14>)
+
+AnnotationAssertion(Annotation(<http://ex.org/y> "A:1") Annotation(<http://ex.org/y> "C:1") Annotation(<http://ex.org/y> "a b") Annotation(<http://ex.org/y> "z") <http://ex.org/v> <http://ex.org/X_14> "one")
+
+# Class: <http://ex.org/X_15> (<http://ex.org/X_15>)
+
+SubClassOf(Annotation(<http://ex.org/x> "A:1") Annotation(<http://ex.org/x> "B:1") Annotation(<http://ex.org/x> "z") Annotation(<http://ex.org/y> "A:1") <http://ex.org/X_15> <http://ex.org/S>)
+SubClassOf(Annotation(<http://ex.org/x> "B:1") Annotation(<http://ex.org/x> "A:1") Annotation(<http://ex.org/x> "z") Annotation(<http://ex.org/y> "A:1") <http://ex.org/X_15> <http://ex.org/S>)
+
+# Class: <http://ex.org/X_16> (<http://ex.org/X_16>)
+
+SubClassOf(Annotation(<http://ex.org/y> "C:1") <http://ex.org/X_16> <http://ex.org/S>)
+
+# Class: <http://ex.org/X_17> (<http://ex.org/X_17>)
+
+AnnotationAssertion(Annotation(<http://ex.org/x> "A:1") Annotation(<http://ex.org/x> "C:1") Annotation(<http://ex.org/y> "B:1") <http://ex.org/v> <http://ex.org/X_17> "one")
+
+# Class: <http://ex.org/X_18> (<http://ex.org/X_18>)
+
+SubClassOf(Annotation(<http://ex.org/x> "a b") <http://ex.org/X_18> <http://ex.org/S>)
+
+# Class: <http://ex.org/X_19> (<http://ex.org/X_19>)
+
+SubClassOf(Annotation(<http://ex.org/x> "A:1") Annotation(<http://ex.org/x> "B:1") Annotation(<http://ex.org/x> "a b") Annotation(<http://ex.org/y> "B:1") <http://ex.org/X_19> <http://ex.org/S>)
+SubClassOf(Annotation(<http://ex.org/x> "A:1") Annotation(<http://ex.org/x> "a b") Annotation(<http://ex.org/x> "B:1") Annotation(<http://ex.org/y> "B:1") <http://ex.org/X_19> <http://ex.org/S>)
+
+# Class: <http://ex.org/X_2> (<http://ex.org/X_2>)
+
+SubClassOf(Annotation(<http://ex.org/y> "a b") <http://ex.org/X_2> <http://ex.org/S>)
+
+# Class: <http://ex.org/X_3> (<http://ex.org/X_3>)
+
+SubClassOf(Annotation(<http://ex.org/y> "B:1") Annotation(<http://ex.org/y> "a b") <http://ex.org/X_3> <http://ex.org/S>)
+
+# Class: <http://ex.org/X_4> (<http://ex.org/X_4>)
+
+SubClassOf(Annotation(<http://ex.org/x> "B:1") Annotation(<http://ex.org/x> "C:1") Annotation(<http://ex.org/x> "z") Annotation(<http://ex.org/y> "B:1") <http://ex.org/X_4> <http://ex.org/S>)
+
+# Class: <http://ex.org/X_5> (<http://ex.org/X_5>)
+
+AnnotationAssertion(Annotation(<http://ex.org/x> "A:1") Annotation(<http://ex.org/x> "a b") Annotation(<http://ex.org/y> "C:1") <http://ex.org/v> <http://ex.org/X_5> "one")
+
+# Class: <http://ex.org/X_6> (<http://ex.org/X_6>)
+
+SubClassOf(Annotation(<http://ex.org/x> "C:1") Annotation(<http://ex.org/x> "A:1") Annotation(<http://ex.org/y> "A:1") Annotation(<http://ex.org/y> "a b") <http://ex.org/X_6> <http://ex.org/S>)
+SubClassOf(Annotation(<http://ex.org/x> "A:1") Annotation(<http://ex.org/x> "C:1") Annotation(<http://ex.org/y> "A:1") Annotation(<http://ex.org/y> "a b") <http://ex.org/X_6> <http://ex.org/S>)
+
+# Class: <http://ex.org/X_7> (<http://ex.org/X_7>)
+
+SubClassOf(Annotation(<http://ex.org/x> "C:1") Annotation(<http://ex.org/y> "A:1") Annotation(<http://ex.org/y> "B:1") Annotation(<http://ex.org/y> "a b") <http://ex.org/X_7> <http://ex.org/S>)
+SubClassOf(Annotation(<http://ex.org/x> "C:1") Annotation(<http://ex.org/y> "B:1") Annotation(<http://ex.org/y> "a b") Annotation(<http://ex.org/y> "A:1") <http://ex.org/X_7> <http://ex.org/S>)
+
+# Class: <http://ex.org/X_8> (<http://ex.org/X_8>)
+
+SubClassOf(Annotation(<http://ex.org/x> "A:1") Annotation(<http://ex.org/x> "z") Annotation(<http://ex.org/y> "C:1") Annotation(<http://ex.org/y> "z") <http://ex.org/X_8> <http://ex.org/S>)
+SubClassOf(Annotation(<http://ex.org/x> "z") Annotation(<http://ex.org/x> "A:1") Annotation(<http://ex.org/y> "C:1") Annotation(<http://ex.org/y> "z") <http://ex.org/X_8> <http://ex.org/S>)
+
+# Class: <http://ex.org/X_9> (<http://ex.org/X_9>)
+
+SubClassOf(Annotation(<http://ex.org/x> "A:1") <http://ex.org/X_9> <http://ex.org/S>)
+
+
+)

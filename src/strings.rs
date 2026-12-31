@@ -25,12 +25,14 @@ use crate::model::{Model, Onto};
 
 type Axiom = AnnotatedComponent<RcStr>;
 
-const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
+pub(crate) const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
+pub(crate) const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 
-/// The datatype of an `xsd:string` literal in a file one command of a build hands
-/// another. Functional syntax writes such a literal bare, as it does a plain one, and
-/// what reads the file has to know the two apart. It sorts where `xsd:string` does.
-const HANDED_ON_STRING: &str = "http://www.w3.org/2001/XMLSchema#string.stated";
+/// The datatype of an `xsd:string` literal where functional syntax is to tell it from an
+/// untyped one: in a file one command of a build hands another, since the syntax writes
+/// both bare, and in a document that is parsed, since the parser takes both for one. It
+/// sorts where `xsd:string` does. An axiom that is read has it no more ([`taken`]).
+pub(crate) const STATED: &str = "http://www.w3.org/2001/XMLSchema#string.stated";
 
 /// The literal a command makes of a text alone: it states that it is an `xsd:string`.
 pub(crate) fn stated(build: &Build<RcStr>, text: &str) -> Literal<RcStr> {
@@ -142,24 +144,68 @@ pub(crate) fn handed_on(ont: &Onto) -> Option<Onto> {
     let mut out = ont.clone();
     for ac in stated {
         let mut other = ac.clone();
-        WalkMut::new(Retype(XSD_STRING, Build::new().iri(HANDED_ON_STRING))).annotated_component(&mut other);
+        WalkMut::new(Retype(XSD_STRING, Build::new().iri(STATED))).annotated_component(&mut other);
         out.remove(ac);
         out.insert(other);
     }
     Some(out)
 }
 
-/// The ontology `ont`, read from such a file, stands for.
-pub(crate) fn taken_over(ont: &mut Onto) {
-    let handed_on = |l: &Literal<RcStr>| {
-        matches!(l, Literal::Datatype { datatype_iri, .. } if &**datatype_iri == HANDED_ON_STRING)
+/// `text`, a document in functional or Manchester syntax, with every string that states its
+/// datatype to be `xsd:string` stated to be of [`STATED`]. `names` are the prefixes it has
+/// for the XSD namespace, each with its colon.
+///
+/// The parsers take a string with that datatype and one with none for the same, and leave
+/// out all but the first of the axioms that differ in nothing else. Two of those may be two
+/// axioms, which is for [`crate::identity::Taken`] to say.
+pub(crate) fn marked<'t>(text: &'t str, names: &[&str]) -> Cow<'t, str> {
+    let in_full = format!("<{XSD_STRING}>");
+    // How much of what follows `^^` names the datatype, where it is `xsd:string`.
+    let of_string = |datatype: &str| -> Option<usize> {
+        if datatype.starts_with(&in_full) {
+            return Some(in_full.len());
+        }
+        let name = names.iter().find(|name| datatype.strip_prefix(**name).is_some_and(|of| of.starts_with("string")))?;
+        let end = name.len() + "string".len();
+        let goes_on = |c: char| c.is_alphanumeric() || "_-.:%#/~".contains(c);
+        (!datatype[end..].starts_with(goes_on)).then_some(end)
     };
-    let stated: Vec<Axiom> = ont.iter().filter(|ac| any(ac, handed_on)).cloned().collect();
-    for mut ac in stated {
-        ont.remove(&ac);
-        WalkMut::new(Retype(HANDED_ON_STRING, Build::new().iri(XSD_STRING))).annotated_component(&mut ac);
-        ont.insert(ac);
+    // A quotation mark with a backslash ahead of it does not end a string.
+    let ends = |at: usize| text[..at].bytes().rev().take_while(|b| *b == b'\\').count() % 2 == 0;
+    let mut marked = String::new();
+    let mut copied = 0;
+    for (at, quote) in text.match_indices("\"^^").filter(|(at, _)| ends(*at)) {
+        let from = at + quote.len();
+        if let Some(end) = of_string(&text[from..]) {
+            marked.push_str(&text[copied..from]);
+            marked.push_str(&format!("<{STATED}>"));
+            copied = from + end;
+        }
     }
+    if copied == 0 {
+        return Cow::Borrowed(text);
+    }
+    marked.push_str(&text[copied..]);
+    Cow::Owned(marked)
+}
+
+/// `ac` with the strings of [`STATED`] it was read with stated to be `xsd:string`.
+pub(crate) fn taken(mut ac: Axiom) -> Axiom {
+    if any(&ac, is_marked) {
+        WalkMut::new(Retype(STATED, Build::new().iri(XSD_STRING))).annotated_component(&mut ac);
+    }
+    ac
+}
+
+/// [`taken`], of the annotations of an ontology.
+pub(crate) fn taken_annotations(mut annotations: Vec<Annotation<RcStr>>) -> Vec<Annotation<RcStr>> {
+    let mut walk = WalkMut::new(Retype(STATED, Build::new().iri(XSD_STRING)));
+    annotations.iter_mut().for_each(|a| walk.annotation(a));
+    annotations
+}
+
+fn is_marked(l: &Literal<RcStr>) -> bool {
+    matches!(l, Literal::Datatype { datatype_iri, .. } if &**datatype_iri == STATED)
 }
 
 struct Untype;

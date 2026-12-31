@@ -124,12 +124,12 @@ fn run(args: &[String]) -> Result<()> {
         },
         QueryForm::Ask => {
             let table = q.query_table(&sparql)?;
-            let holds = table.rows.first().and_then(|row| row.first()).is_some_and(|holds| holds == "true");
+            let holds = table.row(0).next().is_some_and(|(holds, _)| holds == "true");
             results.ask(holds, early)?.into_bytes()
         }
         QueryForm::Select => {
             let mut table = crate::cmd::query::ordered_table(&q, &sparql)?;
-            crate::cmd::query::renumber_blank_nodes(&mut table);
+            table.renumber_blank_nodes();
             results.table(&table, &crate::sparql::query_prefixes(&sparql), early)?.into_bytes()
         }
     };
@@ -269,8 +269,8 @@ impl Results {
             Results::Tsv => table.render(false),
             Results::Json => json_table(table),
             Results::Xml => crate::cmd::query::render_results_xml(table, |c| (c < ' ').then(|| format!("&#x{:04X};", c as u32))),
-            Results::Count if early => format!("Count = {}\n", table.rows.len()),
-            Results::Count => format!("{}\n", table.rows.len()),
+            Results::Count if early => format!("Count = {}\n", table.len()),
+            Results::Count => format!("{}\n", table.len()),
             Results::None => String::new(),
             Results::Unwritten(name) => bail!(
                 "--results {name}: a table of solutions is written as text, csv, tsv, json or xml, and not as {name}"
@@ -302,18 +302,18 @@ impl Results {
 /// is written with a prefix of the query's where one fits.
 fn text_table(table: &QueryTable, prefixes: &[(String, String)], early: bool) -> String {
     let short = |iri: &str| short_name(iri, prefixes, early).unwrap_or_else(|| format!("<{iri}>"));
-    let cell = |cell: &String| {
+    let cell = |cell: &str| {
         if let Some(iri) = cell.strip_prefix('<').and_then(|c| c.strip_suffix('>')) {
             return short(iri);
         }
         // A quotation mark in the text of a literal has a backslash ahead of it.
         match cell.rfind("\"^^<").filter(|_| cell.starts_with('"') && cell.ends_with('>')) {
             Some(at) => format!("{}^^{}", &cell[..=at], short(&cell[at + 4..cell.len() - 1])),
-            None => cell.clone(),
+            None => cell.to_string(),
         }
     };
     let width = |s: &String| s.encode_utf16().count();
-    let rows: Vec<Vec<String>> = table.tsv_rows.iter().map(|row| row.iter().map(cell).collect()).collect();
+    let rows: Vec<Vec<String>> = (0..table.len()).map(|at| table.row(at).map(|(_, tsv)| cell(tsv)).collect()).collect();
     let widths: Vec<usize> = (0..table.columns.len())
         .map(|at| rows.iter().map(|row| width(&row[at])).chain([width(&table.columns[at])]).max().unwrap_or(0))
         .collect();
@@ -399,8 +399,8 @@ fn json_table(table: &QueryTable) -> String {
         format!("\"type\": \"literal\" , {kind}\"value\": {}", quoted(&text))
     };
     let variables: Vec<String> = table.columns.iter().map(|c| quoted(c)).collect();
-    let rows = table.tsv_rows.iter().map(|row| {
-        let bound = table.columns.iter().zip(row).filter(|(_, cell)| !cell.is_empty());
+    let rows = (0..table.len()).map(|at| {
+        let bound = table.columns.iter().zip(table.row(at).map(|(_, tsv)| tsv)).filter(|(_, cell)| !cell.is_empty());
         let bindings: Vec<String> =
             bound.map(|(c, cell)| format!("\n        {}: {{ {} }}", quoted(c), value(cell))).collect();
         format!("{{ {}\n      }}", bindings.join(" ,"))

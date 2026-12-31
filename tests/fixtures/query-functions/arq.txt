@@ -643,3 +643,39 @@ true
 "P1Y2M"^^<http://www.w3.org/2001/XMLSchema#yearMonthDuration>
 "P0M"^^<http://www.w3.org/2001/XMLSchema#yearMonthDuration>
 
+
+
+1
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+true
+
+
+
+" 5 "^^<http://www.w3.org/2001/XMLSchema#integer>
+"5E0 "^^<http://www.w3.org/2001/XMLSchema#double>
+6
+true
+5.0e0
+false
+true
+<a:b/../c>
+<a:b/./c?d/../e>
+<urn:a:b/../../c/..>
+<mailto:./../b>
+<http://ex/a/./../b/>
+"a:b/d"
+9.223372036854775E18
+1.776230512414441E17
