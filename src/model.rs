@@ -325,6 +325,12 @@ impl Lent {
         each.into_iter()
     }
 
+    /// The identity ([`identity_key`]) of the ontology that states `ac`, which is lent as a
+    /// copy of what it states.
+    pub(crate) fn stated_by(&self, ac: &AnnotatedComponent<RcStr>) -> Option<&[u16]> {
+        self.ontologies.get(*self.axioms.get(ac)? as usize).map(Vec::as_slice)
+    }
+
     /// Have `ac` lent as an axiom that is no copy of one an ontology states.
     pub fn insert(&mut self, ac: AnnotatedComponent<RcStr>) {
         self.axioms.entry(ac).or_insert(Self::NO_COPY);

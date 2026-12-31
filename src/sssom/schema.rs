@@ -167,3 +167,11 @@ pub(super) fn entity_type(text: &str) -> Option<String> {
 pub(super) fn has_slot(slot: &str, of: Of) -> bool {
     slot_of(slot, of).is_some() || of == Of::Set && slot == "extension_definitions"
 }
+
+/// Whether `of` has the slot in a later schema than that of the release this writes as.
+pub(super) fn is_of_a_later_schema(slot: &str, of: Of) -> bool {
+    let later = |(name, _, _, _, unknown_to): &(&str, &str, Range, Of, Option<Behaviour>)| {
+        *name == slot && unknown_to.is_some_and(Behaviour::is_reproduced)
+    };
+    SLOTS.iter().any(later) && slot_of(slot, of).is_none()
+}

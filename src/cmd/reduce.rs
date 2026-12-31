@@ -652,7 +652,7 @@ impl Taxonomy {
                 } else {
                     Nodes::inconsistent()
                 };
-                if kind == ReasonerKind::JFact {
+                if kind == ReasonerKind::JFact && Behaviour::JfactLosesTheHierarchy.is_reproduced() {
                     Taxonomy::BottomOnly(nodes)
                 } else {
                     Taxonomy::Nodes(nodes)

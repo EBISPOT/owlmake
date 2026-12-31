@@ -1,0 +1,536 @@
+{
+  "mapping_set_id": "https://example.org/a",
+  "license": "https://example.org/lic",
+  "sssom_version": "1.1",
+  "mappings": [
+    {
+      "predicate_id": "skos:exactMatch",
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "record_id": "X:record_id1",
+      "subject_id": "X:1",
+      "subject_label": "subject_label1",
+      "subject_category": "subject_category1",
+      "predicate_label": "predicate_label1",
+      "predicate_modifier": "Not",
+      "object_id": "Y:1",
+      "object_label": "object_label1",
+      "object_category": "object_category1",
+      "author_id": [
+        "X:author_id1"
+      ],
+      "author_label": [
+        "author_label1"
+      ],
+      "reviewer_id": [
+        "X:reviewer_id1"
+      ],
+      "reviewer_label": [
+        "reviewer_label1"
+      ],
+      "creator_id": [
+        "X:creator_id1"
+      ],
+      "creator_label": [
+        "creator_label1"
+      ],
+      "license": "https://example.org/l1",
+      "subject_type": "owl class",
+      "subject_source": "X:subject_source1",
+      "subject_source_version": "subject_source_version1",
+      "object_type": "owl class",
+      "object_source": "X:object_source1",
+      "object_source_version": "object_source_version1",
+      "predicate_type": "owl annotation property",
+      "mapping_provider": "https://example.org/mapping_provider1",
+      "mapping_source": "X:mapping_source1",
+      "mapping_cardinality": "1:1",
+      "cardinality_scope": [
+        "cardinality_scope1"
+      ],
+      "mapping_tool": "mapping_tool1",
+      "mapping_tool_id": "X:mapping_tool_id1",
+      "mapping_tool_version": "mapping_tool_version1",
+      "mapping_date": "2020-01-01",
+      "publication_date": "2020-02-01",
+      "review_date": "2020-03-01",
+      "confidence": 0.1,
+      "reviewer_agreement": 0.1,
+      "curation_rule": [
+        "X:curation_rule1"
+      ],
+      "curation_rule_text": [
+        "curation_rule_text1"
+      ],
+      "subject_match_field": [
+        "X:subject_match_field1"
+      ],
+      "object_match_field": [
+        "X:object_match_field1"
+      ],
+      "match_string": [
+        "match_string1"
+      ],
+      "subject_preprocessing": [
+        "X:subject_preprocessing1"
+      ],
+      "object_preprocessing": [
+        "X:object_preprocessing1"
+      ],
+      "similarity_score": 0.1,
+      "similarity_measure": "similarity_measure1",
+      "see_also": [
+        "https://example.org/see_also1"
+      ],
+      "issue_tracker_item": "X:issue_tracker_item1",
+      "other": "other1",
+      "comment": "comment1"
+    },
+    {
+      "predicate_id": "skos:exactMatch",
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "record_id": "X:record_id2",
+      "subject_id": "X:2",
+      "subject_label": "subject_label2",
+      "subject_category": "subject_category2",
+      "predicate_label": "predicate_label2",
+      "object_id": "Y:2",
+      "object_label": "object_label2",
+      "object_category": "object_category2",
+      "author_id": [
+        "X:author_id2"
+      ],
+      "author_label": [
+        "author_label2"
+      ],
+      "reviewer_id": [
+        "X:reviewer_id2"
+      ],
+      "reviewer_label": [
+        "reviewer_label2"
+      ],
+      "creator_id": [
+        "X:creator_id2"
+      ],
+      "creator_label": [
+        "creator_label2"
+      ],
+      "license": "https://example.org/l2",
+      "subject_type": "skos concept",
+      "subject_source": "X:subject_source2",
+      "subject_source_version": "subject_source_version2",
+      "object_type": "skos concept",
+      "object_source": "X:object_source2",
+      "object_source_version": "object_source_version2",
+      "predicate_type": "owl object property",
+      "mapping_provider": "https://example.org/mapping_provider2",
+      "mapping_source": "X:mapping_source2",
+      "mapping_cardinality": "1:n",
+      "cardinality_scope": [
+        "cardinality_scope2"
+      ],
+      "mapping_tool": "mapping_tool2",
+      "mapping_tool_id": "X:mapping_tool_id2",
+      "mapping_tool_version": "mapping_tool_version2",
+      "mapping_date": "2020-01-02",
+      "publication_date": "2020-02-02",
+      "review_date": "2020-03-02",
+      "confidence": 0.2,
+      "reviewer_agreement": 0.2,
+      "curation_rule": [
+        "X:curation_rule2"
+      ],
+      "curation_rule_text": [
+        "curation_rule_text2"
+      ],
+      "subject_match_field": [
+        "X:subject_match_field2"
+      ],
+      "object_match_field": [
+        "X:object_match_field2"
+      ],
+      "match_string": [
+        "match_string2"
+      ],
+      "subject_preprocessing": [
+        "X:subject_preprocessing2"
+      ],
+      "object_preprocessing": [
+        "X:object_preprocessing2"
+      ],
+      "similarity_score": 0.2,
+      "similarity_measure": "similarity_measure2",
+      "see_also": [
+        "https://example.org/see_also2"
+      ],
+      "issue_tracker_item": "X:issue_tracker_item2",
+      "other": "other2",
+      "comment": "comment2"
+    }
+  ],
+  "@type": "MappingSet",
+  "@context": {
+    "xsd": "http://www.w3.org/2001/XMLSchema#",
+    "dcterms": "http://purl.org/dc/terms/",
+    "linkml": "https://w3id.org/linkml/",
+    "oboInOwl": "http://www.geneontology.org/formats/oboInOwl#",
+    "owl": "http://www.w3.org/2002/07/owl#",
+    "pav": "http://purl.org/pav/",
+    "prov": "http://www.w3.org/ns/prov#",
+    "rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+    "semapv": "https://w3id.org/semapv/vocab/",
+    "skos": "http://www.w3.org/2004/02/skos/core#",
+    "sssom": "https://w3id.org/sssom/",
+    "@vocab": "https://w3id.org/sssom/",
+    "author_id": {
+      "@type": "rdfs:Resource",
+      "@id": "pav:authoredBy"
+    },
+    "author_label": {
+      "@id": "author_label"
+    },
+    "cardinality_scope": {
+      "@id": "cardinality_scope"
+    },
+    "comment": {
+      "@id": "rdfs:comment"
+    },
+    "confidence": {
+      "@type": "xsd:double",
+      "@id": "confidence"
+    },
+    "creator_id": {
+      "@type": "rdfs:Resource",
+      "@id": "dcterms:creator"
+    },
+    "creator_label": {
+      "@id": "creator_label"
+    },
+    "curation_rule": {
+      "@type": "rdfs:Resource",
+      "@id": "curation_rule"
+    },
+    "curation_rule_text": {
+      "@id": "curation_rule_text"
+    },
+    "curie_map": {
+      "@type": "@id",
+      "@id": "curie_map"
+    },
+    "documentation": {
+      "@type": "xsd:anyURI",
+      "@id": "documentation"
+    },
+    "extension_definitions": {
+      "@type": "@id",
+      "@id": "extension_definitions"
+    },
+    "property": {
+      "@type": "xsd:anyURI",
+      "@id": "property"
+    },
+    "slot_name": {
+      "@id": "slot_name"
+    },
+    "type_hint": {
+      "@type": "xsd:anyURI",
+      "@id": "type_hint"
+    },
+    "homepage": {
+      "@type": "xsd:anyURI",
+      "@id": "homepage"
+    },
+    "imports": {
+      "@type": "xsd:anyURI",
+      "@id": "imports"
+    },
+    "issue_tracker": {
+      "@type": "xsd:anyURI",
+      "@id": "issue_tracker"
+    },
+    "issue_tracker_item": {
+      "@type": "rdfs:Resource",
+      "@id": "issue_tracker_item"
+    },
+    "last_updated": {
+      "@type": "xsd:date",
+      "@id": "last_updated"
+    },
+    "license": {
+      "@type": "xsd:anyURI",
+      "@id": "dcterms:license"
+    },
+    "local_name": {
+      "@id": "local_name"
+    },
+    "mapping_cardinality": {
+      "@context": {
+        "text": "skos:notation",
+        "description": "skos:prefLabel",
+        "meaning": "@id"
+      },
+      "@id": "mapping_cardinality"
+    },
+    "mapping_date": {
+      "@type": "xsd:date",
+      "@id": "dcterms:created"
+    },
+    "mapping_justification": {
+      "@type": "rdfs:Resource",
+      "@id": "mapping_justification"
+    },
+    "mapping_provider": {
+      "@type": "xsd:anyURI",
+      "@id": "mapping_provider"
+    },
+    "mapping_registry_description": {
+      "@id": "mapping_registry_description"
+    },
+    "mapping_registry_id": {
+      "@type": "rdfs:Resource",
+      "@id": "mapping_registry_id"
+    },
+    "mapping_registry_title": {
+      "@id": "mapping_registry_title"
+    },
+    "mapping_set_confidence": {
+      "@type": "xsd:double",
+      "@id": "mapping_set_confidence"
+    },
+    "mapping_set_description": {
+      "@id": "dcterms:description"
+    },
+    "mapping_set_group": {
+      "@id": "mapping_set_group"
+    },
+    "mapping_set_id": {
+      "@type": "xsd:anyURI",
+      "@id": "mapping_set_id"
+    },
+    "mapping_set_references": {
+      "@type": "@id",
+      "@id": "mapping_set_references"
+    },
+    "mapping_set_source": {
+      "@type": "xsd:anyURI",
+      "@id": "prov:wasDerivedFrom"
+    },
+    "mapping_set_title": {
+      "@id": "dcterms:title"
+    },
+    "mapping_set_version": {
+      "@id": "owl:versionInfo"
+    },
+    "mapping_source": {
+      "@type": "rdfs:Resource",
+      "@id": "mapping_source"
+    },
+    "mapping_tool": {
+      "@id": "mapping_tool"
+    },
+    "mapping_tool_id": {
+      "@type": "rdfs:Resource",
+      "@id": "mapping_tool_id"
+    },
+    "mapping_tool_version": {
+      "@id": "mapping_tool_version"
+    },
+    "mappings": {
+      "@type": "@id",
+      "@id": "mappings"
+    },
+    "match_string": {
+      "@id": "match_string"
+    },
+    "mirror_from": {
+      "@type": "xsd:anyURI",
+      "@id": "mirror_from"
+    },
+    "object_category": {
+      "@id": "object_category"
+    },
+    "object_id": {
+      "@type": "rdfs:Resource",
+      "@id": "owl:annotatedTarget"
+    },
+    "object_label": {
+      "@id": "object_label"
+    },
+    "object_match_field": {
+      "@type": "rdfs:Resource",
+      "@id": "object_match_field"
+    },
+    "object_preprocessing": {
+      "@type": "rdfs:Resource",
+      "@id": "object_preprocessing"
+    },
+    "object_source": {
+      "@type": "rdfs:Resource",
+      "@id": "object_source"
+    },
+    "object_source_version": {
+      "@id": "object_source_version"
+    },
+    "object_type": {
+      "@context": {
+        "text": "skos:notation",
+        "description": "skos:prefLabel",
+        "meaning": "@id"
+      },
+      "@id": "object_type"
+    },
+    "other": {
+      "@id": "other"
+    },
+    "predicate_id": {
+      "@type": "rdfs:Resource",
+      "@id": "owl:annotatedProperty"
+    },
+    "predicate_label": {
+      "@id": "predicate_label"
+    },
+    "predicate_modifier": {
+      "@context": {
+        "text": "skos:notation",
+        "description": "skos:prefLabel",
+        "meaning": "@id"
+      },
+      "@id": "predicate_modifier"
+    },
+    "predicate_type": {
+      "@context": {
+        "text": "skos:notation",
+        "description": "skos:prefLabel",
+        "meaning": "@id"
+      },
+      "@id": "predicate_type"
+    },
+    "prefix_name": {
+      "@id": "prefix_name"
+    },
+    "prefix_url": {
+      "@type": "xsd:anyURI",
+      "@id": "prefix_url"
+    },
+    "propagated": {
+      "@type": "xsd:boolean",
+      "@id": "propagated"
+    },
+    "publication_date": {
+      "@type": "xsd:date",
+      "@id": "dcterms:issued"
+    },
+    "record_id": {
+      "@type": "rdfs:Resource",
+      "@id": "record_id"
+    },
+    "registry_confidence": {
+      "@type": "xsd:double",
+      "@id": "registry_confidence"
+    },
+    "review_date": {
+      "@type": "xsd:date",
+      "@id": "review_date"
+    },
+    "reviewer_agreement": {
+      "@type": "xsd:double",
+      "@id": "reviewer_agreement"
+    },
+    "reviewer_id": {
+      "@type": "rdfs:Resource",
+      "@id": "reviewer_id"
+    },
+    "reviewer_label": {
+      "@id": "reviewer_label"
+    },
+    "see_also": {
+      "@type": "xsd:anyURI",
+      "@id": "rdfs:seeAlso"
+    },
+    "similarity_measure": {
+      "@id": "similarity_measure"
+    },
+    "similarity_score": {
+      "@type": "xsd:double",
+      "@id": "similarity_score"
+    },
+    "sssom_version": {
+      "@context": {
+        "text": "skos:notation",
+        "description": "skos:prefLabel",
+        "meaning": "@id"
+      },
+      "@id": "sssom_version"
+    },
+    "subject_category": {
+      "@id": "subject_category"
+    },
+    "subject_id": {
+      "@type": "rdfs:Resource",
+      "@id": "owl:annotatedSource"
+    },
+    "subject_label": {
+      "@id": "subject_label"
+    },
+    "subject_match_field": {
+      "@type": "rdfs:Resource",
+      "@id": "subject_match_field"
+    },
+    "subject_preprocessing": {
+      "@type": "rdfs:Resource",
+      "@id": "subject_preprocessing"
+    },
+    "subject_source": {
+      "@type": "rdfs:Resource",
+      "@id": "subject_source"
+    },
+    "subject_source_version": {
+      "@id": "subject_source_version"
+    },
+    "subject_type": {
+      "@context": {
+        "text": "skos:notation",
+        "description": "skos:prefLabel",
+        "meaning": "@id"
+      },
+      "@id": "subject_type"
+    },
+    "added_in": {
+      "@context": {
+        "text": "skos:notation",
+        "description": "skos:prefLabel",
+        "meaning": "@id"
+      },
+      "@id": "added_in"
+    },
+    "ExtensionDefinition": {
+      "@id": "ExtensionDefinition"
+    },
+    "Mapping": {
+      "@id": "owl:Axiom"
+    },
+    "MappingRegistry": {
+      "@id": "MappingRegistry"
+    },
+    "MappingSet": {
+      "@id": "MappingSet"
+    },
+    "MappingSetReference": {
+      "@id": "MappingSetReference"
+    },
+    "NoTermFound": {
+      "@id": "NoTermFound"
+    },
+    "Prefix": {
+      "@id": "Prefix"
+    },
+    "Propagatable": {
+      "@id": "Propagatable"
+    },
+    "Versionable": {
+      "@id": "Versionable"
+    },
+    "X": "http://example.org/x_",
+    "Y": "http://example.org/y_"
+  }
+}

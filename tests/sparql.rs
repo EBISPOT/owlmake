@@ -410,7 +410,7 @@ fn a_pattern_or_flag_from_the_data_and_refused_is_that_rows_error() {
 }
 
 /// A whole number of any size is a number: it is computed with, compared, summed and
-/// found by its value however it is written. One its datatype has no room for is none.
+/// found as it is written. One its datatype has no room for is none.
 /// The cells are ROBOT 1.9.11's.
 #[test]
 fn an_integer_past_64_bits_is_a_number() {
@@ -464,10 +464,12 @@ AnnotationAssertion(:n :D "123456789012345678901234567890.5"^^xsd:decimal)
         ("SELECT (SUM(?x) AS ?y) (MAX(?x) AS ?z) WHERE { ?s :n ?x }",
          "246913578061584845949888239015.5 123456789012345678901234567890.5"),
         ("SELECT ?s WHERE { ?s :n ?x FILTER(?x > 10) } ORDER BY ?x", "<:B> | <:C> | <:D> | <:A> | <:D>"),
-        ("SELECT ?s WHERE { ?s :n 0123456789012345678901234567890 }", "<:A>"),
-        ("SELECT ?s WHERE { ?s :n 9223372036854775808.0 }", "<:C>"),
-        ("SELECT ?s WHERE { ?s :n 18446744073709551615 }", "<:D>"),
-        ("SELECT ?s WHERE { ?s :n 123456789012345678901234567890.50 }", "<:D>"),
+        ("SELECT ?s WHERE { ?s :n 123456789012345678901234567890 }", "<:A>"),
+        ("SELECT ?s WHERE { ?s :n 0123456789012345678901234567890 }", ""),
+        ("SELECT ?s WHERE { ?s :n ?x FILTER(?x = 0123456789012345678901234567890) }", "<:A>"),
+        ("SELECT ?s WHERE { ?s :n ?x FILTER(?x = 9223372036854775808.0) }", "<:C>"),
+        ("SELECT ?s WHERE { ?s :n ?x FILTER(?x = 18446744073709551615) }", "<:D>"),
+        ("SELECT ?s WHERE { ?s :n ?x FILTER(?x = 123456789012345678901234567890.50) }", "<:D>"),
         ("SELECT ?s WHERE { ?s :n \"9223372036854775808\"^^xsd:long }", ""),
     ] {
         assert_eq!(cells(query), rows, "{query}");

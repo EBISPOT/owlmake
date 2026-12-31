@@ -2739,7 +2739,8 @@ fn term_to_owl(
             qualifier_anns(b, d),
         );
     }
-    // intersection_of lines combine into one EquivalentClasses(X, And(...)).
+    // intersection_of lines combine into one EquivalentClasses(X, And(...)). The format asks
+    // for two or more, and a frame with one says that the class is what the line names.
     let inter: Vec<&str> = st.all("intersection_of").collect();
     if !inter.is_empty() {
         let mut conj: Vec<CE<RcStr>> = Vec::new();
@@ -2754,7 +2755,7 @@ fn term_to_owl(
                 _ => {}
             }
         }
-        if conj.len() >= 2 {
+        if !conj.is_empty() {
             insert_annotated(
                 ont,
                 Component::EquivalentClasses(EquivalentClasses(vec![
@@ -2765,9 +2766,9 @@ fn term_to_owl(
             );
         }
     }
-    // union_of lines combine into one EquivalentClasses(X, Or(...)).
+    // union_of lines combine into one EquivalentClasses(X, Or(...)), and so does one alone.
     let union: Vec<&str> = st.all("union_of").collect();
-    if union.len() >= 2 {
+    if !union.is_empty() {
         let mut disj: Vec<CE<RcStr>> = Vec::new();
         let mut anns: Vec<Annotation<RcStr>> = Vec::new();
         for line in union {
@@ -2776,7 +2777,7 @@ fn term_to_owl(
                 disj.push(CE::Class(b.class(expand_curie(&member))));
             }
         }
-        if disj.len() >= 2 {
+        if !disj.is_empty() {
             insert_annotated(
                 ont,
                 Component::EquivalentClasses(EquivalentClasses(vec![
@@ -5688,8 +5689,8 @@ fn record_ac(
             ann_props.insert(ap.0 .0.as_ref().to_string());
         }
         // Individuals are recorded only when the writer spells them as [Instance]
-        // frames (see `INSTANCE_FRAMES`); otherwise these three fall through to the
-        // arm that ignores them.
+        // frames (see [`Behaviour::OboLosesIndividuals`]); otherwise these three fall
+        // through to the arm that ignores them.
         Component::DeclareNamedIndividual(ni) if writes_instances() => {
             individuals.insert(ni.0 .0.as_ref().to_string());
         }
@@ -7930,8 +7931,7 @@ fn write_stanza<W: Write>(
                 format!("{}{}{}", escape_name(&value), render_quals(&quals), label_comment_pred(labels, &declared_prefixes, &refs)),
             )
         }).chain(tag_value_clauses(ctx, labels, sd, "intersection_of").into_iter().map(|(key, line)| (format!("1\u{0}{key}"), line))).collect())?;
-        let union_of = if sd.union_of.len() >= 2 { &sd.union_of[..] } else { &[] };
-        let union_of = relating("union_of", union_of, EQUIVALENT_CLASSES);
+        let union_of = relating("union_of", &sd.union_of, EQUIVALENT_CLASSES);
         write_sorted(writer, "union_of", union_of)?;
         write_sorted(writer, "equivalent_to", relating("equivalent_to", &sd.equivalent_to, EQUIVALENT_CLASSES))?;
         write_sorted(writer, "disjoint_from", relating("disjoint_from", &sd.disjoint_from, DISJOINT_CLASSES))?;
