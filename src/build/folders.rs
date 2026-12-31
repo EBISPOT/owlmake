@@ -161,13 +161,18 @@ impl Repo<'_> {
     }
 
     /// Whether a line of the build says that `file` is on the way to others, and it is not there
-    /// and nothing makes it. What needs it is up to date without it, and is not made again.
+    /// and nothing makes it: no rule, or only a pattern's that lacks a file to make it from. What
+    /// needs it is up to date without it, and is not made again.
     pub(super) fn is_missed_on_the_way(&self, file: &str) -> bool {
-        self.plan.listed_on_the_way.iter().any(|name| super::names_one_file(self, name, file))
-            && self.target(file).is_none()
+        let is_said = match self.target(file) {
+            Some(_) => self.is_said_to_be_on_the_way(file),
+            None => self.plan.listed_on_the_way.iter().any(|name| super::names_one_file(self, name, file)),
+        };
+        is_said
             && !self.plan.is_phony(file)
             && !self.there(&self.dir.join(file))
             && super::mirror_import_for(self, file).is_none()
+            && (self.target(file).is_none() || matches!(self.missing_for(file), Ok(Some(_))))
     }
 
     /// Whether a pattern target makes `file` and nothing but patterns gives its name. The
@@ -190,7 +195,8 @@ impl Repo<'_> {
         let Ok(made) = self.pattern_made() else { return false };
         let Some(maker) = made.maker(&rule.target) else { return false };
         let is_kept_with_the_others = || !goes(&self.plan.pattern_targets[maker].target) && !made.is_named(file);
+        let is_kept_by_its_pattern = || !made.is_named_by_the_build(file) && self.is_precious(file).unwrap_or(false);
         !self.plan.precious.iter().any(|name| super::names_one_file(self, name, file))
-            && (goes(file) || self.is_precious(file).unwrap_or(false) || is_kept_with_the_others())
+            && (goes(file) || is_kept_by_its_pattern() || is_kept_with_the_others())
     }
 }

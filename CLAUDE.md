@@ -362,6 +362,7 @@ values of the switches where the line stands inside a conditional. A file of tho
 names stays in a run without the line, and one that is precious stays in every run.
 A name on such a line that no rule makes is stated there too: what needs it stands while it is
 newer than all else it is made from, and fails for want of the file once it is to be made again.
+So it is with one that a pattern fits where there is no file to make it of.
 
 A file on the way that is there already is a file like any other where patterns alone name it: it
 is made again where it is older than what it is made from, and stays. So is one that a line names

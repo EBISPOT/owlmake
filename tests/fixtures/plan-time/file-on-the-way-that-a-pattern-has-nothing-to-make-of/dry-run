@@ -1,0 +1,8 @@
+exit 2
+echo old > f.c
+echo old > mirror/z.owl
+echo old > imports/z_import.owl
+touch -d '3 hours ago' up.txt g.b
+touch -d '2 hours ago' f.c mirror/z.owl
+touch -d '1 hour ago' imports/z_import.owl
+make f.c

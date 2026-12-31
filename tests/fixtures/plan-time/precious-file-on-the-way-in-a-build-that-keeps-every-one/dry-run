@@ -1,0 +1,14 @@
+exit 0
+echo old > g.b
+touch -d '1 hour ago' g.b
+make all
+cp x.a x.c
+echo x.c >> runs.txt
+cp g.a g.b
+echo g.b >> runs.txt
+cat x.c g.b > f.d
+echo f.d >> runs.txt
+touch -d '1 hour ago' g.b
+make none || echo no none >> runs.txt
+make none.d || echo no none.d >> runs.txt
+cat runs.txt f.d > out.txt

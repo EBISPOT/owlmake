@@ -7328,8 +7328,14 @@ fn mirror_goes(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
 /// Bring the mirror of `imp` up to date for `target`, which is made from it. One that is
 /// not there and that `target` does not need built ([`skip_missing_intermediate`]) is left
 /// so: what it is made from is brought up to date, and says whether it is needed.
+///
+/// The run comes to what one that is on the way is made from behind it, before it comes to the
+/// mirror itself ([`Repo::look_at`]).
 fn ensure_mirror_for(repo: &Repo, imp: &crate::plan::ImportPlan, target: &str) -> Result<()> {
     let mirror = mirror_file(repo.plan, imp);
+    if mirror_goes(repo, imp) && !repo.there(&repo.dir.join(&mirror)) {
+        imp.mirror_inputs.iter().chain(&imp.mirror_order_only).for_each(|input| repo.look_at(input, Some(target)));
+    }
     if skip_missing_intermediate(repo, target, &mirror) {
         update_mirror_inputs(repo, imp, &mirror)?;
         if skip_missing_intermediate(repo, target, &mirror) {
@@ -7376,7 +7382,8 @@ fn fetched_by_its_name(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
 /// (`mirror_order_only`), which is made after the files where a rule makes it.
 ///
 /// Gives those that are on the way to the mirror alone ([`LookedAtBefore`]), which are yet to
-/// be made: what they are made from is up to date.
+/// be made: what they are made from is up to date. One that nothing makes is among them
+/// ([`Repo::is_missed_on_the_way`]), and fails the mirror once that is to be made.
 fn update_mirror_inputs<'r>(repo: &Repo<'r>, imp: &crate::plan::ImportPlan, mirror: &str) -> Result<Vec<&'r String>> {
     let Some(imp) = repo.plan.imports.iter().find(|i| i.id == imp.id && imp.states_a_mirror_rule()) else {
         return Ok(Vec::new());
@@ -7388,7 +7395,7 @@ fn update_mirror_inputs<'r>(repo: &Repo<'r>, imp: &crate::plan::ImportPlan, mirr
         false => needed_by(by, make_mirror_input(repo, imp, need)),
     })?;
     let unmade = looked_at.unmade;
-    match unmade.iter().find(|need| !can_be_had(repo, need)) {
+    match unmade.iter().find(|need| !repo.is_missed_on_the_way(need) && !can_be_had(repo, need)) {
         Some(need) => Err(cannot_be_had(repo, need, mirror)),
         None => Ok(unmade),
     }
