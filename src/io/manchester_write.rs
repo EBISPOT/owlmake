@@ -18,18 +18,17 @@
 //! QName; otherwise as `<IRI>`. An IRI that is not an entity — an annotation
 //! value, an annotation property's domain — is always written as `<IRI>`.
 //!
-//! Some axioms have no place in a Manchester document — an annotation assertion
-//! on an IRI that names no entity — and some sections carry no axiom annotations (`InverseOf:`,
-//! `DisjointUnionOf:`, an annotation property's `SubPropertyOf:`/`Domain:`/
-//! `Range:`, a datatype's `EquivalentTo:`, `SameAs:`/`DifferentFrom:`). What a
+//! Some axioms have no place in a Manchester document, such as an annotation assertion
+//! on an IRI that names no entity, and neither have the annotations of a rule. What a
 //! write leaves out is reported.
 //!
 //! The OWL API 4.5.6 profile ([`Model::owlapi_456`]) declares no default prefix of
 //! its own, writes the datatype of a literal that states `xsd:string`, and has other
-//! places for some axioms: a frame's `SameAs:` holds every sameness of its individual
-//! and its `DifferentFrom:` every difference of two, both without annotations; a class
-//! frame's `Individuals:` holds its anonymous individuals; and the annotations of a
-//! declaration and the general class axioms have none.
+//! places for some axioms: a class frame's `Individuals:` holds its anonymous
+//! individuals, and the annotations of a declaration and the general class axioms have
+//! none. Under [`Behaviour::OwltoolsManchesterPairsIndividuals`] a frame's `SameAs:`
+//! holds every sameness of its individual and its `DifferentFrom:` every difference of
+//! two, both without annotations.
 
 use std::collections::{BTreeSet, HashMap};
 use std::io::Write;
@@ -1465,6 +1464,20 @@ impl<'m> Renderer<'m> {
         self.out.newline();
     }
 
+    /// A section of the kind whose items lose the annotations of their axioms under
+    /// [`Behaviour::ManchesterLosesAnnotations`], and which is [`Self::section`] otherwise.
+    fn section_that_may_lose(&mut self, kw: &str, entries: Entries<'m>, delimiter: &str, newline: bool) {
+        if !Behaviour::ManchesterLosesAnnotations.is_reproduced() {
+            return self.section(kw, entries, delimiter, newline);
+        }
+        let mut items = Vec::new();
+        for (item, axioms) in entries.0 {
+            axioms.into_iter().for_each(|ax| self.mark(ax, false));
+            items.push(item);
+        }
+        self.list(kw, items, delimiter, newline);
+    }
+
     /// A section of plain items: the axioms behind them are written without
     /// their annotations.
     fn list(&mut self, kw: &str, items: Vec<Item<'m>>, delimiter: &str, newline: bool) {
@@ -1593,9 +1606,9 @@ impl<'m> Renderer<'m> {
         // A union of no classes leaves the section without a word to write.
         for ax in self.select(axs.as_ref(), |c| matches!(c, C::DisjointUnion(d) if d.0 .0.as_ref() == iri && !d.1.is_empty())) {
             let C::DisjointUnion(d) = &ax.component else { continue };
-            self.mark(ax, false);
-            let items: Vec<Item> = sorted_set(&d.1, |a, b| order.ce(a, b)).into_iter().map(Item::Ce).collect();
-            self.list("DisjointUnionOf", items, ", ", false);
+            let mut entries = Entries::new(self.order);
+            entries.put(Item::Ces(sorted_set(&d.1, |a, b| order.ce(a, b))), ax);
+            self.section_that_may_lose("DisjointUnionOf", entries, ", ", false);
         }
 
         let mut entries = Entries::new(self.order);
@@ -1717,14 +1730,15 @@ impl<'m> Renderer<'m> {
         }
         self.section("Range", entries, ",", true);
 
-        let mut inverses: Vec<&'m OPE<RcStr>> = Vec::new();
-        for ax in self.select(axs.as_ref(), |c| matches!(c, C::InverseObjectProperties(_))) {
+        let mut inverses: Vec<(&'m OPE<RcStr>, &'m AC)> = Vec::new();
+        for ax in self.select(axs.as_ref(), |c| matches!(c, C::InverseObjectProperties(_)) && is_in_the_frame_of(c, key)) {
             let C::InverseObjectProperties(i) = &ax.component else { continue };
-            self.mark(ax, false);
-            inverses.push(if is_p(&i.0) { &i.1 } else { &i.0 });
+            inverses.push((if is_p(&i.0) { &i.1 } else { &i.0 }, ax));
         }
-        let inverses = sorted_set(inverses, |a, b| order.ope(a, b));
-        self.list("InverseOf", inverses.into_iter().map(Item::Ope).collect(), ",", true);
+        inverses.sort_by(|(a, _), (b, _)| order.ope(a, b));
+        let mut entries = Entries::new(self.order);
+        inverses.into_iter().for_each(|(inverse, ax)| entries.put(Item::Ope(inverse), ax));
+        self.section_that_may_lose("InverseOf", entries, ",", true);
         self.frame_end();
     }
 
@@ -1891,7 +1905,7 @@ impl<'m> Renderer<'m> {
                     _ => continue,
                 };
                 let few = in_a_frame(members, distinct_inds);
-                let held = if self.model.owlapi_456 { same || few } else { few && ax.ann.is_empty() };
+                let held = if self.pairs_individuals() { same || few } else { few && ax.ann.is_empty() };
                 if held {
                     self.mark(ax, false);
                     itself |= holds_twice(members);
@@ -1911,14 +1925,19 @@ impl<'m> Renderer<'m> {
         self.annotations_of((false, iri));
         let order = self.order;
         let axs = self.ix.datatype.get(iri).cloned();
-        let mut ranges: Vec<&'m DR<RcStr>> = Vec::new();
+        let mut ranges: Vec<(&'m DR<RcStr>, &'m AC)> = Vec::new();
         for ax in self.select(axs.as_ref(), |_| true) {
             let C::DatatypeDefinition(d) = &ax.component else { continue };
-            self.mark(ax, false);
-            ranges.push(&d.range);
+            ranges.push((&d.range, ax));
         }
-        let ranges = sorted_set(ranges, |a, b| order.dr(a, b));
-        self.list("EquivalentTo", ranges.into_iter().map(Item::Dr).collect(), ",", true);
+        ranges.sort_by(|(a, _), (b, _)| order.dr(a, b));
+        // A section holds one definition.
+        let of_a_section = if Behaviour::ManchesterLosesAnnotations.is_reproduced() { ranges.len().max(1) } else { 1 };
+        for ranges in ranges.chunks(of_a_section) {
+            let mut entries = Entries::new(self.order);
+            ranges.iter().for_each(|&(range, ax)| entries.put(Item::Dr(range), ax));
+            self.section_that_may_lose("EquivalentTo", entries, ",", true);
+        }
         self.frame_end();
     }
 
@@ -1927,29 +1946,35 @@ impl<'m> Renderer<'m> {
         self.frame_start("AnnotationProperty", Some((Kind::AnnotationProperty, iri)), &|r| r.entity(iri));
         self.annotations_of((false, iri));
         let axs = self.ix.annotation_property.get(iri).cloned();
-        let mut supers: Vec<&'m str> = Vec::new();
-        let mut domains: Vec<&'m str> = Vec::new();
-        let mut ranges: Vec<&'m str> = Vec::new();
+        let mut supers: Vec<(&'m str, &'m AC)> = Vec::new();
+        let mut domains: Vec<(&'m str, &'m AC)> = Vec::new();
+        let mut ranges: Vec<(&'m str, &'m AC)> = Vec::new();
         for ax in self.select(axs.as_ref(), |_| true) {
-            self.mark(ax, false);
             match &ax.component {
-                C::SubAnnotationPropertyOf(s) => supers.push(s.sup.0.as_ref()),
-                C::AnnotationPropertyDomain(d) => domains.push(d.iri.as_ref()),
-                C::AnnotationPropertyRange(r) => ranges.push(r.iri.as_ref()),
+                C::SubAnnotationPropertyOf(s) => supers.push((s.sup.0.as_ref(), ax)),
+                C::AnnotationPropertyDomain(d) => domains.push((d.iri.as_ref(), ax)),
+                C::AnnotationPropertyRange(r) => ranges.push((r.iri.as_ref(), ax)),
                 _ => {}
             }
         }
         let sf = &self.sf;
-        supers.sort_by(|a, b| str_cmp(&sf.entity(a), &sf.entity(b)));
-        supers.dedup();
-        domains.sort_by(|a, b| crate::io::natural_order::iri_cmp(a, b));
-        domains.dedup();
-        ranges.sort_by(|a, b| crate::io::natural_order::iri_cmp(a, b));
-        ranges.dedup();
-        self.list("SubPropertyOf", supers.into_iter().map(Item::Ap).collect(), ",", true);
-        self.list("Domain", domains.into_iter().map(Item::Iri).collect(), ",", true);
-        self.list("Range", ranges.into_iter().map(Item::Iri).collect(), ",", true);
+        supers.sort_by(|(a, _), (b, _)| str_cmp(&sf.entity(a), &sf.entity(b)));
+        domains.sort_by(|(a, _), (b, _)| crate::io::natural_order::iri_cmp(a, b));
+        ranges.sort_by(|(a, _), (b, _)| crate::io::natural_order::iri_cmp(a, b));
+        let sections: [(&str, Vec<_>, fn(&'m str) -> Item<'m>); 3] =
+            [("SubPropertyOf", supers, Item::Ap), ("Domain", domains, Item::Iri), ("Range", ranges, Item::Iri)];
+        for (kw, items, item) in sections {
+            let mut entries = Entries::new(self.order);
+            items.into_iter().for_each(|(iri, ax)| entries.put(item(iri), ax));
+            self.section_that_may_lose(kw, entries, ",", true);
+        }
         self.frame_end();
+    }
+
+    /// Whether the frames of individuals state what they are the same as and different from
+    /// in the way of [`Behaviour::OwltoolsManchesterPairsIndividuals`].
+    fn pairs_individuals(&self) -> bool {
+        self.model.owlapi_456 && Behaviour::OwltoolsManchesterPairsIndividuals.is_reproduced()
     }
 
     // --- document --------------------------------------------------------
@@ -2028,7 +2053,7 @@ impl<'m> Renderer<'m> {
         let order = self.order;
         let mut nary = self.ix.nary.clone();
         self.sort(&mut nary);
-        if self.model.owlapi_456 {
+        if self.pairs_individuals() {
             // The individuals' own frames hold these.
             nary.retain(|ac| match &ac.component {
                 C::SameIndividual(_) => false,
@@ -2169,7 +2194,8 @@ impl<'m> Renderer<'m> {
         }
         for iri in of_kind(self, Kind::ObjectProperty) {
             self.object_property_frame((false, iri));
-            if self.ix.object.get(&(true, iri)).is_some_and(|v| !v.is_empty()) {
+            let of_the_inverse = self.ix.object.get(&(true, iri));
+            if of_the_inverse.is_some_and(|v| v.iter().any(|ac| is_in_the_frame_of(&ac.component, (true, iri)))) {
                 self.object_property_frame((true, iri));
             }
         }
@@ -2199,6 +2225,7 @@ impl<'m> Renderer<'m> {
         let mut lost = 0usize;
         let mut lost_annotations = 0usize;
         let mut example: Option<String> = None;
+        let mut annotated: Option<String> = None;
         for ac in self.model.ont.iter() {
             if matches!(
                 ac.component,
@@ -2213,7 +2240,10 @@ impl<'m> Renderer<'m> {
                         example = Some(crate::io::owlfunc::render_component_line(ac));
                     }
                 }
-                Some(false) if !ac.ann.is_empty() => lost_annotations += 1,
+                Some(false) if !ac.ann.is_empty() => {
+                    lost_annotations += 1;
+                    annotated.get_or_insert_with(|| crate::io::owlfunc::render_component_line(ac));
+                }
                 _ => {}
             }
         }
@@ -2225,9 +2255,23 @@ impl<'m> Renderer<'m> {
         }
         if lost_annotations > 0 {
             status!(
-                "WARN: Manchester syntax cannot hold the annotations of {lost_annotations} axiom(s); the axioms are written without them"
+                "WARN: Manchester syntax cannot hold the annotations of {lost_annotations} axiom(s); the axioms are written without them (first: {})",
+                annotated.unwrap_or_default()
             );
         }
+    }
+}
+
+/// Whether the frame of the property `key` names states `axiom`, one about it. That a named
+/// property is the inverse of the inverse of another is stated in the frame of the named
+/// one alone, unless [`Behaviour::ManchesterFramesAnInverse`] is reproduced.
+fn is_in_the_frame_of(axiom: &Component<RcStr>, (inverse, _): OpeKey<'_>) -> bool {
+    let named = |ope: &OPE<RcStr>| matches!(ope, OPE::ObjectProperty(_));
+    match axiom {
+        Component::InverseObjectProperties(of) if inverse && (named(&of.0) || named(&of.1)) => {
+            Behaviour::ManchesterFramesAnInverse.is_reproduced()
+        }
+        _ => true,
     }
 }
 

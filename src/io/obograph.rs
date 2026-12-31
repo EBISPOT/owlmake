@@ -9,7 +9,7 @@
 //! Graphs one: `" : "` key separators, bracketed arrays and the obographs
 //! field order.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{BufRead, Write};
 
 use anyhow::Result;
@@ -67,6 +67,8 @@ struct PropertyChainAxiom {
     predicate_id: String,
     #[serde(rename = "chainPredicateIds")]
     chain_predicate_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    meta: Option<Meta>,
 }
 
 /// One `domainRangeAxioms` entry: a predicate's domains, ranges and the
@@ -187,6 +189,8 @@ struct LogicalDefinition {
     genus_ids: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     restrictions: Vec<Restriction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    meta: Option<Meta>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -226,17 +230,172 @@ pub(crate) fn synonym_pred(iri: &str) -> Option<&'static str> {
     }
 }
 
+/// A label or a definition a node is given, of which it has one.
+struct Text {
+    val: String,
+    preference: Preference,
+    xrefs: Vec<String>,
+    meta: Option<Box<Meta>>,
+}
+
+/// How a node's label or definition is chosen among several: one in no language, one in
+/// English, one in an English of some region, and one in another language.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Preference {
+    NoLanguage,
+    English,
+    RegionalEnglish,
+    Other,
+}
+
+impl Preference {
+    fn of(literal: &Literal<RcStr>) -> Preference {
+        let Literal::Language { lang, .. } = literal else { return Preference::NoLanguage };
+        match lang.to_ascii_lowercase().as_str() {
+            "" => Preference::NoLanguage,
+            "en" => Preference::English,
+            lang if lang.starts_with("en-") => Preference::RegionalEnglish,
+            _ => Preference::Other,
+        }
+    }
+}
+
+/// The text of `texts` a node has, the last of the most preferred, and the others, but for
+/// one that says nothing the chosen one or another does not.
+fn chosen(mut texts: Vec<Text>) -> Option<(Text, Vec<Text>)> {
+    if Behaviour::GraphKeepsTheLastLabel.is_reproduced() {
+        return texts.pop().map(|last| (last, Vec::new()));
+    }
+    let best = texts.iter().map(|text| text.preference).min()?;
+    let chosen = texts.remove(texts.iter().rposition(|text| text.preference == best)?);
+    let says = |of: &Text, text: &Text| {
+        let is_bare = text.xrefs.is_empty() && text.meta.is_none();
+        of.val == text.val && (is_bare || (of.xrefs == text.xrefs && of.meta == text.meta))
+    };
+    let mut others: Vec<Text> = Vec::new();
+    for text in texts {
+        if !says(&chosen, &text) && !others.iter().any(|other| says(other, &text)) {
+            others.push(text);
+        }
+    }
+    Some((chosen, others))
+}
+
+/// How much of an axiom a graph says.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Said {
+    Whole,
+    Part,
+    Nothing,
+}
+
+impl Said {
+    /// What is said of an axiom of which one part is said as `self` and another as `other`.
+    fn and(self, other: Said) -> Said {
+        if self == other { self } else { Said::Part }
+    }
+}
+
+/// What graphs leave out of the ontologies they are made of, which their writer reports.
+#[derive(Default)]
+struct LeftOut<'m> {
+    /// How many axioms of each kind, and the first of all.
+    axioms: BTreeMap<String, usize>,
+    first: Option<&'m AnnotatedComponent<RcStr>>,
+    /// The axioms a part of which is left out, and the first of them.
+    in_part: usize,
+    first_in_part: Option<&'m AnnotatedComponent<RcStr>>,
+    /// The axioms whose annotations, or some of them, are left out, and the first of them.
+    annotations: usize,
+    first_annotated: Option<&'m AnnotatedComponent<RcStr>>,
+    /// The values that are written as their text alone.
+    kinds_of_text: usize,
+}
+
+impl<'m> LeftOut<'m> {
+    fn axiom(&mut self, axiom: &'m AnnotatedComponent<RcStr>) {
+        use horned_owl::model::Kinded;
+        let kind = format!("{:?}", axiom.component.kind());
+        let name = kind.rsplit("::").next().unwrap_or(&kind);
+        *self.axioms.entry(name.to_string()).or_default() += 1;
+        self.first.get_or_insert(axiom);
+    }
+
+    fn part_of(&mut self, axiom: &'m AnnotatedComponent<RcStr>) {
+        self.in_part += 1;
+        self.first_in_part.get_or_insert(axiom);
+    }
+
+    fn annotations_of(&mut self, axiom: &'m AnnotatedComponent<RcStr>) {
+        self.annotations += 1;
+        self.first_annotated.get_or_insert(axiom);
+    }
+
+    /// The language or the datatype of the value of `annotation`, where it has one a reader of
+    /// its text alone does not know.
+    fn kind_of(&mut self, annotation: &Annotation<RcStr>) {
+        let AnnotationValue::Literal(literal) = &annotation.av else { return };
+        if is_deprecation(annotation) {
+            return;
+        }
+        self.kinds_of_text += match literal {
+            Literal::Simple { .. } => 0,
+            Literal::Language { .. } => 1,
+            Literal::Datatype { datatype_iri, .. } => {
+                usize::from(![XSD_STRING_IRI, RDF_PLAIN_LITERAL].contains(&datatype_iri.as_ref()))
+            }
+        };
+    }
+
+    fn report(&self) {
+        let line = |axiom: Option<&AnnotatedComponent<RcStr>>| {
+            axiom.map(crate::io::owlfunc::render_component_line).unwrap_or_default()
+        };
+        let axioms: usize = self.axioms.values().sum();
+        if axioms > 0 {
+            let mut kinds: Vec<(&String, &usize)> = self.axioms.iter().collect();
+            kinds.sort_by_key(|(_, count)| std::cmp::Reverse(**count));
+            let kinds: Vec<String> = kinds.iter().map(|(kind, count)| format!("{count} {kind}")).collect();
+            status!(
+                "WARN: the OBO graph leaves out {axioms} axiom(s): {} (first: {})",
+                kinds.join(", "),
+                line(self.first)
+            );
+        }
+        if self.in_part > 0 {
+            status!(
+                "WARN: the OBO graph leaves out a part of {} axiom(s) (first: {})",
+                self.in_part,
+                line(self.first_in_part)
+            );
+        }
+        if self.annotations > 0 {
+            status!(
+                "WARN: the OBO graph leaves out annotations of {} axiom(s) (first: {})",
+                self.annotations,
+                line(self.first_annotated)
+            );
+        }
+        if self.kinds_of_text > 0 {
+            status!("WARN: the OBO graph leaves out the language or the datatype of {} value(s)", self.kinds_of_text);
+        }
+    }
+}
+
 /// One graph as it is built. A node takes its place when something first names
-/// it and keeps the last type and label given to it; the edges and every axiom
+/// it and keeps the last type given to it; the edges and every axiom
 /// list stand in the order they are added.
 #[derive(Default)]
 struct GraphBuilder {
     node_ids: Vec<String>,
     named: HashSet<String>,
     node_types: HashMap<String, NodeType>,
-    labels: HashMap<String, String>,
+    labels: HashMap<String, Vec<Text>>,
+    definitions: HashMap<String, Vec<Text>>,
     metas: HashMap<String, Meta>,
     edges: Vec<Edge>,
+    /// The edges that a member of an intersection makes, by their place among `edges`.
+    of_a_member: Vec<usize>,
     equivalent_nodes_sets: Vec<EquivalentNodesSet>,
     logical_definitions: Vec<LogicalDefinition>,
     domain_range: Vec<DomainRangeAxiom>,
@@ -259,9 +418,14 @@ impl GraphBuilder {
         self.node_types.insert(id.to_string(), node_type);
     }
 
-    fn set_label(&mut self, id: &str, label: String) {
+    fn add_label(&mut self, id: &str, label: Text) {
         self.add_node(id);
-        self.labels.insert(id.to_string(), label);
+        self.labels.entry(id.to_string()).or_default().push(label);
+    }
+
+    fn add_definition(&mut self, id: &str, definition: Text) {
+        self.add_node(id);
+        self.definitions.entry(id.to_string()).or_default().push(definition);
     }
 
     /// The metadata of a node, naming the node.
@@ -286,18 +450,131 @@ impl GraphBuilder {
         &mut self.domain_range[at]
     }
 
+    /// The superclass `sup` of `sub`, as edges: one to a named class, one on the property
+    /// of an existential restriction to a named class, an `allValuesFromEdges` entry for a
+    /// universal one, and those of each member for an intersection.
+    fn superclass(&mut self, sub: &str, sup: &CE<RcStr>, meta: &Meta) -> Said {
+        match sup {
+            CE::Class(sup) => self.add_edge(sub, "is_a", sup.0.as_ref(), meta),
+            CE::ObjectSomeValuesFrom { ope: OPE::ObjectProperty(p), bce } => {
+                let CE::Class(filler) = bce.as_ref() else { return Said::Nothing };
+                self.add_edge(sub, p.0.as_ref(), filler.0.as_ref(), meta);
+            }
+            CE::ObjectAllValuesFrom { ope: OPE::ObjectProperty(p), bce } => {
+                let CE::Class(filler) = bce.as_ref() else { return Said::Nothing };
+                let p = p.0.as_ref();
+                let e = edge(sub, p, filler.0.as_ref(), meta);
+                let entry = self.domain_range(p);
+                if !entry.all_values_from_edges.contains(&e) {
+                    entry.all_values_from_edges.push(e);
+                }
+            }
+            CE::ObjectIntersectionOf(members) if !Behaviour::GraphLosesParentsInAnAnd.is_reproduced() => {
+                return self.each_member(members, |g, member| g.superclass(sub, member, meta));
+            }
+            _ => return Said::Nothing,
+        }
+        Said::Whole
+    }
+
+    /// The type `ce` of the individual `i`, as edges, in the way of [`Self::superclass`]: a
+    /// universal restriction has no place here.
+    fn type_of(&mut self, i: &str, ce: &CE<RcStr>, meta: &Meta) -> Said {
+        match ce {
+            CE::Class(c) => {
+                self.add_edge(i, "type", c.0.as_ref(), meta);
+                self.add_node(i);
+                self.add_node(c.0.as_ref());
+            }
+            CE::ObjectSomeValuesFrom { ope: OPE::ObjectProperty(p), bce }
+                if !Behaviour::GraphLosesIndividualsRelations.is_reproduced() =>
+            {
+                let CE::Class(filler) = bce.as_ref() else { return Said::Nothing };
+                self.add_edge(i, p.0.as_ref(), filler.0.as_ref(), meta);
+                self.add_node(i);
+            }
+            CE::ObjectIntersectionOf(members) if !Behaviour::GraphLosesParentsInAnAnd.is_reproduced() => {
+                return self.each_member(members, |g, member| g.type_of(i, member, meta));
+            }
+            _ => return Said::Nothing,
+        }
+        Said::Whole
+    }
+
+    /// Have `say` say each member of an intersection, in their order.
+    fn each_member(&mut self, members: &[CE<RcStr>], say: impl Fn(&mut Self, &CE<RcStr>) -> Said) -> Said {
+        let order = self.order;
+        let from = self.edges.len();
+        let said = crate::io::natural_order::sorted_set(members, |a, b| order.ce(a, b))
+            .into_iter()
+            .map(|member| say(self, member))
+            .reduce(Said::and);
+        self.of_a_member.extend(from..self.edges.len());
+        said.unwrap_or(Said::Whole)
+    }
+
+    /// Leave each edge of a member of an intersection out that another edge says: one with
+    /// the same annotations, or with any where the member's has none.
+    fn say_each_edge_once(&mut self) {
+        let of_a_member: HashSet<usize> = std::mem::take(&mut self.of_a_member).into_iter().collect();
+        if of_a_member.is_empty() {
+            return;
+        }
+        type Ends<'e> = (&'e str, &'e str, &'e str);
+        let ends = |e: &'_ Edge| -> (String, String, String) { (e.sub.clone(), e.pred.clone(), e.obj.clone()) };
+        let asked: HashSet<Ends<'_>> =
+            of_a_member.iter().map(|&at| &self.edges[at]).map(|e| (&*e.sub, &*e.pred, &*e.obj)).collect();
+        let mut said: HashMap<(String, String, String), Vec<Option<Meta>>> = HashMap::new();
+        for (at, e) in self.edges.iter().enumerate() {
+            if !of_a_member.contains(&at) && asked.contains(&(&*e.sub, &*e.pred, &*e.obj)) {
+                said.entry(ends(e)).or_default().push(e.meta.clone());
+            }
+        }
+        let mut at = 0;
+        self.edges.retain(|e| {
+            let is_a_members = of_a_member.contains(&at);
+            at += 1;
+            if !is_a_members {
+                return true;
+            }
+            let said = said.entry(ends(e)).or_default();
+            let again = said.iter().any(|meta| e.meta.is_none() || *meta == e.meta);
+            if !again {
+                said.push(e.meta.clone());
+            }
+            !again
+        });
+    }
+
     fn build(mut self, id: String, meta: Option<Meta>) -> Graph {
+        self.say_each_edge_once();
         let nodes = self
             .node_ids
             .iter()
             .map(|n| {
                 let (node_type, property_type) = self.node_types.get(n).copied().unwrap_or(("", ""));
+                let mut meta = self.metas.remove(n).unwrap_or_default();
+                let mut also = |pred: &str, others: Vec<Text>| {
+                    let value = |text: Text| {
+                        Bpv { pred: pred.to_string(), val: text.val, xrefs: text.xrefs, meta: text.meta }
+                    };
+                    meta.basic_property_values.extend(others.into_iter().map(value));
+                };
+                let label = self.labels.remove(n).and_then(chosen).map(|(label, others)| {
+                    also(RDFS_LABEL, others);
+                    label.val
+                });
+                let definition = self.definitions.remove(n).and_then(chosen).map(|(definition, others)| {
+                    also(IAO_DEF, others);
+                    Definition { val: definition.val, xrefs: definition.xrefs, meta: definition.meta }
+                });
+                meta.definition = definition;
                 Node {
                     id: n.clone(),
-                    lbl: self.labels.remove(n).unwrap_or_default(),
+                    lbl: label.unwrap_or_default(),
                     node_type: node_type.to_string(),
                     property_type: if node_type == "PROPERTY" { property_type.to_string() } else { String::new() },
-                    meta: self.metas.remove(n).and_then(non_empty),
+                    meta: non_empty(meta),
                 }
             })
             .collect();
@@ -462,8 +739,8 @@ fn annotations_meta<'a>(order: NaturalOrder, anns: impl IntoIterator<Item = &'a 
 }
 
 /// The metadata a node's definition, xref, synonym or property value carries
-/// from the annotations of its assertion: their property values, under the
-/// nested-`meta` convention (see [`Behaviour::GraphLosesNestedAnnotations`]).
+/// from the annotations of its assertion: their property values, unless
+/// [`Behaviour::GraphLosesNestedAnnotations`] is reproduced.
 fn value_meta(meta: &Meta) -> Option<Box<Meta>> {
     if Behaviour::GraphLosesNestedAnnotations.is_reproduced() || meta.basic_property_values.is_empty() {
         return None;
@@ -471,54 +748,93 @@ fn value_meta(meta: &Meta) -> Option<Box<Meta>> {
     Some(Box::new(Meta { basic_property_values: meta.basic_property_values.clone(), ..Default::default() }))
 }
 
-/// A defined class's logical definition from the operands of the intersection
-/// it is equivalent to: a named operand is a genus and an existential
-/// restriction on a named property to a named class a restriction. An
-/// existential restriction of any other shape is left out and the definition
-/// stands without it; an operand of any other kind leaves no definition.
-fn logical_definition(order: NaturalOrder, defined: &str, operands: &[CE<RcStr>]) -> Option<LogicalDefinition> {
-    let mut sorted: Vec<&CE<RcStr>> = operands.iter().collect();
-    sorted.sort_by(|a, b| order.ce(a, b));
-    sorted.dedup();
-    let mut genus_ids = Vec::new();
-    let mut restrictions = Vec::new();
-    for operand in sorted {
-        match operand {
-            CE::Class(c) => genus_ids.push(c.0.as_ref().to_string()),
-            CE::ObjectSomeValuesFrom { ope, bce } => {
-                if let (OPE::ObjectProperty(p), CE::Class(f)) = (ope, bce.as_ref()) {
-                    restrictions.push(Restriction {
+/// The definition of a class by the expression it is equivalent to: a named member of the
+/// intersection is a genus, and an existential restriction on a named property to a named
+/// class a restriction. Any other expression, and an intersection with any other member, is
+/// no definition: one without a member says something else.
+fn logical_definition(order: NaturalOrder, defined: &str, by: &CE<RcStr>) -> (Option<LogicalDefinition>, Said) {
+    let whole = !Behaviour::GraphShortensDefinitions.is_reproduced();
+    let mut definition = LogicalDefinition { defined_class_id: defined.to_string(), ..Default::default() };
+    let mut said = Said::Whole;
+    let mut members = vec![by];
+    while let Some(member) = members.pop() {
+        match member {
+            CE::ObjectIntersectionOf(of) if whole || std::ptr::eq(member, by) => {
+                members.extend(crate::io::natural_order::sorted_set(of, |a, b| order.ce(a, b)).into_iter().rev());
+            }
+            CE::Class(c) => definition.genus_ids.push(c.0.as_ref().to_string()),
+            CE::ObjectSomeValuesFrom { ope, bce } if whole || !std::ptr::eq(member, by) => {
+                match (ope, bce.as_ref()) {
+                    (OPE::ObjectProperty(p), CE::Class(f)) => definition.restrictions.push(Restriction {
                         property_id: p.0.as_ref().to_string(),
                         filler_id: f.0.as_ref().to_string(),
-                    });
+                    }),
+                    _ if whole => return (None, Said::Nothing),
+                    _ => said = Said::Part,
                 }
             }
-            _ => return None,
+            _ => return (None, Said::Nothing),
         }
     }
-    Some(LogicalDefinition { defined_class_id: defined.to_string(), genus_ids, restrictions })
+    (Some(definition), said)
 }
 
-/// What an annotation assertion on `subject` writes into its node.
-fn annotate(g: &mut GraphBuilder, subject: &str, ann: &Annotation<RcStr>, axiom: &AnnotatedComponent<RcStr>, meta: &Meta) {
+/// What an annotation assertion on `subject` writes into its node. Whether the node says
+/// all of `meta`, what the assertion's own annotations say.
+fn annotate(
+    g: &mut GraphBuilder,
+    subject: &str,
+    ann: &Annotation<RcStr>,
+    axiom: &AnnotatedComponent<RcStr>,
+    meta: &Meta,
+) -> bool {
     let prop = ann.ap.0.as_ref();
-    let lexical = match &ann.av {
-        AnnotationValue::Literal(l) => Some(literal_text(l)),
+    let literal = match &ann.av {
+        AnnotationValue::Literal(l) => Some(l),
         _ => None,
     };
+    let lexical = literal.map(literal_text);
     let xrefs = || meta.xrefs.iter().map(|x| x.val.clone()).collect::<Vec<_>>();
+    // What a place holds of the assertion's annotations: cross-references where it has a
+    // list of them, and property values where it has a `meta`.
+    let nested = value_meta(meta);
+    let holds = |has_xrefs: bool, has_meta: bool| {
+        (has_xrefs || meta.xrefs.is_empty())
+            && (has_meta && nested.is_some() || meta.basic_property_values.is_empty())
+            && !meta.deprecated
+    };
+    let text = |val: String| Text {
+        val,
+        preference: literal.map_or(Preference::NoLanguage, Preference::of),
+        xrefs: xrefs(),
+        meta: nested.clone(),
+    };
     match (prop, lexical) {
-        (RDFS_LABEL, Some(v)) => g.set_label(subject, v),
-        (IAO_DEF, Some(v)) => {
-            g.meta(subject).definition = Some(Definition { val: v, xrefs: xrefs(), meta: value_meta(meta) });
+        (RDFS_LABEL, Some(v)) => {
+            g.add_label(subject, text(v));
+            holds(false, false) && meta.subsets.is_empty()
         }
-        (HAS_DB_XREF, Some(v)) => g.meta(subject).xrefs.push(Xref { val: v, meta: value_meta(meta) }),
-        _ if is_deprecation(ann) => g.meta(subject).deprecated = true,
-        (RDFS_COMMENT, Some(v)) => g.meta(subject).comments.push(v),
-        (OIO_ID, _) => {}
+        (IAO_DEF, Some(v)) => {
+            g.add_definition(subject, text(v));
+            holds(true, true) && meta.subsets.is_empty()
+        }
+        (HAS_DB_XREF, Some(v)) => {
+            g.meta(subject).xrefs.push(Xref { val: v, meta: nested.clone() });
+            holds(false, true) && meta.subsets.is_empty()
+        }
+        _ if is_deprecation(ann) => {
+            g.meta(subject).deprecated = true;
+            holds(false, false) && meta.subsets.is_empty()
+        }
+        (RDFS_COMMENT, Some(v)) => {
+            g.meta(subject).comments.push(v);
+            holds(false, false) && meta.subsets.is_empty()
+        }
+        (OIO_ID, _) => holds(false, false) && meta.subsets.is_empty(),
         (IN_SUBSET, _) => {
             let subset = value_object_text(&ann.av, g.order.plain_literals_typed);
             g.meta(subject).subsets.push(subset);
+            holds(false, false) && meta.subsets.is_empty()
         }
         (p, Some(v)) if synonym_pred(p).is_some() => {
             // Of several synonym types, the last in annotation order is the one
@@ -528,26 +844,31 @@ fn annotate(g: &mut GraphBuilder, subject: &str, ann: &Annotation<RcStr>, axiom:
                 .rfind(|a| a.ap.0.as_ref() == HAS_SYNONYM_TYPE)
                 .map(|a| value_object_text(&a.av, g.order.plain_literals_typed))
                 .unwrap_or_default();
+            let types = usize::from(!synonym_type.is_empty());
             let synonym = Synonym {
                 synonym_type,
                 pred: synonym_pred(p).unwrap_or_default().to_string(),
                 val: v,
                 xrefs: xrefs(),
-                meta: value_meta(meta),
+                meta: nested.clone(),
             };
             g.meta(subject).synonyms.push(synonym);
+            holds(true, true) && meta.subsets.len() == types
         }
         _ => {
-            let bpv = Bpv { pred: prop.to_string(), val: value_text(&ann.av), xrefs: Vec::new(), meta: value_meta(meta) };
+            let has_xrefs = !Behaviour::GraphLosesAxiomAnnotations.is_reproduced();
+            let xrefs = if has_xrefs { xrefs() } else { Vec::new() };
+            let bpv = Bpv { pred: prop.to_string(), val: value_text(&ann.av), xrefs, meta: nested.clone() };
             g.meta(subject).basic_property_values.push(bpv);
+            holds(has_xrefs, true) && meta.subsets.is_empty()
         }
     }
 }
 
-/// Why an axiom keeps the ontology from being written as a graph, if it does:
-/// an annotation of it whose value is an anonymous individual, which no `meta`
-/// entry can hold, or a domain or range given to an inverse property, which
-/// names no predicate.
+/// Why an axiom keeps the ontology from being written as a graph under
+/// [`Behaviour::GraphRefusesUnnamedIndividuals`], if it does: an annotation of it whose
+/// value is an anonymous individual, or a domain or range given to an inverse property,
+/// which names no predicate.
 fn unwritable_in_a_graph(ac: &AnnotatedComponent<RcStr>) -> Option<&'static str> {
     match &ac.component {
         Component::OntologyAnnotation(oa) if matches!(oa.0.av, AnnotationValue::AnonymousIndividual(_)) => {
@@ -570,25 +891,26 @@ fn unwritable_in_a_graph(ac: &AnnotatedComponent<RcStr>) -> Option<&'static str>
     }
 }
 
-/// The graph of one ontology. Its axioms are taken in their sorted order, and
-/// each adds what it says to the graph:
+/// The graph of one ontology, and in `left_out` what it does not say. The axioms are
+/// taken in their sorted order, and each adds what it says to the graph:
 ///
 /// - a declaration types its entity's node;
 /// - `SubClassOf` with a named subclass types it a class and is an `is_a` edge
 ///   to a named superclass, an edge on the property of an existential
 ///   restriction to a named class, or an `allValuesFromEdges` entry of a
-///   universal one;
+///   universal one, and under an intersection what each of its members is;
 /// - a class assertion of a named class is a `type` edge, and names both
 ///   nodes; an object property assertion is an edge on its property, and names
 ///   its subject's node;
 /// - an equivalence of named classes is an `equivalentNodesSets` entry, and
-///   one of a named class and an intersection a logical definition;
+///   one of a named class and an intersection, or an existential restriction, a
+///   logical definition;
 /// - a sub-property, inverse pair or chain, domain or range of named
 ///   properties is an edge or an axiom entry;
-/// - an annotation assertion on an IRI writes into that node.
+/// - an annotation assertion writes into its subject's node.
 ///
 /// Nothing else is written.
-fn generate_graph(model: &Model) -> Graph {
+fn generate_graph<'m>(model: &'m Model, left_out: &mut LeftOut<'m>) -> Graph {
     let mut graph_id = String::new();
     let mut version = String::new();
     let mut ontology_annotations: Vec<&Annotation<RcStr>> = Vec::new();
@@ -603,7 +925,13 @@ fn generate_graph(model: &Model) -> Graph {
                     version = v.as_ref().to_string();
                 }
             }
-            Component::OntologyAnnotation(oa) => ontology_annotations.push(&oa.0),
+            Component::OntologyAnnotation(oa) => {
+                left_out.kind_of(&oa.0);
+                if !oa.0.ann.is_empty() {
+                    left_out.annotations_of(ac);
+                }
+                ontology_annotations.push(&oa.0);
+            }
             Component::DocIRI(_) | Component::Import(_) => {}
             _ => axioms.push(ac),
         }
@@ -614,134 +942,190 @@ fn generate_graph(model: &Model) -> Graph {
     let mut g = GraphBuilder { order, ..GraphBuilder::default() };
     for ac in axioms {
         let meta = annotations_meta(order, &ac.ann);
-        match &ac.component {
-            Component::DeclareClass(d) => g.set_type(d.0 .0.as_ref(), CLASS),
-            Component::DeclareObjectProperty(d) => g.set_type(d.0 .0.as_ref(), OBJECT_PROPERTY),
-            Component::DeclareDataProperty(d) => g.set_type(d.0 .0.as_ref(), DATA_PROPERTY),
-            Component::DeclareAnnotationProperty(d) => g.set_type(d.0 .0.as_ref(), ANNOTATION_PROPERTY),
-            Component::DeclareNamedIndividual(d) => g.set_type(d.0 .0.as_ref(), INDIVIDUAL),
-            Component::SubClassOf(sc) => {
-                let CE::Class(sub) = &sc.sub else { continue };
-                let sub = sub.0.as_ref();
-                g.set_type(sub, CLASS);
-                match &sc.sup {
-                    CE::Class(sup) => g.add_edge(sub, "is_a", sup.0.as_ref(), &meta),
-                    CE::ObjectSomeValuesFrom { ope: OPE::ObjectProperty(p), bce } => {
-                        if let CE::Class(filler) = bce.as_ref() {
-                            g.add_edge(sub, p.0.as_ref(), filler.0.as_ref(), &meta);
-                        }
-                    }
-                    CE::ObjectAllValuesFrom { ope: OPE::ObjectProperty(p), bce } => {
-                        if let CE::Class(filler) = bce.as_ref() {
-                            let p = p.0.as_ref();
-                            let e = edge(sub, p, filler.0.as_ref(), &meta);
-                            let entry = g.domain_range(p);
-                            if !entry.all_values_from_edges.contains(&e) {
-                                entry.all_values_from_edges.push(e);
-                            }
-                        }
-                    }
-                    _ => {}
-                }
+        for a in &ac.ann {
+            left_out.kind_of(a);
+        }
+        let (said, annotations_said) = say(&mut g, ac, &meta);
+        match said {
+            Said::Whole => {}
+            Said::Part => left_out.part_of(ac),
+            Said::Nothing => {
+                left_out.axiom(ac);
+                continue;
             }
-            Component::ClassAssertion(ca) => {
-                let i = individual_id(&ca.i);
-                match &ca.ce {
-                    CE::Class(c) => {
-                        g.add_edge(&i, "type", c.0.as_ref(), &meta);
-                        g.add_node(&i);
-                        g.add_node(c.0.as_ref());
-                    }
-                    // An individual's relation to a class is an edge, as a class's is (see
-                    // [`Behaviour::GraphLosesIndividualsRelations`]).
-                    CE::ObjectSomeValuesFrom { ope: OPE::ObjectProperty(p), bce } if !Behaviour::GraphLosesIndividualsRelations.is_reproduced() => {
-                        if let CE::Class(filler) = bce.as_ref() {
-                            g.add_edge(&i, p.0.as_ref(), filler.0.as_ref(), &meta);
-                            g.add_node(&i);
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            Component::ObjectPropertyAssertion(opa) => {
-                let from = individual_id(&opa.from);
-                if let OPE::ObjectProperty(p) = &opa.ope {
-                    g.add_edge(&from, p.0.as_ref(), &individual_id(&opa.to), &meta);
-                }
-                g.add_node(&from);
-            }
-            Component::EquivalentClasses(eq) => {
-                let mut members: Vec<&CE<RcStr>> = eq.0.iter().collect();
-                members.sort_by(|a, b| order.ce(a, b));
-                members.dedup();
-                let named: Vec<&str> = members
-                    .iter()
-                    .filter_map(|m| match m {
-                        CE::Class(c) => Some(c.0.as_ref()),
-                        _ => None,
-                    })
-                    .collect();
-                let anonymous: Vec<&CE<RcStr>> = members.iter().copied().filter(|m| !matches!(m, CE::Class(_))).collect();
-                if anonymous.is_empty() {
-                    let Some(first) = named.first() else { continue };
-                    g.equivalent_nodes_sets.push(EquivalentNodesSet {
-                        representative_node_id: first.to_string(),
-                        node_ids: named.iter().map(|n| n.to_string()).collect(),
-                        meta: if Behaviour::GraphLosesNestedAnnotations.is_reproduced() { None } else { non_empty(meta.clone()) },
-                    });
-                } else if let ([defined], [CE::ObjectIntersectionOf(operands)]) = (named.as_slice(), anonymous.as_slice()) {
-                    if let Some(ld) = logical_definition(order, defined, operands) {
-                        g.logical_definitions.push(ld);
-                    }
-                }
-            }
-            Component::SubObjectPropertyOf(sp) => match (&sp.sub, &sp.sup) {
-                (SOPE::ObjectPropertyExpression(OPE::ObjectProperty(sub)), OPE::ObjectProperty(sup)) => {
-                    g.add_edge(sub.0.as_ref(), "subPropertyOf", sup.0.as_ref(), &meta);
-                }
-                (SOPE::ObjectPropertyChain(chain), OPE::ObjectProperty(sup)) => {
-                    let ids: Option<Vec<String>> = chain
-                        .iter()
-                        .map(|p| match p {
-                            OPE::ObjectProperty(p) => Some(p.0.as_ref().to_string()),
-                            OPE::InverseObjectProperty(_) => None,
-                        })
-                        .collect();
-                    if let Some(ids) = ids {
-                        g.property_chains.push(PropertyChainAxiom {
-                            predicate_id: sup.0.as_ref().to_string(),
-                            chain_predicate_ids: ids,
-                        });
-                    }
-                }
-                _ => {}
-            },
-            Component::InverseObjectProperties(iop) => {
-                if let (OPE::ObjectProperty(p), OPE::ObjectProperty(q)) = (&iop.0, &iop.1) {
-                    g.add_edge(p.0.as_ref(), "inverseOf", q.0.as_ref(), &meta);
-                }
-            }
-            Component::ObjectPropertyDomain(d) => {
-                if let (OPE::ObjectProperty(p), CE::Class(c)) = (&d.ope, &d.ce) {
-                    push_once(&mut g.domain_range(p.0.as_ref()).domain_class_ids, c.0.as_ref());
-                }
-            }
-            Component::ObjectPropertyRange(r) => {
-                if let (OPE::ObjectProperty(p), CE::Class(c)) = (&r.ope, &r.ce) {
-                    push_once(&mut g.domain_range(p.0.as_ref()).range_class_ids, c.0.as_ref());
-                }
-            }
-            Component::AnnotationAssertion(aa) => {
-                if let AnnotationSubject::IRI(subject) = &aa.subject {
-                    annotate(&mut g, subject.as_ref(), &aa.ann, ac, &meta);
-                }
-            }
-            _ => {}
+        }
+        if let Component::AnnotationAssertion(aa) = &ac.component {
+            left_out.kind_of(&aa.ann);
+        }
+        let annotated = !ac.ann.is_empty();
+        if annotated && !annotations_said || ac.ann.iter().any(|a| !a.ann.is_empty()) {
+            left_out.annotations_of(ac);
         }
     }
     let mut graph_meta = annotations_meta(order, ontology_annotations);
     graph_meta.version = version;
     g.build(graph_id, non_empty(graph_meta))
+}
+
+/// Say `ac` in the graph, and how much of it the graph says, and whether all of `meta`,
+/// what its annotations say.
+fn say(g: &mut GraphBuilder, ac: &AnnotatedComponent<RcStr>, meta: &Meta) -> (Said, bool) {
+    let loses_statements = Behaviour::GraphLosesStatements.is_reproduced();
+    // The annotations of an axiom that is an entry of a list of its own.
+    let of_an_entry =
+        if Behaviour::GraphLosesAxiomAnnotations.is_reproduced() { None } else { non_empty(meta.clone()) };
+    let entry_says_it = of_an_entry.is_some();
+    match &ac.component {
+        Component::DeclareClass(d) => g.set_type(d.0 .0.as_ref(), CLASS),
+        Component::DeclareObjectProperty(d) => g.set_type(d.0 .0.as_ref(), OBJECT_PROPERTY),
+        Component::DeclareDataProperty(d) => g.set_type(d.0 .0.as_ref(), DATA_PROPERTY),
+        Component::DeclareAnnotationProperty(d) => g.set_type(d.0 .0.as_ref(), ANNOTATION_PROPERTY),
+        Component::DeclareNamedIndividual(d) => g.set_type(d.0 .0.as_ref(), INDIVIDUAL),
+        // What the vocabulary itself says is a datatype needs no saying.
+        Component::DeclareDatatype(d) if is_of_the_vocabulary(d.0 .0.as_ref()) => {}
+        Component::SubClassOf(sc) => {
+            let CE::Class(sub) = &sc.sub else { return (Said::Nothing, false) };
+            let sub = sub.0.as_ref();
+            g.set_type(sub, CLASS);
+            return (g.superclass(sub, &sc.sup, meta), true);
+        }
+        Component::ClassAssertion(ca) => return (g.type_of(&individual_id(&ca.i), &ca.ce, meta), true),
+        Component::ObjectPropertyAssertion(opa) => {
+            let from = individual_id(&opa.from);
+            let OPE::ObjectProperty(p) = &opa.ope else {
+                g.add_node(&from);
+                return (Said::Nothing, false);
+            };
+            g.add_edge(&from, p.0.as_ref(), &individual_id(&opa.to), meta);
+            g.add_node(&from);
+            return (Said::Whole, true);
+        }
+        Component::EquivalentClasses(eq) => return equivalence(g, &eq.0, meta, of_an_entry),
+        Component::SubObjectPropertyOf(sp) => match (&sp.sub, &sp.sup) {
+            (SOPE::ObjectPropertyExpression(OPE::ObjectProperty(sub)), OPE::ObjectProperty(sup)) => {
+                g.add_edge(sub.0.as_ref(), "subPropertyOf", sup.0.as_ref(), meta);
+                return (Said::Whole, true);
+            }
+            (SOPE::ObjectPropertyChain(chain), OPE::ObjectProperty(sup)) => {
+                let ids: Option<Vec<String>> = chain
+                    .iter()
+                    .map(|p| match p {
+                        OPE::ObjectProperty(p) => Some(p.0.as_ref().to_string()),
+                        OPE::InverseObjectProperty(_) => None,
+                    })
+                    .collect();
+                let Some(ids) = ids else { return (Said::Nothing, false) };
+                g.property_chains.push(PropertyChainAxiom {
+                    predicate_id: sup.0.as_ref().to_string(),
+                    chain_predicate_ids: ids,
+                    meta: of_an_entry,
+                });
+                return (Said::Whole, entry_says_it);
+            }
+            _ => return (Said::Nothing, false),
+        },
+        Component::SubDataPropertyOf(sp) if !loses_statements => {
+            g.add_edge(sp.sub.0.as_ref(), "subPropertyOf", sp.sup.0.as_ref(), meta);
+            return (Said::Whole, true);
+        }
+        Component::SubAnnotationPropertyOf(sp) if !loses_statements => {
+            g.add_edge(sp.sub.0.as_ref(), "subPropertyOf", sp.sup.0.as_ref(), meta);
+            return (Said::Whole, true);
+        }
+        Component::InverseObjectProperties(iop) => {
+            let (OPE::ObjectProperty(p), OPE::ObjectProperty(q)) = (&iop.0, &iop.1) else {
+                return (Said::Nothing, false);
+            };
+            g.add_edge(p.0.as_ref(), "inverseOf", q.0.as_ref(), meta);
+            return (Said::Whole, true);
+        }
+        Component::ObjectPropertyDomain(d) => {
+            let (OPE::ObjectProperty(p), CE::Class(c)) = (&d.ope, &d.ce) else { return (Said::Nothing, false) };
+            push_once(&mut g.domain_range(p.0.as_ref()).domain_class_ids, c.0.as_ref());
+        }
+        Component::ObjectPropertyRange(r) => {
+            let (OPE::ObjectProperty(p), CE::Class(c)) = (&r.ope, &r.ce) else { return (Said::Nothing, false) };
+            push_once(&mut g.domain_range(p.0.as_ref()).range_class_ids, c.0.as_ref());
+        }
+        Component::DataPropertyDomain(d) if !loses_statements => {
+            let CE::Class(c) = &d.ce else { return (Said::Nothing, false) };
+            push_once(&mut g.domain_range(d.dp.0.as_ref()).domain_class_ids, c.0.as_ref());
+        }
+        Component::AnnotationAssertion(aa) => {
+            let said = match &aa.subject {
+                AnnotationSubject::IRI(subject) => annotate(g, subject.as_ref(), &aa.ann, ac, meta),
+                AnnotationSubject::AnonymousIndividual(a) if !loses_statements => {
+                    annotate(g, &anonymous_id(a.0.as_ref()), &aa.ann, ac, meta)
+                }
+                AnnotationSubject::AnonymousIndividual(_) => return (Said::Nothing, false),
+            };
+            return (Said::Whole, said);
+        }
+        _ => return (Said::Nothing, false),
+    }
+    (Said::Whole, false)
+}
+
+/// Whether `iri` is a name of RDF, of OWL or of the datatypes of XML Schema.
+fn is_of_the_vocabulary(iri: &str) -> bool {
+    [
+        "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+        "http://www.w3.org/2000/01/rdf-schema#",
+        "http://www.w3.org/2001/XMLSchema#",
+        "http://www.w3.org/2002/07/owl#",
+    ]
+    .iter()
+    .any(|namespace| iri.starts_with(namespace))
+}
+
+/// Say that `members` are equivalent, in the way of [`say`]: the named classes are one
+/// set, and each expression among them defines each of them.
+fn equivalence(g: &mut GraphBuilder, members: &[CE<RcStr>], meta: &Meta, of_an_entry: Option<Meta>) -> (Said, bool) {
+    let order = g.order;
+    let members = crate::io::natural_order::sorted_set(members, |a, b| order.ce(a, b));
+    let (named, expressions): (Vec<_>, Vec<_>) = members.into_iter().partition(|m| matches!(m, CE::Class(_)));
+    let named: Vec<&str> = named
+        .into_iter()
+        .filter_map(|m| match m {
+            CE::Class(c) => Some(c.0.as_ref()),
+            _ => None,
+        })
+        .collect();
+    let of_a_set =
+        if Behaviour::GraphLosesNestedAnnotations.is_reproduced() { None } else { non_empty(meta.clone()) };
+    let the_set = |meta: Option<Meta>| EquivalentNodesSet {
+        representative_node_id: named.first().map(|first| first.to_string()).unwrap_or_default(),
+        node_ids: named.iter().map(|n| n.to_string()).collect(),
+        meta,
+    };
+    if named.is_empty() {
+        return (Said::Nothing, false);
+    }
+    if expressions.is_empty() {
+        let annotated = of_a_set.is_some();
+        g.equivalent_nodes_sets.push(the_set(of_a_set));
+        return (Said::Whole, annotated);
+    }
+    if Behaviour::GraphLosesStatements.is_reproduced()
+        && !matches!((named.as_slice(), expressions.as_slice()), ([_], [CE::ObjectIntersectionOf(_)]))
+    {
+        return (Said::Nothing, false);
+    }
+    let annotated = of_an_entry.is_some();
+    let mut said = None;
+    let mut part = |of: Said| said = Some(said.map_or(of, |said: Said| said.and(of)));
+    if named.len() > 1 {
+        g.equivalent_nodes_sets.push(the_set(of_a_set));
+        part(Said::Whole);
+    }
+    for expression in expressions {
+        for defined in &named {
+            let (definition, of) = logical_definition(order, defined, expression);
+            g.logical_definitions.extend(definition.map(|d| LogicalDefinition { meta: of_an_entry.clone(), ..d }));
+            part(of);
+        }
+    }
+    (said.unwrap_or(Said::Nothing), annotated)
 }
 
 /// The order of the graphs of an imports closure: by ontology id, as its text
@@ -775,7 +1159,7 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
 /// [`save`], with the documents of the ontology's imports closure.
 pub fn save_closure<W: Write>(model: &Model, imports: &[Model], writer: &mut W) -> Result<()> {
     let mut ontologies: Vec<&Model> = std::iter::once(model).chain(imports.iter()).collect();
-    for ont in &ontologies {
+    for ont in ontologies.iter().filter(|_| Behaviour::GraphRefusesUnnamedIndividuals.is_reproduced()) {
         if let Some((ac, why)) = ont.ont.iter().find_map(|ac| unwritable_in_a_graph(ac).map(|why| (ac, why))) {
             anyhow::bail!(
                 "the ontology cannot be written as an OBO graph: {} {why}",
@@ -784,11 +1168,13 @@ pub fn save_closure<W: Write>(model: &Model, imports: &[Model], writer: &mut W) 
         }
     }
     ontologies.sort_by_cached_key(|m| graph_order_key(m));
-    let doc = GraphDoc { graphs: ontologies.into_iter().map(generate_graph).collect() };
+    let mut left_out = LeftOut::default();
+    let doc = GraphDoc { graphs: ontologies.into_iter().map(|ont| generate_graph(ont, &mut left_out)).collect() };
 
     // The OBO Graphs pretty-print layout, not serde_json's.
     let mut ser = serde_json::Serializer::with_formatter(&mut *writer, JacksonFormatter::default());
     doc.serialize(&mut ser)?;
+    left_out.report();
     Ok(())
 }
 

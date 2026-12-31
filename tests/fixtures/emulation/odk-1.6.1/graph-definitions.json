@@ -1,0 +1,66 @@
+{
+  "graphs" : [ {
+    "id" : "http://example.org/o.owl",
+    "nodes" : [ {
+      "id" : "http://example.org/A",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/B",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/C",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/D",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/E",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/F",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/G",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/H",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/I",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/J",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/r",
+      "type" : "PROPERTY",
+      "propertyType" : "OBJECT"
+    }, {
+      "id" : "http://example.org/s",
+      "type" : "PROPERTY",
+      "propertyType" : "OBJECT"
+    }, {
+      "id" : "http://example.org/t",
+      "type" : "PROPERTY",
+      "propertyType" : "OBJECT"
+    } ],
+    "logicalDefinitionAxioms" : [ {
+      "definedClassId" : "http://example.org/A",
+      "genusIds" : [ "http://example.org/B" ]
+    }, {
+      "definedClassId" : "http://example.org/C",
+      "genusIds" : [ "http://example.org/D" ]
+    }, {
+      "definedClassId" : "http://example.org/E",
+      "genusIds" : [ "http://example.org/F" ],
+      "restrictions" : [ {
+        "propertyId" : "http://example.org/r",
+        "fillerId" : "http://example.org/G"
+      } ]
+    } ],
+    "propertyChainAxioms" : [ {
+      "predicateId" : "http://example.org/t",
+      "chainPredicateIds" : [ "http://example.org/r", "http://example.org/s" ]
+    } ]
+  } ]
+}

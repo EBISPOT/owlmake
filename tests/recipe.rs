@@ -190,8 +190,8 @@ fn a_lines_redirections_are_applied_as_the_shell_applies_them() {
 
 /// `robot … 2> FILE` makes FILE and writes there what the command says on
 /// standard error: nothing when it has nothing to say, whatever progress it
-/// would show a terminal, and otherwise the violations it finds, with no time of
-/// day. What the recipe builds is what it builds without the redirection, byte
+/// would show a terminal, and otherwise the violations it finds and what the file it
+/// writes leaves out, with no time of day. What the recipe builds is what it builds without the redirection, byte
 /// for byte, whether it is one command or several and whichever of them is
 /// redirected. Why a command failed is said on standard output, by the command
 /// and by a script that calls it. Built from the plan alone, with the Makefile
@@ -208,6 +208,10 @@ fn an_ontology_command_writes_its_errors_to_the_file_it_is_given() {
         let out = std::process::Command::new(BIN).args(["make", target]).current_dir(&dir).output().unwrap();
         (dir, out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
     };
+    // What an OBO graph of `in.owl` does not say.
+    const NOT_IN_A_GRAPH: &str = "WARN: the OBO graph leaves out 19 axiom(s): 19 DisjointClasses (first: \
+        DisjointClasses(<http://purl.obolibrary.org/obo/BFO_0000002> <http://purl.obolibrary.org/obo/BFO_0000003>))\n\
+        WARN: the OBO graph leaves out the language or the datatype of 292 value(s)\n";
     // (the target, its recipe, how many error files the recipe makes)
     let cases = [
         ("one.owl", "\trobot convert -i in.owl -o $@ 2> 1.log\n", 1),
@@ -225,7 +229,8 @@ fn an_ontology_command_writes_its_errors_to_the_file_it_is_given() {
         assert!(ok, "`{recipe}`:\n{err}");
         for log in 1..=logs {
             let said = std::fs::read_to_string(dir.join(format!("{log}.log")));
-            assert_eq!(said.ok().as_deref(), Some(""), "`{recipe}`: {log}.log\n{err}");
+            let expected = if (target, log) == ("both.json", 2) { NOT_IN_A_GRAPH } else { "" };
+            assert_eq!(said.ok().as_deref(), Some(expected), "`{recipe}`: {log}.log\n{err}");
         }
         let plain = regex::Regex::new(r" 2>>? \d\.log").unwrap().replace_all(recipe, "").into_owned();
         let (plain_dir, ok, err) = build(&format!("errors-{i}-plain"), target, &plain);
@@ -7555,8 +7560,9 @@ fn an_option_of_the_launcher_holds_for_every_command() {
 /// is built without it. `robot/` holds every file ROBOT 1.9.11 writes for the lines of `lines.txt`, each after
 /// the file it is for; a line that writes no such file fails, and one marked
 /// `fails` fails having written it. The lines of `given-prefixes`, whose OBO loses a
-/// declaration, and those of `undeclared`, where an ontology refused as OBO leaves an empty
-/// file, follow ODK 1.7. A line marked `refused` is one no plan can
+/// declaration, those of `undeclared`, where an ontology refused as OBO leaves an empty
+/// file, and those of `template`, whose graph has one text definition of two, follow ODK 1.7.
+/// A line marked `refused` is one no plan can
 /// state, and its target fails by name. A module of unsatisfiable classes has the
 /// ontology's IRI, where ROBOT gives it another one each time, so the files of
 /// `unsatisfiable` have the ontology's.
@@ -7607,7 +7613,7 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
             }
         }
         let (options, release) = match set {
-            "given-prefixes" | "undeclared" => ("__emulate-robot-version=1.9.11 __emulate-odk-version=1.7.0 ", "ODK_VERSION_MAKEFILE=v1.7\n"),
+            "given-prefixes" | "undeclared" | "template" => ("__emulate-robot-version=1.9.11 __emulate-odk-version=1.7.0 ", "ODK_VERSION_MAKEFILE=v1.7\n"),
             _ => ("", ""),
         };
         let mut makefile = format!("{release}ROBOT=robot\nall: {}\n\n", lines.iter().map(|l| l.0).collect::<Vec<_>>().join(" "));

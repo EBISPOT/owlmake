@@ -1,0 +1,103 @@
+{
+  "graphs" : [ {
+    "id" : "http://example.org/o.owl",
+    "nodes" : [ {
+      "id" : "http://example.org/A",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/B",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/C",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/D",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/E",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/F",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/G",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/H",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/I",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/J",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/r",
+      "type" : "PROPERTY",
+      "propertyType" : "OBJECT"
+    }, {
+      "id" : "http://example.org/s",
+      "type" : "PROPERTY",
+      "propertyType" : "OBJECT"
+    }, {
+      "id" : "http://example.org/t",
+      "type" : "PROPERTY",
+      "propertyType" : "OBJECT"
+    } ],
+    "equivalentNodesSets" : [ {
+      "representativeNodeId" : "http://example.org/H",
+      "nodeIds" : [ "http://example.org/H", "http://example.org/I" ]
+    } ],
+    "logicalDefinitionAxioms" : [ {
+      "definedClassId" : "http://example.org/E",
+      "genusIds" : [ "http://example.org/F" ],
+      "restrictions" : [ {
+        "propertyId" : "http://example.org/r",
+        "fillerId" : "http://example.org/G"
+      } ],
+      "meta" : {
+        "basicPropertyValues" : [ {
+          "pred" : "http://www.w3.org/2000/01/rdf-schema#comment",
+          "val" : "why"
+        } ]
+      }
+    }, {
+      "definedClassId" : "http://example.org/F",
+      "restrictions" : [ {
+        "propertyId" : "http://example.org/r",
+        "fillerId" : "http://example.org/G"
+      } ]
+    }, {
+      "definedClassId" : "http://example.org/G",
+      "genusIds" : [ "http://example.org/H", "http://example.org/I" ],
+      "restrictions" : [ {
+        "propertyId" : "http://example.org/s",
+        "fillerId" : "http://example.org/J"
+      } ]
+    }, {
+      "definedClassId" : "http://example.org/H",
+      "genusIds" : [ "http://example.org/J" ],
+      "restrictions" : [ {
+        "propertyId" : "http://example.org/r",
+        "fillerId" : "http://example.org/A"
+      } ]
+    }, {
+      "definedClassId" : "http://example.org/I",
+      "genusIds" : [ "http://example.org/J" ],
+      "restrictions" : [ {
+        "propertyId" : "http://example.org/r",
+        "fillerId" : "http://example.org/A"
+      } ]
+    } ],
+    "propertyChainAxioms" : [ {
+      "predicateId" : "http://example.org/t",
+      "chainPredicateIds" : [ "http://example.org/r", "http://example.org/s" ],
+      "meta" : {
+        "basicPropertyValues" : [ {
+          "pred" : "http://www.w3.org/2000/01/rdf-schema#comment",
+          "val" : "how"
+        } ]
+      }
+    } ]
+  } ]
+}
