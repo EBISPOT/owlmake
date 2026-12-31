@@ -6687,7 +6687,7 @@ fn validate(value: &serde_json::Value) -> Result<()> {
 /// new plan. Because a hand-maintained constant rots, `plan_schema_is_pinned`
 /// below fails whenever the emitted schema changes without this being
 /// reconsidered.
-pub const PLAN_FORMAT_MIN_VERSION: &str = "0.5.0";
+pub const PLAN_FORMAT_MIN_VERSION: &str = "0.6.0";
 
 /// Load and validate a plan file (`owlmake.yaml` or `owlmake.json`).
 pub fn load(path: &Path) -> Result<OwlmakeSpec> {
@@ -9782,6 +9782,13 @@ mod format_floor_tests {
         // may take what commands print (`capture`), at which an older build stops: it runs no
         // such step there. It refuses a script as the shell of the build (`shell`) by name. So
         // the floor stays.
+        //
+        // The format of 0.6 is not the format of 0.5: a 0.5 build ignores keys a file of
+        // this one states (`netrc`, `queries`, `limits`, `expanded`, `merge_axioms` and the
+        // others named above), takes a path to be from the file's own directory, and says
+        // nothing of either. The version is read before the keys are, so with the floor at
+        // 0.6.0 a 0.5 build names the version to move to instead. The schema itself does
+        // not change with it.
         const PLAN_SCHEMA_DIGEST: &str = "dbe70be0be59e329";
         let actual = super::schema_digest();
         assert_eq!(
