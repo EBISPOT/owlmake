@@ -1,0 +1,25 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Term]
+id: NCBITaxon_Union:0000030
+is_a: A:(b)
+
+[Term]
+id: X:1
+name: x1
+
+[Term]
+id: foo
+is_a: http://purl.obolibrary.org/obo/y#foo
+
+[Term]
+id: http://example.org/PRE_1
+is_a: http://purl.obolibrary.org/obo/has_an_id
+
+[Term]
+id: http://purl.obolibrary.org/obo/x#source
+name: source {source="s"}
+is_a: X:1 ! x1
+

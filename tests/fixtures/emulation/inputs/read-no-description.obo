@@ -1,0 +1,10 @@
+format-version: 1.2
+ontology: x
+subsetdef: slim ""
+synonymtypedef: kind ""
+
+[Term]
+id: X:1
+name: one
+synonym: "s" EXACT kind []
+subset: slim

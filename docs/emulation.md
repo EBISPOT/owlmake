@@ -19,7 +19,7 @@ the version of a vocabulary. The releases are those of the ODK whose tool does i
 release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
 release before 1.5 has what 1.5 has.
 
-The list has 100 entries, 70 faults and 30 conventions.
+The list has 106 entries, 76 faults and 30 conventions.
 
 ## ROBOT
 
@@ -55,7 +55,7 @@ The list has 100 entries, 70 faults and 30 conventions.
 
 *fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
 
-- The tool: Names the first and the last of the relations, and leaves out a domain that is not a class with a name.
+- The tool: Names the first and the last of the relations, and leaves out a domain that is not a class with a name. Of three disjoint classes it writes the first two as a line, beside all of them in `owl-axioms`.
 - owlmake: Writes such a statement in `owl-axioms`.
 
 ### Definitions under a `logical-definition-view-relation`, in an OBO file
@@ -63,7 +63,7 @@ The list has 100 entries, 70 faults and 30 conventions.
 *fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
 
 - The tool: Writes a definition by another relation as one by that relation, and leaves out one of another form.
-- owlmake: Writes such a definition in `owl-axioms`, as the two subclass statements it consists of: a reader takes any definition for one by that relation.
+- owlmake: Writes such a definition in `owl-axioms`, as the two subclass statements it consists of: a reader takes any definition for one by that relation. owlmake reads the two as the definition.
 
 ### Short names in an OBO file
 
@@ -83,8 +83,8 @@ The list has 100 entries, 70 faults and 30 conventions.
 
 *fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
 
-- The tool: Leaves out those of anything but a class or a relation, those with an unnamed individual for their value, `owl:deprecated "false"`, and a date or an `oboInOwl:id` that is not what the line has. Writes one of a property with the name of a line, such as `oboInOwl:is_a`, as that line, which says an axiom or cannot be read.
-- owlmake: Writes them in `owl-axioms`, and such a date as a `property_value`.
+- The tool: Leaves out those of anything but a class or a relation, those with an unnamed individual for their value, `owl:deprecated "false"`, and a date or an `oboInOwl:id` that is not what the line has. Writes one of a property with the name of a line, such as `oboInOwl:is_a`, as that line, which says an axiom or cannot be read. Writes one whose value is an address as a `relationship`, which says an axiom, where the property is no metadata tag to a reader.
+- owlmake: Writes `is_obsolete: false`, such a date as a `property_value`, and the others in `owl-axioms`.
 
 ### Languages, addresses and annotated annotations, in an OBO file
 
@@ -98,7 +98,7 @@ The list has 100 entries, 70 faults and 30 conventions.
 *fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
 
 - The tool: Leaves out the declaration.
-- owlmake: Writes it in `owl-axioms`.
+- owlmake: Writes a frame with the `id` of a class, a relation or an individual, and any other declaration in `owl-axioms`.
 
 ### The file of a refused conversion to OBO
 
@@ -120,6 +120,41 @@ The list has 100 entries, 70 faults and 30 conventions.
 
 - The tool: Passes over the annotations of the ontology there, and has a label twice that a line says and `owl-axioms` says with its language. Gives a subset without a description an empty comment.
 - owlmake: Reads the annotations, and takes the statement of `owl-axioms` in the place of the line's. Gives such a subset no comment.
+
+### Characters that break a line of an OBO file
+
+*fault: writes an invalid file; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes them as they are: the spaces of `replaced_by: General Research Use`, a quote or a brace in a cross-reference, a carriage return, the line break of a label in a remark that names a class, a brace in a text that `owltools` writes without quotes. No reader takes the file, ROBOT included.
+- owlmake: Escapes what OBO has an escape for, and writes a statement whose value is more than the word its line holds in `owl-axioms`. A carriage return, which OBO has no way to write, becomes a line break, with a warning.
+
+### The description of a reference, read from an OBO file
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Drops it where the reference stands in a list, `def: "text" [A:1 "described"]`, and leaves it out of a list it writes.
+- owlmake: Reads it as the label of the reference, and writes it.
+
+### What a relation is defined by and related to, read from an OBO file
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Drops the `intersection_of`, `union_of` and `relationship` lines of a relation, and what stands behind the first name in a line of a metadata tag.
+- owlmake: Reads each as an annotation by the property of its tag, since OWL has no statement for it, and writes it as the line it was.
+
+### The parent of a metadata tag, read from an OBO file
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Drops the `is_a` line of a relation that has `is_metadata_tag: true`.
+- owlmake: Reads it as an annotation property below another, and writes that as the line.
+
+### A date there is not, in the header of an OBO file
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Reads `date: 32:13:2020 10:11` as 1 February 2021.
+- owlmake: Refuses the file and names the date.
 
 ### An individual's relation to a class, in OBO Graphs JSON
 
@@ -376,6 +411,13 @@ The list has 100 entries, 70 faults and 30 conventions.
 
 - The tool: Writes a class below `R only X` as `relationship: R X`, which reads as `R some X`.
 - owlmake: Writes `relationship: R X {all_only="true"}`.
+
+### An `owl:`, `rdf:`, `rdfs:` or `xsd:` id in an OBO file that `owltools` or `ontology-release-runner` reads
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Reads `rdfs:seeAlso` as `http://purl.obolibrary.org/obo/rdfs_seeAlso`, a property of its own, and `owl:Thing` as a class.
+- owlmake: Reads the property and the class these are.
 
 ### What annotates a statement that individuals are different, in RDF/XML and Turtle of `owltools`
 

@@ -1,0 +1,12 @@
+Prefix(:=<http://purl.obolibrary.org/obo/>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Ontology(<http://purl.obolibrary.org/obo/x.owl>
+Declaration(Class(:X_1))
+Declaration(NamedIndividual(:X_1))
+Declaration(AnnotationProperty(:A_1))
+AnnotationAssertion(oio:is_metadata_tag :A_1 "1"^^xsd:integer)
+AnnotationAssertion(rdfs:label :X_1 "x1")
+AnnotationAssertion(:A_1 :X_1 <http://example.org/picture>)
+)
