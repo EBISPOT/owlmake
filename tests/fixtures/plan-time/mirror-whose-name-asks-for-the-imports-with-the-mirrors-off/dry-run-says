@@ -1,0 +1,4 @@
+# The recipe of `mirror-a` tests a switch that is off, which the plan answers: it does nothing, so
+# there is nothing to say of it or of putting in place what it fetches.
+cp mirror/a.owl imports/a_import.owl
+echo cut >> runs.txt

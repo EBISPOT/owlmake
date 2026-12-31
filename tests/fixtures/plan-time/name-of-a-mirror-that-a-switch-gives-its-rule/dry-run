@@ -1,3 +1,5 @@
 exit 0
+make MIR=true mirror-z
 cat up/z.ofn > tmp/mirror-z.owl
 echo fetched >> runs.txt
+ls mirror tmp > out.txt

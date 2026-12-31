@@ -7894,6 +7894,14 @@ fn recipe_asks_for(repo: &OdkRepo, id: &str, switches: &[&str]) -> bool {
     rules_of_the_mirror(repo, id).into_iter().flatten().any(|rule| rule.recipe.iter().any(reads))
 }
 
+/// Whether the recipe of the mirror of `id` reads any of `switches`, or that of the name that
+/// fetches it, which may be a target of its own.
+fn one_asks_for(repo: &OdkRepo, id: &str, switches: &[&str]) -> bool {
+    let reads = |line: &String| switches.iter().any(|switch| line.contains(&format!("$({switch})")));
+    let names = [format!("{}/{id}.owl", mirror_dir(&repo.make)), format!("mirror-{id}")];
+    names.iter().filter_map(|name| repo.make.rule_for(name)).any(|(rule, _)| rule.recipe.iter().any(reads))
+}
+
 /// Whether a recipe of the mirror of `id` tests the switch of the imports — see
 /// `ImportPlan::mirror_tests_imports`.
 fn mirror_tests_imports(repo: &OdkRepo, id: &str) -> bool {
@@ -8236,7 +8244,7 @@ fn attach_mirror_branches(
             off.iter().map(|flag| (flag.to_string(), "false".to_string())).chain(of_the_half).collect()
         };
         let there = |import: &ImportPlan, _: (bool, bool)| {
-            if !recipe_asks_for(repo, &import.id, off) {
+            if !one_asks_for(repo, &import.id, off) {
                 return None;
             }
             let steps = mirror_steps_without(repo, &import.id, off);
@@ -8256,7 +8264,7 @@ fn attach_mirror_branches(
         for half in halves.iter().filter(|half| !off.iter().any(|flag| half.values.contains_key(*flag))) {
             let there = |import: &ImportPlan, (_, in_play): (bool, bool)| {
                 let stands = reads_mir && stands_without_mir(&half.repo, &import.id);
-                if (reads_mir && !half.has_on("MIR") && !stands && !in_play) || !recipe_asks_for(&half.repo, &import.id, off) {
+                if (reads_mir && !half.has_on("MIR") && !stands && !in_play) || !one_asks_for(&half.repo, &import.id, off) {
                     return None;
                 }
                 let whole = mirror_there(half, import, obobase);

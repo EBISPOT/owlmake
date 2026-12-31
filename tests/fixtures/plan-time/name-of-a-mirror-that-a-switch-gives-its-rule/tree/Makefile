@@ -6,6 +6,10 @@ IMPORTS = z
 TMPDIR = tmp
 MIRRORDIR = mirror
 
+out.txt:
+	$(MAKE) MIR=true mirror-z
+	ls mirror tmp > $@
+
 all: imports/z_import.owl
 
 imports/z_import.owl: mirror/z.owl

@@ -1,6 +1,7 @@
 Makefile
 imports/.gitkeep
 mirror/.gitkeep
+out.txt
 runs.txt
 tmp/.gitkeep
 tmp/mirror-z.owl

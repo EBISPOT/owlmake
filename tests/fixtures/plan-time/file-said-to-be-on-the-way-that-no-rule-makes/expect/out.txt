@@ -1,5 +1,4 @@
-stands
-stands
+both stand
 no rule
 failed
 failed

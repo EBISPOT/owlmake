@@ -1,0 +1,8 @@
+# The test of the switch in the recipe of the module is answered in the plan, and each command
+# of the recipe is said by itself. What a command writes to be moved is said by the name it is
+# moved to.
+robot convert --input up/a.ofn --output mirror/a.owl
+robot annotate --input mirror/a.owl --version-iri http://example.org/a/1 --output imports/a_part.tmp.owl
+robot annotate --input imports/a_part.tmp.owl --version-iri http://example.org/a/2 --output imports/a_import.owl
+ls imports > out.txt
+cat imports/a_import.owl >> out.txt

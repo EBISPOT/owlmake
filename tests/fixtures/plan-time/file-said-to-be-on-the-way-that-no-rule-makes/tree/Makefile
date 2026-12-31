@@ -14,8 +14,9 @@ out.txt:
 	touch -d '3 hours ago' f.a
 	touch -d '2 hours ago' f.c
 	touch -d '1 hour ago' f.d
-	$(MAKE) f.c && echo stands >> runs.txt
-	$(MAKE) f.d && echo stands >> runs.txt
+	$(MAKE) f.c
+	$(MAKE) f.d
+	echo both stand >> runs.txt
 	$(MAKE) f.b || echo no rule >> runs.txt
 	$(MAKE) KEEP=false f.c || echo failed >> runs.txt
 	touch f.a
