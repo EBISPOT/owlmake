@@ -1,6 +1,6 @@
 //! OBO format reader/writer tests.
 
-use horned_owl::model::{ClassExpression as CE, Component};
+use horned_owl::model::{AnnotatedComponent, ClassExpression as CE, Component};
 
 use owlmake::io::{self, Format};
 
@@ -211,8 +211,8 @@ fn to_obo(ofn: &str) -> String {
 
 /// A functional-syntax document's `Prefix(…)` lines are its prefix map, and the
 /// OBO rendering declares each as an `idspace:` and shortens ids with it —
-/// except the built-in namespaces and anything in or around the OBO PURL space,
-/// which never become idspaces.
+/// except the built-in namespaces and anything in or around the OBO PURL space. A
+/// namespace in it has a line where an id needs one, and here none does.
 #[test]
 fn functional_prefixes_become_idspaces() {
     let ofn = format!(
@@ -330,12 +330,11 @@ SubClassOf(obo:TST_0000001 obo:TST_0000002)
 
 #[test]
 fn an_id_is_short_only_where_it_reads_back_as_the_address() {
-    // Only a prefix the document declares may shorten anything, and it shortens under the
-    // name the document gave it: the `oboInOwl` namespace is bound to `oio` here, so that is
-    // the `idspace:` line. An address no declared prefix covers is written in full, a subset's
-    // and a qualifier's included, since `cellxgene_subset` is another address in this
-    // ontology, `ubprop:upper_level` is `obo/ubprop_upper_level`, and `mapping:justification`
-    // is `obo/mapping_justification`.
+    // A prefix the source declares shortens under the name the source gave it: the `oboInOwl`
+    // namespace is bound to `oio` here, so that is the `idspace:` line. A subset of another
+    // ontology has one too, since `cellxgene_subset` alone is another address in this one, and
+    // `ubprop:upper_level` is `obo/ubprop_upper_level`. An address without a number or a name
+    // of its own is written in full: `mapping:justification` is `obo/mapping_justification`.
     let obo = to_obo(&format!(
         "{PREAMBLE}Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
 Ontology(<http://purl.obolibrary.org/obo/test.owl>
@@ -350,16 +349,344 @@ AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> \"
     assert_eq!(
         stanza(&obo, "TST:0000001"),
         "id: TST:0000001\n\
-         subset: http://purl.obolibrary.org/obo/cl#cellxgene_subset\n\
-         subset: http://purl.obolibrary.org/obo/ubprop#_upper_level\n\
+         subset: cl:cellxgene_subset\n\
+         subset: ubprop:upper_level\n\
          xref: FBbt:00005106 {https://w3id.org/sssom/mapping_justification=\"semapv:ManualMappingCuration\"}\n\
          property_value: http://purl.org/dc/terms/date \"2020-01-01\" xsd:string\n\
          property_value: http://xmlns.com/foaf/0.1/depiction \"http://img\" xsd:anyURI"
     );
-    assert!(obo.contains("idspace: oio http://www.geneontology.org/formats/oboInOwl# \n"), "{obo}");
+    let declared: Vec<&str> = obo.lines().filter(|line| line.starts_with("idspace: ")).collect();
+    assert_eq!(
+        declared,
+        [
+            "idspace: cl http://purl.obolibrary.org/obo/cl# ",
+            "idspace: oio http://www.geneontology.org/formats/oboInOwl# ",
+            "idspace: ubprop http://purl.obolibrary.org/obo/ubprop#_ ",
+        ]
+    );
     for undeclared in ["idspace: foaf", "idspace: sssom", "idspace: terms"] {
         assert!(!obo.contains(undeclared), "undeclared namespace announced:\n{obo}");
     }
+}
+
+/// The `idspace:` lines of a document, without the tag.
+fn idspaces(obo: &str) -> Vec<&str> {
+    obo.lines().filter_map(|line| line.strip_prefix("idspace: ")).map(str::trim_end).collect()
+}
+
+/// `axioms` with `PREAMBLE` as the ontology `obo/test.owl`, written as OBO and read back: the
+/// document, which says each of the axioms. A declaration is said by an axiom that names the
+/// entity. `oio:` is no prefix the ontology declares, and a text is a string.
+fn written_and_read_back(axioms: &str) -> String {
+    let oio = regex::Regex::new(r"oio:([\w-]+)").unwrap();
+    let axioms = oio.replace_all(axioms, "<http://www.geneontology.org/formats/oboInOwl#$1>");
+    let axioms = axioms.replace("\")", "\"^^xsd:string)");
+    let ofn = format!("{PREAMBLE}Ontology(<http://purl.obolibrary.org/obo/test.owl>\n{axioms})");
+    let mut ontology = io::load_from(std::io::Cursor::new(ofn.into_bytes()), Format::Functional).unwrap();
+    let mut out = Vec::new();
+    io::write_to(&mut ontology, &mut out, Format::Obo).unwrap();
+    let obo = String::from_utf8(out).unwrap();
+    let again = load_obo(&obo);
+    let is_said_by_another = |ac: &AnnotatedComponent<_>| {
+        use Component::*;
+        matches!(
+            ac.component,
+            OntologyID(_) | DeclareClass(_) | DeclareObjectProperty(_) | DeclareAnnotationProperty(_) | DeclareNamedIndividual(_)
+        )
+    };
+    for axiom in ontology.ont.iter().filter(|ac| !is_said_by_another(ac)) {
+        assert!(again.ont.iter().any(|ac| ac == axiom), "{axiom:?} is lost in:\n{obo}");
+    }
+    obo
+}
+
+/// The terms of a namespace outside the OBO base have short ids, and the header says once which
+/// namespace their prefix is. The ids are short in every line that names a term, in the frame
+/// of a class, of a relation and of an individual.
+#[test]
+fn a_namespace_of_terms_is_declared_and_its_ids_are_short() {
+    let obo = written_and_read_back(
+        "Declaration(Class(<http://www.ebi.ac.uk/efo/EFO_0000094>))
+Declaration(Class(<http://www.ebi.ac.uk/efo/EFO_0000095>))
+Declaration(ObjectProperty(<http://www.ebi.ac.uk/efo/EFO_0000784>))
+Declaration(NamedIndividual(<http://www.ebi.ac.uk/efo/EFO_0000096>))
+Declaration(AnnotationProperty(<http://www.ebi.ac.uk/efo/EFO_0000097>))
+AnnotationAssertion(rdfs:label <http://www.ebi.ac.uk/efo/EFO_0000094> \"one\")
+AnnotationAssertion(rdfs:label <http://www.ebi.ac.uk/efo/EFO_0000095> \"two\")
+AnnotationAssertion(rdfs:label <http://www.ebi.ac.uk/efo/EFO_0000784> \"located at\")
+AnnotationAssertion(obo:IAO_0100001 <http://www.ebi.ac.uk/efo/EFO_0000094> <http://www.ebi.ac.uk/efo/EFO_0000095>)
+AnnotationAssertion(<http://www.ebi.ac.uk/efo/EFO_0000097> <http://www.ebi.ac.uk/efo/EFO_0000094> <http://www.ebi.ac.uk/efo/EFO_0000095>)
+ClassAssertion(<http://www.ebi.ac.uk/efo/EFO_0000094> <http://www.ebi.ac.uk/efo/EFO_0000096>)
+SubClassOf(<http://www.ebi.ac.uk/efo/EFO_0000094> <http://www.ebi.ac.uk/efo/EFO_0000095>)
+SubClassOf(<http://www.ebi.ac.uk/efo/EFO_0000094> ObjectSomeValuesFrom(<http://www.ebi.ac.uk/efo/EFO_0000784> obo:X_1))
+EquivalentClasses(<http://www.ebi.ac.uk/efo/EFO_0000095> ObjectIntersectionOf(obo:X_1 ObjectSomeValuesFrom(<http://www.ebi.ac.uk/efo/EFO_0000784> <http://www.ebi.ac.uk/efo/EFO_0000094>)))
+",
+    );
+    assert_eq!(idspaces(&obo), ["EFO http://www.ebi.ac.uk/efo/EFO_"]);
+    assert_eq!(
+        stanza(&obo, "EFO:0000094"),
+        "id: EFO:0000094\n\
+         name: one\n\
+         is_a: EFO:0000095 ! two\n\
+         relationship: EFO:0000784 X:1 ! located at\n\
+         property_value: EFO:0000097 EFO:0000095\n\
+         replaced_by: EFO:0000095"
+    );
+    assert_eq!(
+        stanza(&obo, "EFO:0000095"),
+        "id: EFO:0000095\n\
+         name: two\n\
+         intersection_of: X:1\n\
+         intersection_of: EFO:0000784 EFO:0000094 ! located at one"
+    );
+    assert_eq!(stanza(&obo, "EFO:0000096"), "id: EFO:0000096\ninstance_of: EFO:0000094 ! one");
+    assert_eq!(stanza(&obo, "EFO:0000784"), "id: EFO:0000784\nname: located at");
+}
+
+/// A prefix has one meaning in a document. One of an id under the OBO base keeps that one, and
+/// one the source declares keeps the source's. Of two other namespaces that would have the same
+/// prefix, the one named oftener has it. What has no prefix stands in full.
+#[test]
+fn a_prefix_has_one_meaning() {
+    let obo = written_and_read_back(
+        "Declaration(Class(obo:UBERON_0000001))
+Declaration(Class(<http://uri.neuinfo.org/nif/nifstd/UBERON_0000002>))
+Declaration(Class(<http://a.org/T_1>))
+Declaration(Class(<http://b.org/T_1>))
+Declaration(Class(<http://b.org/T_2>))
+SubClassOf(<http://uri.neuinfo.org/nif/nifstd/UBERON_0000002> obo:UBERON_0000001)
+SubClassOf(<http://b.org/T_2> <http://b.org/T_1>)
+SubClassOf(<http://a.org/T_1> <http://b.org/T_1>)
+",
+    );
+    assert_eq!(idspaces(&obo), ["T http://b.org/T_"]);
+    for line in [
+        "id: http://uri.neuinfo.org/nif/nifstd/UBERON_0000002\nis_a: UBERON:0000001\n",
+        "id: http://a.org/T_1\nis_a: T:1\n",
+        "id: T:2\nis_a: T:1\n",
+    ] {
+        assert!(obo.contains(line), "{obo}");
+    }
+
+    let of_the_source = to_obo(&format!(
+        "{PREAMBLE}Prefix(EFO:=<http://www.ebi.ac.uk/efo/>)
+Ontology(<http://purl.obolibrary.org/obo/test.owl>
+Declaration(Class(<http://www.ebi.ac.uk/efo/EFO_1>))
+Declaration(Class(<http://example.org/EFO_2>))
+SubClassOf(<http://www.ebi.ac.uk/efo/EFO_1> <http://example.org/EFO_2>)
+)"
+    ));
+    assert_eq!(idspaces(&of_the_source), ["EFO http://www.ebi.ac.uk/efo/"]);
+    assert!(of_the_source.contains("id: EFO:EFO_1\nis_a: http://example.org/EFO_2\n"), "{of_the_source}");
+}
+
+/// An address is shortened where every reader makes the same address of the short id. A reader
+/// may escape what is no letter, digit, `.`, `-`, `*` or `_` after the prefix, so an address with
+/// anything else there stands in full, and so does one whose prefix would be no name or is one of
+/// a vocabulary.
+#[test]
+fn an_address_without_a_plain_id_stands_in_full() {
+    let obo = written_and_read_back(
+        "Declaration(Class(<http://e.org/P_1>))
+Declaration(Class(<http://e.org/P_1(b)>))
+Declaration(Class(<http://e.org/P_1%20b>))
+Declaration(Class(<http://e.org/P_1.b-c>))
+Declaration(Class(<http://e.org/3_1>))
+Declaration(Class(<http://e.org/owl_1>))
+Declaration(Class(<http://e.org/obo_1>))
+SubClassOf(<http://e.org/P_1> <http://e.org/P_1(b)>)
+SubClassOf(<http://e.org/P_1> <http://e.org/P_1%20b>)
+SubClassOf(<http://e.org/P_1> <http://e.org/P_1.b-c>)
+SubClassOf(<http://e.org/P_1> <http://e.org/3_1>)
+SubClassOf(<http://e.org/P_1> <http://e.org/owl_1>)
+SubClassOf(<http://e.org/P_1> <http://e.org/obo_1>)
+",
+    );
+    assert_eq!(idspaces(&obo), ["P http://e.org/P_"]);
+    assert_eq!(
+        stanza(&obo, "P:1"),
+        "id: P:1\n\
+         is_a: http://e.org/3_1\n\
+         is_a: http://e.org/obo_1\n\
+         is_a: http://e.org/owl_1\n\
+         is_a: http://e.org/P_1%20b\n\
+         is_a: http://e.org/P_1(b)\n\
+         is_a: P:1.b-c"
+    );
+}
+
+/// A term that annotations alone name has a short id where its address says that it is one, by
+/// capitals and a number, and the names of the RDF vocabularies need no line.
+#[test]
+fn a_term_only_an_annotation_names_has_a_short_id() {
+    let obo = written_and_read_back(
+        "Declaration(Class(obo:X_1))
+AnnotationAssertion(obo:CLM_0010001 obo:X_1 <https://e.org/ontology/mbao/MBA_378>)
+AnnotationAssertion(rdfs:seeAlso obo:X_1 \"a\")
+",
+    );
+    assert_eq!(idspaces(&obo), ["MBA https://e.org/ontology/mbao/MBA_"]);
+    assert_eq!(
+        stanza(&obo, "X:1"),
+        "id: X:1\nproperty_value: CLM:0010001 MBA:378\nproperty_value: rdfs:seeAlso \"a\" xsd:string"
+    );
+}
+
+/// A prefix no line of the document uses has no `idspace:` line: here the only axiom that names
+/// the class is in `owl-axioms:`, which has whole addresses.
+#[test]
+fn an_idspace_no_line_uses_is_left_out() {
+    let obo = written_and_read_back(
+        "Declaration(Class(obo:X_1))
+SubClassOf(obo:X_1 ObjectComplementOf(<http://www.ebi.ac.uk/efo/EFO_1>))
+",
+    );
+    assert_eq!(idspaces(&obo), [""; 0], "{obo}");
+}
+
+/// A page is no term of a namespace, whether an annotation names it or it is an individual, and
+/// has no `idspace:` line of its own.
+#[test]
+fn a_page_stands_in_full() {
+    let obo = written_and_read_back(
+        "Declaration(Class(obo:X_1))
+Declaration(NamedIndividual(<http://en.wikipedia.org/wiki/Renal_vein>))
+Declaration(NamedIndividual(<http://e.org/papers/grier_93.pdf>))
+AnnotationAssertion(rdfs:seeAlso obo:X_1 <http://en.wikipedia.org/wiki/Brodmann_area_5>)
+AnnotationAssertion(rdfs:seeAlso obo:X_1 <http://en.wikipedia.org/wiki/Aortic_arches#Arch_4>)
+AnnotationAssertion(rdfs:label <http://en.wikipedia.org/wiki/Renal_vein> \"a page\")
+AnnotationAssertion(rdfs:label <http://e.org/papers/grier_93.pdf> \"a paper\")
+",
+    );
+    assert_eq!(idspaces(&obo), [""; 0]);
+    for address in ["wiki/Brodmann_area_5", "wiki/Aortic_arches#Arch_4", "wiki/Renal_vein", "papers/grier_93.pdf"] {
+        assert!(obo.contains(address), "{obo}");
+    }
+}
+
+/// A subset or a synonym type of another ontology has the prefix of that ontology, as its name
+/// alone is one of the document's own.
+#[test]
+fn a_subset_of_another_ontology_has_its_prefix() {
+    let obo = written_and_read_back(
+        "Declaration(Class(obo:X_1))
+AnnotationAssertion(oio:inSubset obo:X_1 <http://purl.obolibrary.org/obo/test#own_slim>)
+AnnotationAssertion(oio:inSubset obo:X_1 <http://purl.obolibrary.org/obo/uberon/core#uberon_slim>)
+AnnotationAssertion(oio:inSubset obo:X_1 <http://purl.obolibrary.org/obo/chebi/3_STAR>)
+AnnotationAssertion(Annotation(oio:hasSynonymType <http://purl.obolibrary.org/obo/chebi/IUPAC_NAME>) oio:hasExactSynonym obo:X_1 \"s\")
+SubAnnotationPropertyOf(<http://purl.obolibrary.org/obo/uberon/core#uberon_slim> oio:SubsetProperty)
+SubAnnotationPropertyOf(<http://purl.obolibrary.org/obo/chebi/BRAND_NAME> oio:SynonymTypeProperty)
+",
+    );
+    assert_eq!(
+        idspaces(&obo),
+        ["chebi http://purl.obolibrary.org/obo/chebi/", "core http://purl.obolibrary.org/obo/uberon/core#"]
+    );
+    assert!(obo.contains("subsetdef: core:uberon_slim \"\"\nsynonymtypedef: chebi:BRAND_NAME \"\"\n"), "{obo}");
+    assert_eq!(
+        stanza(&obo, "X:1"),
+        "id: X:1\n\
+         subset: chebi:3_STAR\n\
+         subset: core:uberon_slim\n\
+         subset: own_slim\n\
+         synonym: \"s\" EXACT chebi:IUPAC_NAME []"
+    );
+}
+
+/// In a header with more than twelve kinds of lines a reader may come to a `subsetdef:` ahead of
+/// the `idspace:` for its prefix. The names the header has then stand in full, wherever they are,
+/// and those of other terms are short. With twelve kinds all are short.
+#[test]
+fn a_header_of_many_kinds_of_lines_has_its_names_in_full() {
+    let written = |more: &str| {
+        written_and_read_back(&format!(
+            "Annotation(oio:auto-generated-by \"a\")
+Annotation(oio:default-namespace \"n\")
+Annotation(oio:saved-by \"s\")
+Annotation(oio:treat-xrefs-as-equivalent \"T\")
+Annotation(oio:treat-xrefs-as-is_a \"U\")
+Annotation(rdfs:comment \"r\")
+Annotation(<http://purl.obolibrary.org/obo/uberon/core#made_for> obo:X_1)
+{more}Declaration(Class(obo:X_1))
+Declaration(Class(obo:X_2))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/uberon/core#next_to>))
+AnnotationAssertion(oio:hasOBONamespace obo:X_1 \"n\")
+AnnotationAssertion(oio:hasOBONamespace obo:X_2 \"n\")
+AnnotationAssertion(oio:hasOBONamespace <http://purl.obolibrary.org/obo/uberon/core#next_to> \"n\")
+AnnotationAssertion(oio:inSubset obo:X_1 <http://purl.obolibrary.org/obo/uberon/core#uberon_slim>)
+AnnotationAssertion(Annotation(oio:hasSynonymType <http://purl.obolibrary.org/obo/uberon/core#PLURAL>) oio:hasExactSynonym obo:X_1 \"s\")
+SubAnnotationPropertyOf(<http://purl.obolibrary.org/obo/uberon/core#uberon_slim> oio:SubsetProperty)
+SubAnnotationPropertyOf(<http://purl.obolibrary.org/obo/uberon/core#PLURAL> oio:SynonymTypeProperty)
+SubClassOf(obo:X_1 ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/uberon/core#next_to> obo:X_2))
+"
+        ))
+    };
+    let kinds = |obo: &str| {
+        let header = obo.split("\n\n").next().unwrap();
+        header.lines().map(|line| line.split(':').next().unwrap()).collect::<std::collections::BTreeSet<_>>().len()
+    };
+    let twelve = written("");
+    assert_eq!(kinds(&twelve), 12, "{twelve}");
+    for line in [
+        "subsetdef: core:uberon_slim \"\"\n",
+        "synonymtypedef: core:PLURAL \"\"\n",
+        "property_value: core:made_for X:1\n",
+        "subset: core:uberon_slim\n",
+        "synonym: \"s\" EXACT core:PLURAL []\n",
+        "relationship: core:next_to X:2\n",
+    ] {
+        assert!(twelve.contains(line), "{line}{twelve}");
+    }
+    let thirteen = written("Annotation(oio:treat-xrefs-as-relationship \"V part_of\")\n");
+    assert_eq!(kinds(&thirteen), 13, "{thirteen}");
+    assert_eq!(idspaces(&thirteen), ["core http://purl.obolibrary.org/obo/uberon/core#"]);
+    for line in [
+        "subsetdef: http://purl.obolibrary.org/obo/uberon/core#uberon_slim \"\"\n",
+        "synonymtypedef: http://purl.obolibrary.org/obo/uberon/core#PLURAL \"\"\n",
+        "property_value: http://purl.obolibrary.org/obo/uberon/core#made_for X:1\n",
+        "subset: http://purl.obolibrary.org/obo/uberon/core#uberon_slim\n",
+        "synonym: \"s\" EXACT http://purl.obolibrary.org/obo/uberon/core#PLURAL []\n",
+        "relationship: core:next_to X:2\n",
+    ] {
+        assert!(thirteen.contains(line), "{line}{thirteen}");
+    }
+}
+
+/// A document keeps the `idspace:` lines it is read with, one for a namespace under the OBO base
+/// among them, whether or not an id uses the prefix.
+#[test]
+fn a_document_keeps_its_idspaces() {
+    let document = "format-version: 1.2\n\
+        subsetdef: ub:slim \"a slim\"\n\
+        idspace: EFO http://www.ebi.ac.uk/efo/EFO_ \n\
+        idspace: GO http://purl.obolibrary.org/obo/GO_ \n\
+        idspace: T http://a.org/T_ \n\
+        idspace: ub http://purl.obolibrary.org/obo/uberon/core# \n\
+        ontology: test\n\
+        \n\
+        [Term]\n\
+        id: EFO:1\n\
+        subset: ub:slim\n\
+        is_a: GO:1\n\
+        \n";
+    let mut written = Vec::new();
+    io::write_to(&mut load_obo(document), &mut written, Format::Obo).unwrap();
+    assert_eq!(String::from_utf8(written).unwrap(), document);
+}
+
+/// A build that emulates a release writes the ids its ROBOT does, and no `idspace:` of its own.
+#[test]
+fn an_emulated_release_declares_no_namespace_of_terms() {
+    let ontology = format!(
+        "{PREAMBLE}Ontology(<http://purl.obolibrary.org/obo/test.owl>
+Declaration(Class(<http://www.ebi.ac.uk/efo/EFO_1>))
+Declaration(Class(obo:X_1))
+SubClassOf(<http://www.ebi.ac.uk/efo/EFO_1> obo:X_1)
+)"
+    );
+    assert_eq!(idspaces(&to_obo(&ontology)), ["EFO http://www.ebi.ac.uk/efo/EFO_"]);
+    let obo = converted_as_odk_1_7(&ontology, "namespace.ofn", "namespace.obo");
+    assert_eq!(obo, "format-version: 1.2\nontology: test\n\n[Term]\nid: EFO:1\nis_a: X:1\n\n");
 }
 
 #[test]
