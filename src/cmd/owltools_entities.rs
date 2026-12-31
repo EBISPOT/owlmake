@@ -9,13 +9,14 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use anyhow::{Context as _, Result};
 use horned_owl::model::{
     AnnotatedComponent, AnnotationAssertion, AnnotationSubject, AnnotationValue, ClassAssertion,
-    ClassExpression as CE, Component, DeclareClass, DeclareNamedIndividual, EquivalentClasses, Individual, Literal,
-    MutableOntology as _, SubClassOf,
+    ClassExpression as CE, Component, DeclareClass, DeclareNamedIndividual, DisjointClasses, EquivalentClasses,
+    Individual, Literal, MutableOntology as _, SubClassOf,
 };
 
 use crate::cmd::owltools_ops::{entities_of, text_of, HAS_DBXREF, OBO_IN_OWL, OWL_DEPRECATED, RDFS_COMMENT, RDFS_LABEL};
 use crate::cmd::owltools_subset::{on_its_own, DEFINITION};
 use crate::cmd::reason::ReasonerKind;
+use crate::emulation::Behaviour;
 use crate::model::{Model, Str};
 use crate::sig::kind;
 
@@ -222,14 +223,17 @@ fn incoherent(target: &Model, source: &Model, mapping: &Model) -> Result<HashSet
 }
 
 /// `--obsolete-replace OLD NEW`: whatever names the class `old` names `new`, but for the
-/// labels, comments and definitions of `old`, which go. `old` is a class still, deprecated
-/// and called `obsolete …`, whose replacement is `new`, and what it was called is an exact
-/// synonym of `new`. `rename` renames in every ontology that is open.
+/// comments and definitions of `old`, which stay, and its labels. `old` is a class still,
+/// deprecated and called `obsolete …`, whose replacement is `new`, and what it was called is
+/// an exact synonym of `new`. What was stated of the two together would say of `new` that it
+/// is below itself, equivalent to itself or apart from itself, and goes. `rename` renames in
+/// every ontology that is open.
 pub(crate) fn replace_obsolete(model: &mut Model, old: &str, new: &str, rename: impl FnOnce(&mut Model)) -> Result<()> {
     let names = crate::cmd::release_runner::render::Names::of(model);
     let label = names.label(old).with_context(|| format!("owltools --obsolete-replace: <{old}> has no label"))?.to_string();
     let (old_id, new_id) = (names.id(old), names.id(new));
-    on_its_own(model, |model| {
+    let texts_go = Behaviour::ReplacedClassesLoseTheirTexts.is_reproduced();
+    let mut stays: Vec<AnnotatedComponent<Str>> = on_its_own(model, |model| {
         let gone: Vec<AnnotatedComponent<Str>> = model
             .ont
             .iter()
@@ -244,9 +248,23 @@ pub(crate) fn replace_obsolete(model: &mut Model, old: &str, new: &str, rename: 
         for ac in &gone {
             model.ont.remove(ac);
         }
+        if !Behaviour::ReplacementsAreBelowThemselves.is_reproduced() {
+            let of_both: Vec<_> = model.ont.iter().filter(|ac| relates_only(&ac.component, old, new)).cloned().collect();
+            for ac in &of_both {
+                model.ont.remove(ac);
+            }
+        }
+        gone
     });
+    let is_label = |ac: &AnnotatedComponent<Str>| {
+        matches!(&ac.component, Component::AnnotationAssertion(aa) if *aa.ann.ap.0 == *RDFS_LABEL)
+    };
+    stays.retain(|ac| !texts_go && !is_label(ac));
     rename(model);
     on_its_own(model, |model| {
+        for ac in stays {
+            model.ont.insert(ac);
+        }
         let build = &model.build;
         let text = |of: &str, property: &str, text: String| Component::AnnotationAssertion(text_of(build, of, property, text));
         let mut deprecated = text_of(build, old, OWL_DEPRECATED, String::new());
@@ -254,6 +272,10 @@ pub(crate) fn replace_obsolete(model: &mut Model, old: &str, new: &str, rename: 
             literal: "true".to_string(),
             datatype_iri: build.iri("http://www.w3.org/2001/XMLSchema#boolean"),
         });
+        let mut replaced_by = text_of(build, old, "http://purl.obolibrary.org/obo/IAO_0100001", new_id);
+        if !Behaviour::ReplacementsAreTexts.is_reproduced() {
+            replaced_by.ann.av = AnnotationValue::IRI(build.iri(new));
+        }
         let synonym = AnnotatedComponent {
             component: text(new, &format!("{OBO_IN_OWL}hasExactSynonym"), label.clone()),
             ann: BTreeSet::from([text_of(build, "", HAS_DBXREF, old_id).ann]),
@@ -262,13 +284,26 @@ pub(crate) fn replace_obsolete(model: &mut Model, old: &str, new: &str, rename: 
             Component::DeclareClass(DeclareClass(build.class(old))),
             Component::AnnotationAssertion(deprecated),
             text(old, RDFS_LABEL, format!("obsolete {label}")),
-            text(old, "http://purl.obolibrary.org/obo/IAO_0100001", new_id),
+            Component::AnnotationAssertion(replaced_by),
         ];
         for axiom in stated.map(AnnotatedComponent::from).into_iter().chain([synonym]) {
             model.ont.insert(axiom);
         }
     });
     Ok(())
+}
+
+/// Whether an axiom says that the class `one` is below the class `other`, or the other way
+/// round, or that the two are equivalent or disjoint, and nothing of another expression.
+fn relates_only(axiom: &Component<Str>, one: &str, other: &str) -> bool {
+    let of_the_two = |ce: &CE<Str>| named(ce).is_some_and(|class| class == one || class == other);
+    match axiom {
+        Component::SubClassOf(SubClassOf { sub, sup }) => sub != sup && of_the_two(sub) && of_the_two(sup),
+        Component::EquivalentClasses(EquivalentClasses(members)) | Component::DisjointClasses(DisjointClasses(members)) => {
+            members.iter().all(of_the_two) && members.iter().any(|member| *member != members[0])
+        }
+        _ => false,
+    }
 }
 
 /// `--rename-entities-via-equivalent-classes [-p PREFIX] [-q PREFIX]`: the name each class of

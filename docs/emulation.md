@@ -19,7 +19,7 @@ the version of a vocabulary. The releases are those of the ODK whose tool does i
 release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
 release before 1.5 has what 1.5 has.
 
-The list has 123 entries, 92 faults and 31 conventions.
+The list has 142 entries, 111 faults and 31 conventions.
 
 ## ROBOT
 
@@ -487,6 +487,41 @@ The list has 123 entries, 92 faults and 31 conventions.
 - The tool: Refuses a change that names a term by a label only an import gives it.
 - owlmake: Finds the term.
 
+### Annotations of the axioms `uberon:merge-species` moves
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Drops what annotates an axiom of a species' class, such as its source, when it states the axiom of the class for all species. A label it adds the species to loses its language too.
+- owlmake: Keeps them.
+
+### The `oboInOwl:id` of a class, in `uberon:merge-equivalent-sets` and `owltools --merge-equivalence-sets`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Removes that of every class, merged or not.
+- owlmake: Removes that of a class that another one takes the place of.
+
+### A phenotype that is equal to two `has part` expressions, in `upheno:extract-upheno-relations`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: States the relations that follow from one of them.
+- owlmake: States those of both.
+
+### Terms of an import in `kgcl:apply` and `kgcl:store`
+
+*fault: refuses a valid input; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Knows none of them, and rejects a change that names one: a synonym of it, an edge from it or by it, and since ODK 1.7 an edge to it. The command ends well.
+- owlmake: Makes the change. What an import itself says stays.
+
+### `create edge` to a class there is not, in `kgcl:apply`
+
+*fault: changes what is said; ODK 1.6, 1.6.1*
+
+- The tool: Makes the edge, so that a misspelt address is a new class of the ontology.
+- owlmake: Rejects the change and names the class.
+
 ### Annotations whose value is a term that `kgcl:apply` deletes
 
 *fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
@@ -524,12 +559,54 @@ The list has 123 entries, 92 faults and 31 conventions.
 - The tool: Leaves the annotations out.
 - owlmake: Writes them.
 
+### What annotates a statement that three individuals or more are the same, in RDF/XML and Turtle of `owltools`
+
+*fault: writes an invalid file; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes one annotation block that names every two of them at once, which no reader takes for an annotation of the statement.
+- owlmake: Writes a block for each two.
+
+### What annotates an annotation of the ontology, in RDF/XML and Turtle of `owltools`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves it out.
+- owlmake: Writes it.
+
+### The comments and definitions of a class `--obsolete-replace` obsoletes
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Removes them.
+- owlmake: Leaves them with the class.
+
+### What the ontology says of a class and its replacement together, after `--obsolete-replace`
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Says it of the replacement alone, which is then below itself.
+- owlmake: Leaves it out.
+
+### What `--obsolete-replace` states as `term replaced by`
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: The id of the replacement, as a text.
+- owlmake: Its address.
+
 ### How the classes of a subset are related, in `ontology-release-runner`
 
 *fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
 
 - The tool: Leaves a class below nothing where the classes it is below are below each other, and writes `R some X` for `R only X` and for `R max 1 X`.
 - owlmake: Writes the class below each of them, `R only X` as it is, and nothing for `R max 1 X`, as `--extract-ontology-subset` does.
+
+### A class whose parent is of another ontology, in the `simple` file of `ontology-release-runner`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves it below nothing, though that parent is below a class of the ontology.
+- owlmake: Writes it below that class, and relates it as the subsets do.
 
 ### Individuals that are the same or different, in Manchester syntax of `owltools`
 
@@ -632,6 +709,41 @@ The list has 123 entries, 92 faults and 31 conventions.
 
 - The tool: Takes the last of its values, the address of a prefix among them, and says nothing of the others.
 - owlmake: Refuses the set and names the key.
+
+### A mapping with the modifier `Not`, in the OWL output of `sssom`
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: States what the mapping denies as an axiom of the ontology, like any other mapping.
+- owlmake: Makes no axiom of it. The mapping is an annotation of the ontology, with its modifier.
+
+### A mapping with the modifier `Not`, in a concept map and in OntoPortal JSON
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes it without the modifier, so that it says the opposite.
+- owlmake: Writes the modifier as a `modifierExtension` of the concept map. OntoPortal JSON has no way to say it, so owlmake refuses the set and names the mapping.
+
+### A mapping with the modifier `Not`, in `sssom dedupe` and `sssom merge -R true`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Takes it for a repetition of the same mapping without the modifier, and drops the one of the two that has the lower confidence or the weaker predicate.
+- owlmake: Keeps both. A denied mapping repeats one that denies the same.
+
+### The words `NA`, `None`, `null` and `nan` in a mapping set, in the `sssom` commands
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Reads a cell that holds one of 18 such words as an empty one, so a label `None` is lost.
+- owlmake: Reads the word. In a column of numbers it is no number, and the cell is empty.
+
+### The licence of the sets `sssom merge` puts together
+
+*fault: loses a statement; ODK 1.6.1, 1.7*
+
+- The tool: Writes that the licence is unspecified, also where all the sets have the same.
+- owlmake: Writes the licence all the sets have. Where they have several, each mapping has the one of its set.
 
 ### A mapping with no confidence, in Turtle
 
@@ -763,6 +875,20 @@ The list has 123 entries, 92 faults and 31 conventions.
 
 ## KGX
 
+### Several relations between the same two terms in `kgx transform`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes one edge for all that have one predicate, which is `biolink:related_to` for every relation the Biolink model does not have. It has the relation of the last.
+- owlmake: Writes an edge for each.
+
+### A backslash and a quotation mark in a text, in `kgx transform`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Drops both wherever they stand together.
+- owlmake: Writes the text as it is.
+
 ### Annotations of an edge in `kgx transform`
 
 *convention; ODK 1.6, 1.6.1*
@@ -785,6 +911,13 @@ The list has 123 entries, 92 faults and 31 conventions.
 - owlmake: Names them `exact_synonym`, `broad_synonym` and so on, and has them lead.
 
 ## babelon
+
+### The words `NA`, `None`, `null` and `nan` in a table of translations, in `babelon`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Reads a cell that holds one of 18 such words as an empty one, so that a label `None` loses its translation.
+- owlmake: Reads the word, but in a column that holds no free text, and as the translation of a row whose status is `NOT_TRANSLATED`.
 
 ### Rows that stand twice in `babelon merge`
 

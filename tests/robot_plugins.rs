@@ -306,10 +306,9 @@ fn a_kgcl_patch_is_applied_as_recorded() {
     ];
     // It takes `--prefix` for another option.
     const PREFIXES: &[usize] = &[34, 232, 233, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253];
-    // It rewords every definition there is, goes past the end of a range, takes a class
-    // nobody has declared for the parent of another, and leaves what refers to a term that is
-    // obsoleted twice.
-    const OTHERWISE: &[usize] = &[85, 86, 87, 105, 126, 179, 267];
+    // It rewords every definition there is, goes past the end of a range, and leaves what
+    // refers to a term that is obsoleted twice.
+    const OTHERWISE: &[usize] = &[85, 86, 87, 105, 179, 267];
     let earlier = [&own, LATER, PREFIXES, OTHERWISE].concat();
     holds_to("kgcl:apply", &[("1.7", &own), ("1.6.1", &earlier)]);
 }

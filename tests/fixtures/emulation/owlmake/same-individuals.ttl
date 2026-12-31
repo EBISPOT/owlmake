@@ -1,0 +1,214 @@
+@prefix : <http://purl.obolibrary.org/obo/x.owl#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xml: <http://www.w3.org/XML/1998/namespace> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@base <http://purl.obolibrary.org/obo/x.owl> .
+
+<http://purl.obolibrary.org/obo/x.owl> rdf:type owl:Ontology ;
+                                        rdfs:comment "plain" ;
+                                        rdfs:label "an ontology" ;
+                                        rdfs:seeAlso [ rdf:type <http://purl.obolibrary.org/obo/X_1>
+                                                     ] .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource <http://purl.obolibrary.org/obo/x.owl> ;
+   owl:annotatedProperty rdfs:comment ;
+   owl:annotatedTarget "plain" ;
+   rdfs:comment "said of it"
+ ] .
+
+_:genid3 rdf:type owl:Annotation ;
+          owl:annotatedSource _:genid2 ;
+          owl:annotatedProperty rdfs:comment ;
+          owl:annotatedTarget "said of it" ;
+          rdfs:comment "deep" .
+
+_:genid2 rdf:type owl:Annotation ;
+          owl:annotatedSource <http://purl.obolibrary.org/obo/x.owl> ;
+          owl:annotatedProperty rdfs:label ;
+          owl:annotatedTarget "an ontology" ;
+          rdfs:comment "said of it" ,
+                       "said twice" .
+
+_:genid4 rdf:type owl:Annotation ;
+          owl:annotatedSource _:genid2 ;
+          owl:annotatedProperty rdfs:comment ;
+          owl:annotatedTarget "said twice" ;
+          rdfs:comment "deeper" .
+
+#################################################################
+#    Classes
+#################################################################
+
+###  http://purl.obolibrary.org/obo/X_1
+<http://purl.obolibrary.org/obo/X_1> rdf:type owl:Class ;
+                                     rdfs:subClassOf <http://purl.obolibrary.org/obo/X_2> ,
+                                                     owl:Thing .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid6 ;
+   owl:annotatedProperty rdfs:comment ;
+   owl:annotatedTarget "said" ;
+   rdfs:comment "why" ;
+   owl:annotatedSource _:genid8
+ ] .
+
+_:genid6 rdf:type owl:Axiom ;
+          owl:annotatedSource <http://purl.obolibrary.org/obo/X_1> ;
+          owl:annotatedProperty rdfs:subClassOf ;
+          owl:annotatedTarget <http://purl.obolibrary.org/obo/X_2> ;
+          rdfs:comment "said" .
+
+_:genid8 rdf:type owl:Axiom ;
+          owl:annotatedSource <http://purl.obolibrary.org/obo/X_1> ;
+          owl:annotatedProperty rdfs:subClassOf ;
+          owl:annotatedTarget owl:Thing ;
+          rdfs:comment "said" .
+
+
+###  http://purl.obolibrary.org/obo/X_2
+<http://purl.obolibrary.org/obo/X_2> rdf:type owl:Class .
+
+
+#################################################################
+#    Individuals
+#################################################################
+
+###  http://purl.obolibrary.org/obo/I_1
+<http://purl.obolibrary.org/obo/I_1> rdf:type owl:NamedIndividual ;
+                                     owl:sameAs <http://purl.obolibrary.org/obo/I_2> ,
+                                                <http://purl.obolibrary.org/obo/I_3> .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid9 ;
+   owl:annotatedProperty rdfs:comment ;
+   owl:annotatedTarget "same three" ;
+   rdfs:comment "why"
+ ] .
+
+_:genid9 rdf:type owl:Axiom ;
+          owl:annotatedSource <http://purl.obolibrary.org/obo/I_1> ;
+          owl:annotatedProperty owl:sameAs ;
+          owl:annotatedTarget <http://purl.obolibrary.org/obo/I_2> ;
+          rdfs:comment "same three" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid11 ;
+   owl:annotatedProperty rdfs:comment ;
+   owl:annotatedTarget "same three" ;
+   rdfs:comment "why"
+ ] .
+
+_:genid11 rdf:type owl:Axiom ;
+           owl:annotatedSource <http://purl.obolibrary.org/obo/I_1> ;
+           owl:annotatedProperty owl:sameAs ;
+           owl:annotatedTarget <http://purl.obolibrary.org/obo/I_3> ;
+           rdfs:comment "same three" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid13 ;
+   owl:annotatedProperty rdfs:comment ;
+   owl:annotatedTarget "same three" ;
+   rdfs:comment "why"
+ ] .
+
+_:genid13 rdf:type owl:Axiom ;
+           owl:annotatedSource <http://purl.obolibrary.org/obo/I_2> ;
+           owl:annotatedProperty owl:sameAs ;
+           owl:annotatedTarget <http://purl.obolibrary.org/obo/I_3> ;
+           rdfs:comment "same three" .
+
+
+###  http://purl.obolibrary.org/obo/I_2
+<http://purl.obolibrary.org/obo/I_2> rdf:type owl:NamedIndividual ;
+                                     owl:sameAs <http://purl.obolibrary.org/obo/I_3> .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid15 ;
+   owl:annotatedProperty rdfs:comment ;
+   owl:annotatedTarget "same three" ;
+   rdfs:comment "why"
+ ] .
+
+_:genid15 rdf:type owl:Axiom ;
+           owl:annotatedSource <http://purl.obolibrary.org/obo/I_1> ;
+           owl:annotatedProperty owl:sameAs ;
+           owl:annotatedTarget <http://purl.obolibrary.org/obo/I_2> ;
+           rdfs:comment "same three" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid17 ;
+   owl:annotatedProperty rdfs:comment ;
+   owl:annotatedTarget "same three" ;
+   rdfs:comment "why"
+ ] .
+
+_:genid17 rdf:type owl:Axiom ;
+           owl:annotatedSource <http://purl.obolibrary.org/obo/I_1> ;
+           owl:annotatedProperty owl:sameAs ;
+           owl:annotatedTarget <http://purl.obolibrary.org/obo/I_3> ;
+           rdfs:comment "same three" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid19 ;
+   owl:annotatedProperty rdfs:comment ;
+   owl:annotatedTarget "same three" ;
+   rdfs:comment "why"
+ ] .
+
+_:genid19 rdf:type owl:Axiom ;
+           owl:annotatedSource <http://purl.obolibrary.org/obo/I_2> ;
+           owl:annotatedProperty owl:sameAs ;
+           owl:annotatedTarget <http://purl.obolibrary.org/obo/I_3> ;
+           rdfs:comment "same three" .
+
+
+###  http://purl.obolibrary.org/obo/I_3
+<http://purl.obolibrary.org/obo/I_3> rdf:type owl:NamedIndividual .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid21 ;
+   owl:annotatedProperty rdfs:comment ;
+   owl:annotatedTarget "same three" ;
+   rdfs:comment "why"
+ ] .
+
+_:genid21 rdf:type owl:Axiom ;
+           owl:annotatedSource <http://purl.obolibrary.org/obo/I_1> ;
+           owl:annotatedProperty owl:sameAs ;
+           owl:annotatedTarget <http://purl.obolibrary.org/obo/I_2> ;
+           rdfs:comment "same three" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid23 ;
+   owl:annotatedProperty rdfs:comment ;
+   owl:annotatedTarget "same three" ;
+   rdfs:comment "why"
+ ] .
+
+_:genid23 rdf:type owl:Axiom ;
+           owl:annotatedSource <http://purl.obolibrary.org/obo/I_1> ;
+           owl:annotatedProperty owl:sameAs ;
+           owl:annotatedTarget <http://purl.obolibrary.org/obo/I_3> ;
+           rdfs:comment "same three" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid25 ;
+   owl:annotatedProperty rdfs:comment ;
+   owl:annotatedTarget "same three" ;
+   rdfs:comment "why"
+ ] .
+
+_:genid25 rdf:type owl:Axiom ;
+           owl:annotatedSource <http://purl.obolibrary.org/obo/I_2> ;
+           owl:annotatedProperty owl:sameAs ;
+           owl:annotatedTarget <http://purl.obolibrary.org/obo/I_3> ;
+           rdfs:comment "same three" .
+
+
+[ rdf:type <http://purl.obolibrary.org/obo/X_1>
+] .
+
+###  Generated by the OWL API (version 4.5.6) https://github.com/owlcs/owlapi

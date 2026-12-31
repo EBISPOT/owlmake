@@ -1980,7 +1980,9 @@ fn species_and_equivalent_set_merges_keep_axiom_annotations() {
 /// `whelk` leaves one member of each set out, and of two members with one priority
 /// keeps the one it hands over first. The classes of an import are merged
 /// where the ontology names one, and the import stays one: what it holds is
-/// renamed for the next command and not written. Recorded by `scripts/gen_uberon_plugin_fixture.sh`.
+/// renamed for the next command and not written. Recorded by `scripts/gen_uberon_plugin_fixture.sh`,
+/// from the plugin of ODK 1.7. Without emulation the `oboInOwl:id` of the class a set is merged
+/// into stays.
 #[test]
 fn equivalent_sets_are_merged_as_uberons_plugin_merges_them() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/uberon-plugin");
@@ -2015,17 +2017,28 @@ fn equivalent_sets_are_merged_as_uberons_plugin_merges_them() {
         ),
     ];
     for (input, name, args) in cases {
-        let run = bin()
-            .args(["uberon:merge-equivalent-sets", "-i"])
-            .arg(fixtures.join(input))
-            .args(args)
-            .arg("-o")
-            .arg(&out)
-            .output()
-            .unwrap();
-        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
         let expected = std::fs::read_to_string(fixtures.join(format!("{name}.robot.owl"))).unwrap();
-        assert_eq!(std::fs::read_to_string(&out).unwrap(), expected, "{name}");
+        for emulation in [&ODK_1_7[..], &[]] {
+            let run = bin()
+                .args(emulation)
+                .args(["uberon:merge-equivalent-sets", "-i"])
+                .arg(fixtures.join(input))
+                .args(&args)
+                .arg("-o")
+                .arg(&out)
+                .output()
+                .unwrap();
+            assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+            let written = std::fs::read_to_string(&out).unwrap();
+            let kept = "        <oio:id>CL:2</oio:id>\n";
+            match emulation.is_empty() && ["imports", "imports.merged"].contains(&name) {
+                true => {
+                    assert_eq!(written.matches(kept).count(), 1, "{name}");
+                    assert_eq!(written.replace(kept, ""), expected, "{name}, but for the id");
+                }
+                false => assert_eq!(written, expected, "{name}, {emulation:?}"),
+            }
+        }
     }
 }
 
@@ -8409,7 +8422,7 @@ fn added_declarations_are_in_the_order_the_imports_name_the_entities() {
 /// is named, and the node after the block.
 #[test]
 fn owltools_writes_annotated_annotations_and_anonymous_individuals_in_place() {
-    assert_written_in_order("owltools", "annotated-annotations.ofn", &["owl", "ttl"]);
+    assert_written_after(&ODK_1_7, "written-order", "owltools", "annotated-annotations.ofn", &["owl", "ttl"]);
     assert_written_in_order("owltools", "anonymous-individuals.ofn", &["owl", "ttl"]);
 }
 
@@ -15795,12 +15808,14 @@ fn a_merge_of_classes_copies_the_expressions_of_the_axioms_it_rewrites() {
 /// comments and definitions are kept, and `-x` takes the cross-references between
 /// annotated classes. Two classes with a prefix `-P` names are not merged: the
 /// command fails and writes nothing. The output may be named by a `file://` IRI.
-/// `tests/fixtures/owltools-merge-sets` holds what OWLTools writes.
+/// `tests/fixtures/owltools-merge-sets` holds what OWLTools writes. Without emulation the
+/// class a set is merged into keeps its `oboInOwl:id`.
 #[test]
 fn owltools_merges_sets_of_equivalent_classes() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-merge-sets");
-    let run = |options: &str, out: &str| {
+    let run = |emulation: &[&str], options: &str, out: &str| {
         bin()
+            .args(emulation)
             .arg("owltools")
             .arg(fixtures.join("sets.owl"))
             .args(["--reasoner", "elk", "--merge-equivalence-sets"])
@@ -15817,14 +15832,24 @@ fn owltools_merges_sets_of_equivalent_classes() {
         ("xrefs", "-s AA 10 -x"),
         ("unscored", ""),
     ] {
-        let ran = run(options, &format!("file://{path}"));
-        assert!(ran.status.success(), "{name}: {}", String::from_utf8_lossy(&ran.stderr));
         let expected = std::fs::read_to_string(fixtures.join(format!("{name}.owltools.owl"))).unwrap();
-        assert_eq!(std::fs::read_to_string(&out).unwrap(), expected, "{name}");
-        std::fs::remove_file(&out).unwrap();
+        for emulation in [&ODK_1_7[..], &[]] {
+            let ran = run(emulation, options, &format!("file://{path}"));
+            assert!(ran.status.success(), "{name}: {}", String::from_utf8_lossy(&ran.stderr));
+            let written = std::fs::read_to_string(&out).unwrap();
+            let kept = "        <oboInOwl:id>AA:0000001</oboInOwl:id>\n";
+            match emulation.is_empty() && ["leader", "xrefs"].contains(&name) {
+                true => {
+                    assert_eq!(written.matches(kept).count(), 1, "{name}");
+                    assert_eq!(written.replace(kept, ""), expected, "{name}, but for the id");
+                }
+                false => assert_eq!(written, expected, "{name}, {emulation:?}"),
+            }
+            std::fs::remove_file(&out).unwrap();
+        }
     }
     // `http://purl.obolibrary.org/obo/` starts the IRI of both classes.
-    let ran = run("-s AA 10 -P http://purl.obolibrary.org/obo/", path);
+    let ran = run(&[], "-s AA 10 -P http://purl.obolibrary.org/obo/", path);
     assert!(!ran.status.success());
     let said = String::from_utf8_lossy(&ran.stderr).into_owned();
     assert!(said.contains("preserved classes would be merged: http://purl.obolibrary.org/obo/BB_0000001"), "{said}");
@@ -22287,6 +22312,11 @@ fn owltools_gives_an_extracted_property_its_label_as_a_shorthand() {
 /// `tests/fixtures/owltools-operations`, with OUT the file `name`: what it says on
 /// standard error, and the folder.
 fn owltools_operation(name: &str, line: &str) -> (std::process::Output, std::path::PathBuf) {
+    owltools_operation_as(if name.ends_with(".obo") { &ODK_1_7 } else { &[] }, name, line)
+}
+
+/// [`owltools_operation`] by commands that have `emulation` before their names.
+fn owltools_operation_as(emulation: &[&str], name: &str, line: &str) -> (std::process::Output, std::path::PathBuf) {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-operations");
     let dir = tmp(&format!("owltools-operation-{name}"));
     let _ = std::fs::remove_dir_all(&dir);
@@ -22296,7 +22326,6 @@ fn owltools_operation(name: &str, line: &str) -> (std::process::Output, std::pat
             std::fs::copy(file.path(), dir.join(file.file_name())).unwrap();
         }
     }
-    let emulation: &[&str] = if name.ends_with(".obo") { &ODK_1_7 } else { &[] };
     let ran = std::process::Command::new("sh")
         .arg("-c")
         .arg(format!("\"$OM\" {} owltools {}", emulation.join(" "), line.replace("OUT", name)))
@@ -22310,7 +22339,8 @@ fn owltools_operation(name: &str, line: &str) -> (std::process::Output, std::pat
 /// Each operation of `owltools` on the command lines of
 /// `tests/fixtures/owltools-operations/commands.txt`, which are those the ontology
 /// repositories have. The files are what the real `owltools` writes
-/// (`scripts/gen_owltools_operations_fixture.sh`).
+/// (`scripts/gen_owltools_operations_fixture.sh`), and so are owlmake's where nothing is
+/// emulated, but for the class that `--obsolete-replace` replaces, which keeps its texts.
 #[test]
 fn owltools_does_what_the_repositories_ask_of_it() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-operations");
@@ -22319,13 +22349,25 @@ fn owltools_does_what_the_repositories_ask_of_it() {
     for line in commands.lines() {
         let (name, rest) = line.split_once('\t').unwrap();
         let (stem, extension) = name.rsplit_once('.').unwrap();
-        let (ran, dir) = owltools_operation(name, rest);
-        let written = std::fs::read_to_string(dir.join(name)).unwrap_or_default();
         let recorded = std::fs::read_to_string(fixtures.join(format!("{stem}.owltools.{extension}"))).unwrap();
-        if written != recorded {
-            wrong.push(format!("{name}: {}", String::from_utf8_lossy(&ran.stderr)));
+        for emulation in [&ODK_1_7[..], &[]] {
+            if emulation.is_empty() && extension == "obo" {
+                continue;
+            }
+            let (ran, dir) = owltools_operation_as(emulation, name, rest);
+            let mut written = std::fs::read_to_string(dir.join(name)).unwrap_or_default();
+            if emulation.is_empty() && name == "replaced.ofn" {
+                let kept = "AnnotationAssertion(obo:IAO_0000115 obo:X_5 \"A part of a lower one.\")\n\
+                            AnnotationAssertion(obo:IAO_0100001 obo:X_5 obo:X_8)\n\
+                            AnnotationAssertion(rdfs:comment obo:X_5 \"to go\")\n";
+                assert!(written.contains(kept), "{written}");
+                written = written.replace(kept, "AnnotationAssertion(obo:IAO_0100001 obo:X_5 \"X:8\"^^xsd:string)\n");
+            }
+            if written != recorded {
+                wrong.push(format!("{name}, {emulation:?}: {}", String::from_utf8_lossy(&ran.stderr)));
+            }
+            let _ = std::fs::remove_dir_all(&dir);
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

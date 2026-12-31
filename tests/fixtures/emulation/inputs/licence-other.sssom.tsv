@@ -1,0 +1,7 @@
+#curie_map:
+#  X: http://ex/x/
+#  Y: http://ex/y/
+#mapping_set_id: http://ex/sets/licence-other.sssom.tsv
+#license: https://creativecommons.org/licenses/by/4.0/
+subject_id	predicate_id	object_id	mapping_justification
+X:3	skos:exactMatch	Y:3	semapv:ManualMappingCuration

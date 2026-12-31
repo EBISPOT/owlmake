@@ -765,8 +765,8 @@ impl Genids {
 
     /// State the `annotations` of the ontology, `ontology`, in the graph of the header,
     /// and what the axioms that name an anonymous individual among their values say.
-    /// The annotations of those annotations are no part of a document whose graphs
-    /// share no node.
+    /// The annotations of those annotations are no part of it where
+    /// [`Behaviour::HeaderAnnotationsLoseTheirOwn`].
     fn state_ontology_annotations(&mut self, model: &Model, ontology: &Node, mut annotations: Vec<&Annotation<RcStr>>) {
         annotations.sort_by(|a, b| {
             crate::owlapi_hash::iri_cmp(a.ap.0.as_ref(), b.ap.0.as_ref())
@@ -778,6 +778,17 @@ impl Genids {
             }
             let value = self.value_node(&a.av);
             self.state_by(ontology, &a.ap.0.underlying(), &value);
+            if !a.ann.is_empty() && !Behaviour::HeaderAnnotationsLoseTheirOwn.is_reproduced() {
+                self.annotated_annotations.clear();
+                let mark = self.annotation_nodes.len();
+                let _written = crate::io::stated_order::writing_ontology_annotation(a);
+                self.translate_annotation(ontology, a);
+                // One whose own annotations are annotated is named by each of those.
+                let nodes = self.annotation_nodes.split_off(mark);
+                if nodes.len() > 1 {
+                    self.called_nodes.extend(nodes);
+                }
+            }
             if let AnnotationValue::AnonymousIndividual(x) = &a.av {
                 let mut naming: Vec<&AnnotatedComponent<RcStr>> = model
                     .ont
@@ -2327,8 +2338,6 @@ fn walk_in(
     let ont_anns = crate::owlapi_annotations::held_by(&model.ont);
     g.begin_graph(HEADER_GRAPH.to_string());
     let ontology = g.state_header(model);
-    // Where each graph numbers its own nodes, the annotations of the ontology's
-    // annotations are no part of the document.
     if nodes_of_one_graph {
         g.state_ontology_annotations(model, &ontology, ont_anns.iter().collect());
     }
@@ -3589,13 +3598,14 @@ impl Genids {
             }
             // A sameness is one `owl:sameAs` edge per consecutive pair of its
             // members in order, each reified on its own when annotated.
-            // Where no node is shared between graphs, it is an edge for every pair,
-            // and an annotated one is one node, however many pairs it reifies.
+            // Where no node is shared between graphs, it is an edge for every pair, and one
+            // node reifies all of them where [`Behaviour::SamenessIsReifiedOnce`].
             Component::SameIndividual(ax) if self.nodes_of_one_graph => {
                 const SAME_AS: &str = "http://www.w3.org/2002/07/owl#sameAs";
                 let mut members: Vec<&Individual<RcStr>> = ax.0.iter().collect();
                 members.sort_by(|a, b| cmp_individual(a, b));
                 crate::io::lone_members::each_once(&mut members);
+                let one_node = Behaviour::SamenessIsReifiedOnce.is_reproduced();
                 let mut reified = None;
                 for (i, a) in members.iter().enumerate() {
                     for b in &members[i + 1..] {
@@ -3605,9 +3615,16 @@ impl Genids {
                             continue;
                         }
                         let first = reified.is_none();
-                        let node = *reified.get_or_insert_with(|| self.fresh());
+                        let node = match reified {
+                            Some(node) if one_node => node,
+                            _ => self.fresh(),
+                        };
+                        reified = Some(node);
                         self.state_reification(node, &s, SAME_AS, &o);
-                        if first {
+                        if first || !one_node {
+                            if !first {
+                                self.annotated_annotations.clear();
+                            }
                             self.translate_node_annotations(node, &ac.ann);
                         }
                     }

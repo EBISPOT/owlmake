@@ -1,0 +1,35 @@
+@prefix X: <http://ex/x/> .
+@prefix Y: <http://ex/y/> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix semapv: <https://w3id.org/semapv/vocab/> .
+@prefix sssom: <https://w3id.org/sssom/> .
+
+<http://ex/sets/negated.sssom.tsv> a owl:Ontology ;
+    dcterms:license <https://creativecommons.org/publicdomain/zero/1.0/> ;
+    sssom:mappings [ sssom:mapping_justification semapv:ManualMappingCuration ;
+            sssom:object_id Y:4 ;
+            sssom:object_label "cuatro" ;
+            sssom:predicate_id rdfs:subClassOf ;
+            sssom:predicate_modifier sssom:NegatedPredicate ;
+            sssom:subject_id X:3 ;
+            sssom:subject_label "three" ] .
+
+sssom:mapping_justification a owl:AnnotationProperty .
+
+sssom:mappings a owl:AnnotationProperty .
+
+sssom:object_id a owl:AnnotationProperty .
+
+sssom:object_label a owl:AnnotationProperty .
+
+sssom:predicate_id a owl:AnnotationProperty .
+
+sssom:predicate_modifier a owl:AnnotationProperty .
+
+sssom:subject_id a owl:AnnotationProperty .
+
+sssom:subject_label a owl:AnnotationProperty .
+
+

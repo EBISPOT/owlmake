@@ -1,0 +1,47 @@
+Prefix(:=<http://purl.obolibrary.org/obo/species.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(oboInOwl:=<http://www.geneontology.org/formats/oboInOwl#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/species.owl>
+
+Declaration(Class(<http://purl.obolibrary.org/obo/H_1>))
+Declaration(Class(<http://purl.obolibrary.org/obo/H_2>))
+Declaration(Class(<http://purl.obolibrary.org/obo/NCBITaxon_9606>))
+Declaration(Class(<http://purl.obolibrary.org/obo/U_1>))
+Declaration(Class(<http://purl.obolibrary.org/obo/U_2>))
+Declaration(Class(<http://purl.obolibrary.org/obo/U_3>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/BFO_0000050>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/RO_1>))
+Declaration(AnnotationProperty(oboInOwl:hasExactSynonym))
+Declaration(AnnotationProperty(oboInOwl:source))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/H_2> (digit (human))
+
+AnnotationAssertion(Annotation(oboInOwl:source "A:2") oboInOwl:hasExactSynonym <http://purl.obolibrary.org/obo/H_2> "finger")
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/H_2> "digit (human)")
+SubClassOf(<http://purl.obolibrary.org/obo/H_2> <http://purl.obolibrary.org/obo/U_1>)
+SubClassOf(<http://purl.obolibrary.org/obo/H_2> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/BFO_0000050> <http://purl.obolibrary.org/obo/NCBITaxon_9606>))
+
+# Class: <http://purl.obolibrary.org/obo/U_1> (limb)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/U_1> "limb")
+
+# Class: <http://purl.obolibrary.org/obo/U_2> (body)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/U_2> "body")
+
+
+SubClassOf(ObjectIntersectionOf(<http://purl.obolibrary.org/obo/U_1> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/BFO_0000050> <http://purl.obolibrary.org/obo/NCBITaxon_9606>)) <http://purl.obolibrary.org/obo/U_2>)
+SubClassOf(ObjectIntersectionOf(<http://purl.obolibrary.org/obo/U_1> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/BFO_0000050> <http://purl.obolibrary.org/obo/NCBITaxon_9606>)) ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/RO_1> <http://purl.obolibrary.org/obo/U_3>))
+)
