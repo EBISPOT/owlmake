@@ -12,7 +12,7 @@
 //! such a command cannot say, because what it reads is not made, it stands in the
 //! line itself, as the shell writes one.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
@@ -26,9 +26,10 @@ use crate::plan::ImportPlan;
 use crate::spec::{DosdpPattern, DosdpSpec};
 
 /// The files a run that builds nothing has taken for made, each with when: later
-/// than any file on disk, and than whatever was made before it.
+/// than any file on disk, and than whatever was made before it. And the folders that a line
+/// it has printed makes, which are no targets: a rule for one of them is run all the same.
 #[derive(Default)]
-pub struct Pretended(Mutex<HashMap<PathBuf, SystemTime>>);
+pub struct Pretended(Mutex<HashMap<PathBuf, SystemTime>>, Mutex<HashSet<PathBuf>>);
 
 impl Pretended {
     fn make(&self, path: &Path) {
@@ -36,6 +37,21 @@ impl Pretended {
         let after_every_file = SystemTime::UNIX_EPOCH + Duration::from_secs(1 << 36);
         let when = after_every_file + Duration::from_secs(made.len() as u64 + 1);
         made.insert(plain(path), when);
+    }
+
+    /// Note the folders that `steps`, run in `dir`, make.
+    fn note_folders(&self, dir: &Path, steps: &[Step]) {
+        let mut noted = self.1.lock().unwrap_or_else(|e| e.into_inner());
+        for step in Step::flattened(steps) {
+            if let Step::File(recipe::FileOp::Mkdir { paths, .. }) = step {
+                noted.extend(paths.iter().map(|path| plain(&dir.join(path))));
+            }
+        }
+    }
+
+    /// Whether a line the run has printed makes `folder`.
+    fn has_said(&self, folder: &Path) -> bool {
+        self.1.lock().unwrap_or_else(|e| e.into_inner()).contains(&plain(folder))
     }
 
     /// When the run took `path` for made, where it did.
@@ -185,6 +201,9 @@ fn say_with_its_makes(repo: &Repo, target: &str, steps: &[Step], lines: &[comman
             start_its_makes(repo, step).with_context(|| format!("running target `{target}`"))?;
         }
     }
+    if let Some(run) = repo.dry_run {
+        run.note_folders(&repo.dir, steps);
+    }
     Ok(())
 }
 
@@ -331,9 +350,17 @@ pub(super) fn say_mirror(repo: &Repo, imp: &ImportPlan, dest: &Path) -> Result<(
 /// Print the recorded steps of the mirror of `imp`, which is to be at `dest`, and say
 /// whether they leave it where they stage it, for the caller to put in place.
 pub(super) fn say_mirror_steps(repo: &Repo, imp: &ImportPlan, dest: &Path) -> Result<bool> {
-    refuse_steps_without_a_version(repo, &mirror_file(repo.plan, imp), &imp.mirror_steps)?;
-    let bound = steps_with_files(repo, &imp.mirror_steps)?;
-    let steps = bound.as_deref().unwrap_or(&imp.mirror_steps);
+    let mirror = mirror_file(repo.plan, imp);
+    refuse_steps_without_a_version(repo, &mirror, &imp.mirror_steps)?;
+    let mut stages = false;
+    for recipe in crate::plan::step::recipes_of_a_mirror(&imp.mirror_steps) {
+        stages |= say_mirror_recipe(repo, imp, &steps_of_an_engine(repo, &mirror, recipe)?, dest)?;
+    }
+    Ok(stages)
+}
+
+/// Print the `steps` of one recipe of the mirror of `imp`, as [`say_mirror_steps`] does.
+fn say_mirror_recipe(repo: &Repo, imp: &ImportPlan, steps: &[Step], dest: &Path) -> Result<bool> {
     let staged = staged_mirror(repo, &imp.id);
     let stage = repo.named(&staged);
     // The ontology the steps work on, where none of them names it, is the last file
@@ -368,7 +395,7 @@ pub(super) fn say_mirror_steps(repo: &Repo, imp: &ImportPlan, dest: &Path) -> Re
 }
 
 /// Print that a build would make the folder of the mirrors before it makes the mirror
-/// of `imp`, where there is none and no step of the mirror's own makes it.
+/// of `imp`, where there is none and no line before it or step of the mirror's own makes it.
 fn say_mirror_folder(repo: &Repo, imp: &ImportPlan) {
     let folder = &mirror_dir(repo);
     let Some(run) = repo.dry_run.filter(|_| !repo.there(folder)) else { return };
@@ -379,7 +406,7 @@ fn say_mirror_folder(repo: &Repo, imp: &ImportPlan) {
         }
         _ => false,
     };
-    if Step::flattened(&imp.mirror_steps).any(makes_it) {
+    if run.has_said(folder) || Step::flattened(&imp.mirror_steps).any(makes_it) {
         return;
     }
     say(&format!("mkdir -p {}", command::word(&plain(Path::new(&repo.named(folder))).to_string_lossy())));
@@ -569,8 +596,7 @@ pub(super) fn say_definitions(repo: &Repo, dosdp: &DosdpSpec, modules: &[String]
     let steps: Vec<Step> = std::iter::once(Step::Op(Op::plain_merge(merged)))
         .chain(dosdp.steps.iter().cloned().map(crate::spec::StepSpec::into_step))
         .collect();
-    let bound = steps_with_files(repo, &steps)?;
-    let steps = bound.as_deref().unwrap_or(&steps);
+    let steps = &steps_of_an_engine(repo, &dosdp.output, &steps)?;
     let out = repo.dir.join(&dosdp.output);
     let stage = staged_writes(steps).into_iter().find(|w| plain(&repo.dir.join(w)) != plain(&out));
     say_all(&Recipe {

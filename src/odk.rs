@@ -1478,6 +1478,7 @@ impl OdkRepo {
         make.share_run_switches(&self.make);
         make.share_recipe_variables(&self.make);
         make.hold_additions_to(&self.make);
+        make.state_lines_as(&self.make);
         Some(make)
     }
 
@@ -1606,6 +1607,7 @@ impl OdkRepo {
         }
         make.share_recipe_variables(&self.make);
         make.hold_additions_to(&self.make);
+        make.state_lines_as(&self.make);
         make.ending_blanks = self.make.ending_blanks.share();
         Some(OdkRepo { seeded_vars, ..self.resolved_as(make) })
     }

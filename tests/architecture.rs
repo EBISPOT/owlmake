@@ -136,8 +136,8 @@ fn every_reader_of_a_recipe_line_goes_through_the_one_decision() {
         assert_eq!(declared.len(), 1, "`{private}` is declared once in src/odk/makefile.rs: {declared:?}");
         assert!(
             !declared[0].contains("pub"),
-            "`{}` is open to the rest of ingest; a recipe line is read through `recipe_line`, `line_words`, \
-             `fixed_line_words`, `engine_words` or `engine_steps`, which say what becomes of a listing and of \
+            "`{}` is open to the rest of ingest; a recipe line is read through `recipe_line`, `engine_line`, \
+             `line_words` or `engine_words`, which say what becomes of a listing and of \
              a parameter in it",
             declared[0].trim()
         );
@@ -160,11 +160,10 @@ fn every_reader_of_a_recipe_line_goes_through_the_one_decision() {
         names
     };
     // A line is parked by the readers the model offers, and by the reading
-    // that fixes a parameter standing as a word. One reader takes the address in
-    // a line and no more of it, and one asks which parameters its tests read.
+    // that fixes a parameter standing as a word.
     assert_eq!(
         calling(" park("),
-        ["park_as", "line_words", "fixed_line_words", "fixed_address_after", "engine_words", "read_in_tests", "engine_steps"],
+        ["park_as", "line_words", "engine_words"],
         "the functions that park a recipe line"
     );
     assert_eq!(
@@ -172,7 +171,8 @@ fn every_reader_of_a_recipe_line_goes_through_the_one_decision() {
         ["park_line", "word_parameters_fixed"],
         "the functions that park a recipe line with which of its variables the configuration assigns"
     );
-    assert_eq!(calling("self.park_line("), ["recipe_line"], "the steps of a target are read by `recipe_line`");
+    assert_eq!(calling("self.park_line("), ["line_listing"], "the steps of a recipe are read by `line_listing`");
+    assert_eq!(calling("self.line_listing("), ["recipe_line", "engine_line"], "for a target and for an engine");
     // What was made of a listing becomes a command the build lists files with
     // in one place, where the steps read from its words hold a name outside a list.
     assert_eq!(calling("Listed::Command)"), ["park_line"], "where a listing is read as a command");
@@ -180,15 +180,15 @@ fn every_reader_of_a_recipe_line_goes_through_the_one_decision() {
         body("park_line").contains(" names_outside_lists("),
         "`park_line` reads a line again when its steps hold the names of a listing outside a list"
     );
-    // The steps of `recipe_line` reach a plan through `carry` alone, and an
-    // engine's through `engine_steps`; each refuses names outside a list.
+    // The steps of `recipe_line` and of `engine_line` reach a plan through `carry` alone, which
+    // refuses names outside a list.
     assert!(
         body("carry").contains("self.refuse_names_outside_lists("),
         "`carry` refuses the names of a listing where a step takes one value"
     );
     assert_eq!(
         calling(" names_outside_lists("),
-        ["park_line", "refuse_names_outside_lists", "engine_steps"],
+        ["park_line", "refuse_names_outside_lists"],
         "where the steps read from a line are asked for names outside a list"
     );
 }

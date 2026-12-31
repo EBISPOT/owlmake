@@ -1,0 +1,2 @@
+        <owl:versionIRI rdf:resource="http://x.org/friday"/>
+friday, kept by me, from http://y.org

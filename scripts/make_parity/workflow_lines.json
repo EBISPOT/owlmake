@@ -104,5 +104,19 @@
  "lsdao": {"from": "EBISPOT/lsdao", "at": "830c437c0", "lines": [
   {"file": "main.yml", "line": "./run.sh make all"},
   {"file": "qc.yml", "line": "make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false", "env": {"DEFAULT_BRANCH": "main"}}
+ ]},
+ "go": {"from": "geneontology/go-ontology", "at": "9d4a38043", "lines": [
+  {"file": "design-patterns.yml", "line": "make pattern-docs"},
+  {"file": "qc.yml", "line": "make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx14G' travis_test"},
+  {"file": "refresh-gorel.yml", "line": "make extensions/gorel.owl extensions/gorel.obo"},
+  {"file": "refresh-reactome-xrefs.yml", "line": "make ../resources/Pathways2GoTerms_human.txt"},
+  {"file": "refresh-reactome-xrefs.yml", "line": "make imports/reactome_xrefs_import.owl"},
+  {"file": "refresh-rhea-rdf.yml", "line": "make ../resources/rhea.rdf.gz"},
+  {"file": "refresh-rhea-relationships.yml", "line": "make ../resources/rhea-relationships.tsv"},
+  {"file": "refresh_obsolete_ec_file.yml", "line": "make ../resources/obsolete_ec.txt"},
+  {"file": "release.yml", "line": "make RELEASEDATE=\"$RELEASE_DATE\" github-release", "env": {"RELEASE_DATE": "${{ steps.plan.outputs.release-date }}"}},
+  {"file": "update-diff-status.yml", "line": "make go-obo-status.md go-owl-diff.md go-plus-owl-diff.md go-obo-txt-diff.md"},
+  {"file": "update_ph_7_3.yml", "line": "make ../biochebi/chebi_pH7_3_mapping.tsv"},
+  {"file": "update_taxon_constraints.yml", "line": "make ../taxon_constraints/present_in_taxon_annotations.ofn"}
  ]}
 }

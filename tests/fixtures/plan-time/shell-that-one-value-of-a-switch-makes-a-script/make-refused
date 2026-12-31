@@ -1,0 +1,2 @@
+TIMED=yes :: exit 0 :: 
+SHELL=./stamp.sh :: exit 0 :: 

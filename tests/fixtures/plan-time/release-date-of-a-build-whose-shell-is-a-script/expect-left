@@ -1,0 +1,10 @@
+Makefile
+n.txt
+out.txt
+out/n.txt
+out/n.txt.copy
+out/x.owl
+out/x.owl.copy
+stamp.sh
+up/ro.ofn
+x.owl

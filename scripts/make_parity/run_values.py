@@ -199,7 +199,52 @@ def robot_merge():
         yield {"id": f"{n}/{r}", "files": {"Makefile": "X ?= a\nY ?= b\n" + rule, **files}, "runs": runs}
 
 
-SETS = {"one-file": one_file, "halves": halves, "origin": origin, "lists": lists, "added-to": added_to, "robot-merge": robot_merge}
+def script_shell():
+    """The Makefiles of the other sets, with a script of the repository's as the shell of the recipes (#1260). It
+    leaves a line in `calls.txt` for each one it is given, so a build that carries out one itself leaves fewer. Each
+    7th of the large sets."""
+    stamp = '#!/bin/sh\necho line >> calls.txt\nshift\nsh -c "$*"\n'
+    of_sets = {"one-file": (one_file, 7), "halves": (halves, 28), "origin": (origin, 1), "lists": (lists, 1), "added-to": (added_to, 28)}
+    for name, (of_set, every) in of_sets.items():
+        for case in list(of_set())[::every]:
+            files = {**case["files"], "stamp.sh": stamp}
+            files["Makefile"] = "SHELL = sh ./stamp.sh\n" + files["Makefile"]
+            yield {**case, "id": f"{name}/{case['id']}", "files": files}
+
+
+def mirror_recipes():
+    """What the recipe of a mirror reads (#1260): a command and a variable in each place of a line, by which rule makes
+    the mirror and by where the variable has its value from. `log.txt` holds what the recipe read."""
+    rules = {
+        "own": "mirror/ro.owl: up/ro.owl\n{}", "pattern": "mirror/%.owl: up/%.owl\n{}",
+        "chain": "mirror/%-dl.owl: up/%.owl\n\tcp $< $@\n\techo b >> up/n.txt\nmirror/%.owl: mirror/%-dl.owl\n{}",
+        "staged": "MIR = true\nTMPDIR = tmp\nifeq ($(MIR),true)\n.PHONY: mirror-ro\nmirror-ro:\n\tmkdir -p tmp && cp up/ro.owl tmp/mirror-ro.owl\n{}"
+                  "mirror/%.owl: mirror-%\n\tif cmp -s $(TMPDIR)/mirror-$*.owl $@; then echo same; else cp $(TMPDIR)/mirror-$*.owl $@; fi\nendif\n",
+        "tests-mir": "MIR = true\nmirror/ro.owl: up/ro.owl\n\tif [ $(MIR) = true ]; then echo on >> log.txt; fi\n{}",
+    }
+    gives = {
+        "?=": "V ?= 1\n", "=": "V = 1\n", "?=ref": "U ?= 1\nV ?= $(U)x\n", "?=cmd": "V ?= `cat up/n.txt | wc -l | tr -d ' '`\n",
+        ":=shell": "V := $(shell cat up/n.txt)\n", "=shell": "V = $(shell cat up/n.txt up/n.txt)\n", "none": "",
+        "half": "ifeq ($(W),1)\nV = 5\nelse\nV ?= 1\nendif\n",
+    }
+    reads = {
+        "text": '\techo "v=$(V)" >> log.txt\n', "words": "\techo $(V) and $(words $(V)) >> log.txt\n",
+        "test": '\tif [ "$(V)" = 1 ]; then echo one >> log.txt; else echo more >> log.txt; fi\n',
+        "command": '\techo "$(shell cat up/n.txt | tr a-z A-Z) $(V)" >> log.txt\n', "nested": '\techo "$(shell echo $(V)-$(shell cat up/n.txt))" >> log.txt\n',
+        "later": '\techo c >> up/n.txt\n\techo "$(shell wc -l < up/n.txt | tr -d \' \') `wc -l < up/n.txt | tr -d \' \'` $(V)" >> log.txt\n',
+        "may-fail": "\t-cat $(V) >> log.txt\n", "stem": '\techo "$(shell echo $(@F) | cut -c1-2) $(V)" >> log.txt\n',
+        "names": '\techo "$(words $(wildcard up/*)) $(V)" >> log.txt\n', "two": "ifeq ($(V),2)\n\techo two >> log.txt\nelse\n\techo other $(V) >> log.txt\nendif\n",
+    }
+    runs = [of(), of("V=2"), of(V="3"), of("V="), of("MIR=false"), of("MIR=false", "V=2"), of("U=4"), of("W=1"), of("W=1", V="3"), of("mirror/ro.owl", "V=2")]
+    for (r, rt), (g, gt), (k, kt) in itertools.product(rules.items(), gives.items(), reads.items()):
+        makes = "" if r == "staged" else "\tcp $< $@\n"
+        text = (f"IMPORTS = ro\n{gt}all: out.txt\nout.txt: imports/ro_import.owl\n\tcat $< > $@\n"
+                f"imports/%_import.owl: mirror/%.owl\n\tcat $< > $@\n{rt.format(kt + makes)}")
+        yield {"id": f"{r}/{g}/{k}", "files": {"Makefile": text, "up/ro.owl": "ro\n", "up/n.txt": "a\n", "mirror/.keep": "", "imports/.keep": ""}, "runs": runs}
+
+
+SETS = {"one-file": one_file, "halves": halves, "origin": origin, "lists": lists, "added-to": added_to, "robot-merge": robot_merge,
+        "script-shell": script_shell, "mirror-recipes": mirror_recipes}
 
 
 def cases(name):

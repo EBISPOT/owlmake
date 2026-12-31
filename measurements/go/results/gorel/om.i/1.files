@@ -1,0 +1,10 @@
+src/design_patterns/Makefile	gone	
+src/ontology/Makefile	gone	
+src/ontology/extensions/gorel-ro-import.owl	357984	c8c1ff9d9139ac762ab4b6b7557f7bc42bad52158277a8369597d7efb3918ce1
+src/ontology/extensions/gorel.obo	gone	
+src/ontology/extensions/gorel.owl	gone	
+src/ontology/mirror/ro-download.owl	1224640	9a3190d49564743aa00f0b0f2e2d9c5fc5673ac7bb3c369284bf490294d42f77
+src/ontology/mirror/ro-download.owl.tmp	1224640	9a3190d49564743aa00f0b0f2e2d9c5fc5673ac7bb3c369284bf490294d42f77
+src/ontology/mirror/ro.owl	1152569	b9a028bf05aa17a4a09ffa87385a0cf0c5d592492a73e8a638574c53c588005d
+src/ontology/run.sh	gone	
+src/ontology/subsets/Makefile	gone	

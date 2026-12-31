@@ -1,0 +1,6 @@
+exit 0
+ROBOT_JAVA_ARGS=-Xmx2G robot annotate -i up/ro.ofn -V http://x.org/releases/2020-02-02SNAPSHOT/x.owl --annotation owl:versionInfo 2020-02-02 -o x.owl
+ROBOT_JAVA_ARGS=-Xmx2G sh -c 'echo "$ROBOT_JAVA_ARGS for 2020-02-02SNAPSHOT"' > n.txt
+mkdir -p out && cp x.owl n.txt out
+for f in x.owl n.txt; do gzip -c -n $f | gzip -dc > out/$(basename $f).copy || exit 1; done
+grep -h 'IRI\|versionInfo' x.owl | sort > out.txt

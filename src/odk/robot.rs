@@ -252,6 +252,30 @@ pub(crate) fn shell_step(command: String) -> Step {
     Step::Shell { command, requires, not_started_in_dry_run: false }
 }
 
+/// Have each command line of `steps` require the programs it runs where `stands` says what some
+/// of its words stand for: one that stands for assignments alone (`ROBOT_JAVA_ARGS=-Xmx12G`)
+/// names no program, and the word after it does.
+pub(crate) fn require_past_assignments(steps: &mut [Step], stands: &[(String, String)]) {
+    let assigns = |text: &str| {
+        let words = tokenize(text);
+        !words.is_empty() && words.iter().all(|word| is_env_assignment(word))
+    };
+    let assigning: Vec<&(String, String)> = stands.iter().filter(|(_, text)| assigns(text)).collect();
+    fn require(step: &mut Step, assigning: &[&(String, String)]) {
+        if let Step::Shell { command, requires, .. } = step {
+            let names_one = |tool: &String| assigning.iter().any(|(word, _)| tool.contains(word.as_str()));
+            if requires.iter().any(names_one) {
+                let valued = assigning.iter().fold(command.clone(), |line, (word, text)| line.replace(word.as_str(), text));
+                *requires = unvouched_tools_nested(&valued);
+            }
+        }
+        for_each_within(step, &mut |step| require(step, assigning));
+    }
+    if !assigning.is_empty() {
+        steps.iter_mut().for_each(|step| require(step, &assigning));
+    }
+}
+
 /// The refusal of a command line in which a `curl` or `wget` has options
 /// owlmake does not read. owlmake answers those two command words itself when
 /// the line runs, so what it would not read then is refused here, by name.

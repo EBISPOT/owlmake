@@ -1,0 +1,6 @@
+Makefile
+imports/ro_import.owl
+imports/ro_terms.txt
+mirror/log.txt
+out.txt
+up/ro.ofn

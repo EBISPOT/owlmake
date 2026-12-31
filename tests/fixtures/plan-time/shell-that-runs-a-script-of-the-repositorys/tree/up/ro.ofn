@@ -1,0 +1,9 @@
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://x.org/ro>
+Declaration(Class(<http://purl.obolibrary.org/obo/RO_1>))
+Declaration(Class(<http://purl.obolibrary.org/obo/RO_2>))
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/RO_1> "one")
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/RO_2> "two")
+SubClassOf(<http://purl.obolibrary.org/obo/RO_2> <http://purl.obolibrary.org/obo/RO_1>)
+)
