@@ -1,0 +1,19 @@
+line 1: cd src/ontology; make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx14G' travis_test
+  exit 0 0 0  seconds 378 383 152  GB 7.2 10.6 4.0
+  same 22, chance 1
+    chance	src/ontology/reports/referenced_chebi_terms.tsv	83673	83673
+line 1: touch src/taxon_constraints/present_in_taxon.tsv && cd src/ontology && make ../taxon_constraints/present_in_taxon_annotations.ofn && cd ../..
+  exit 0 0 0  seconds 7 6 0  GB 0.3 0.4 0.0
+  same 3
+line 1: cd src/ontology && rm ../resources/Pathways2GoTerms_human.txt && make ../resources/Pathways2GoTerms_human.txt
+  exit 0 0 0  seconds 1 0 0  GB 0.0 0.0 0.0
+  same 1
+line 2: cd src/ontology && make imports/reactome_xrefs_import.owl
+  exit 0 0 0  seconds 10 10 1  GB 0.4 0.4 0.0
+  same 3
+line 1: cd src/ontology && rm -f extensions/gorel.owl extensions/gorel.obo && make extensions/gorel.owl extensions/gorel.obo
+  exit 0 0 2  seconds 19 17 1  GB 0.2 0.2 0.0
+  same 4, om 2, make-only 1
+    om	src/ontology/extensions/gorel.obo	192437	gone
+    om	src/ontology/extensions/gorel.owl	585648	gone
+    make-only	src/ontology/extensions/gorel.obo.tmp	226871	

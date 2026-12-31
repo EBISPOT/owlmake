@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 /// The program a command line is handed to, with the options ahead of the line:
 /// `bash -eu -o pipefail -c`. Empty where that is `/bin/sh -c`.
 ///
+/// It may be a script of the repository's (`./stamp.sh -c`, [`RecipeShell::script`]). The
+/// plan then states every line of a recipe as the command line it is, and the script is
+/// given each.
+///
 /// It is one shell for every command line of the build: the lines of its recipes,
 /// the tests its branches ask, and the commands whose output a step takes.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -86,21 +90,42 @@ impl RecipeShell {
     /// Whether a line ends at the first of its commands that fails, where another
     /// follows it behind a `;`.
     pub fn stops_at_a_failure(&self) -> bool {
-        self.options().0.iter().any(|o| matches!(*o, "e" | "errexit"))
+        self.script().is_none() && self.options().0.iter().any(|o| matches!(*o, "e" | "errexit"))
+    }
+
+    /// The file of the repository that the lines are handed to, where the program is one
+    /// (`./stamp.sh -c`, `/usr/bin/env ./stamp.sh -c`) or a shell that runs one
+    /// (`bash ./stamp.sh -c`): a path from the directory the build runs in. What it does with
+    /// a line, and with what stands ahead of one, is its own to say.
+    pub fn script(&self) -> Option<&str> {
+        let at = self.program_words();
+        let program = self.0.get(at.checked_sub(1)?)?;
+        let is_a_shell = SHELLS.contains(&base(program));
+        let is_a_file = |word: &&String| !word.starts_with(['/', '-', '+']);
+        match is_a_shell {
+            true => self.0.get(at).filter(is_a_file),
+            false => Some(program).filter(is_a_file).filter(|program| program.contains('/')),
+        }
+        .map(String::as_str)
     }
 
     /// Why no command line of a build can run in it: the program is no shell
-    /// owlmake knows, or is not given the line as a command (`-c`).
+    /// owlmake knows and no script of the repository's, or is not given the line as a
+    /// command (`-c`).
     pub fn refused(&self) -> Option<String> {
         if self.0.is_empty() {
             return None;
         }
         let shown = self.0.join(" ");
         let plain = |word: &String| !word.contains(['\'', '"', '\\', '$', '`']);
+        if self.script().is_some() && self.0.iter().all(plain) {
+            return None;
+        }
         let program = self.0.get(self.program_words() - 1).map(|word| base(word)).unwrap_or_default();
         if !SHELLS.contains(&program) || !self.0.iter().all(plain) {
             return Some(format!(
-                "the recipes run in `{shown}` (`SHELL`, `.SHELLFLAGS`), and owlmake runs a command line in {} alone",
+                "the recipes run in `{shown}` (`SHELL`, `.SHELLFLAGS`), and owlmake runs a command line in a script \
+                 of the repository's or in {} alone",
                 SHELLS.join(", ")
             ));
         }
@@ -130,7 +155,13 @@ mod tests {
             ("bash", "-o pipefail -c", false, None),
             ("/usr/bin/env bash", "-euo pipefail -c", true, None),
             ("bash", "--noprofile -c", false, None),
-            ("../scripts/run-command.sh", "-c", false, Some("`../scripts/run-command.sh -c`")),
+            ("../scripts/run-command.sh", "-c", false, None),
+            ("./stamp.sh", "-ec", false, None),
+            ("/usr/bin/env ./stamp.sh", "--time", false, None),
+            ("bash ./stamp.sh", "-ec", false, None),
+            ("bash", "stamp.sh", false, None),
+            ("/tools/run-command.sh", "-c", false, Some("`/tools/run-command.sh -c`")),
+            ("run-command.sh", "-c", false, Some("`run-command.sh -c`")),
             ("/usr/bin/env python3", "-c", false, Some("`/usr/bin/env python3 -c`")),
             ("bash", "-e", true, Some("as a command")),
             ("bash", "-c -e", true, None),

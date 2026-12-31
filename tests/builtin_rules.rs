@@ -2722,6 +2722,9 @@ fn a_release_built_into_a_directory_is_what_a_build_in_place_leaves() {
             }
         }
     }
+    // The files hold the day of the run, so every build is given the same one: midnight may
+    // fall between two of them.
+    let day = "TODAY=2026-10-05";
     let left_in = |dir: &Path| {
         let mut out = BTreeMap::new();
         files(dir, dir, &mut out);
@@ -2753,7 +2756,7 @@ fn a_release_built_into_a_directory_is_what_a_build_in_place_leaves() {
             root
         };
         let in_place = repo("placed");
-        let (out, said) = om_in(&in_place, &["make", "prepare_release"]);
+        let (out, said) = om_in(&in_place, &["make", "prepare_release", day]);
         assert!(out.status.success(), "{name}: {said}");
         let (released, worked_in) = (left_in(&in_place), left_in(&in_place.join("src/ontology")));
         for file in ["tiny.owl", "tiny.obo", "tiny.json", main, "subsets/slim.tsv"] {
@@ -2767,7 +2770,7 @@ fn a_release_built_into_a_directory_is_what_a_build_in_place_leaves() {
         let root = repo("directed");
         let into = root.join("released");
         for (args, how) in [(&[][..], "the first build"), (&[][..], "the second build"), (&["-B"][..], "a build with -B")] {
-            let given = [&["make", "prepare_release", "--output-dir", into.to_str().unwrap()], args].concat();
+            let given = [&["make", "prepare_release", day, "--output-dir", into.to_str().unwrap()], args].concat();
             let (out, said) = om_in(&root, &given);
             assert!(out.status.success(), "{name}, {how}:\n{said}");
             for (dir, expected) in [(&into, &directed), (&root, &released), (&root.join("src/ontology"), &worked_in)] {

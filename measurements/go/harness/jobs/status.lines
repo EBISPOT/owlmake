@@ -1,0 +1,1 @@
+cd src/ontology && make go-obo-status.md go-owl-diff.md go-plus-owl-diff.md go-obo-txt-diff.md

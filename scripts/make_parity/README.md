@@ -75,6 +75,62 @@ On 2699d231:
 
 `both` and `int` came out whole on it (4,752 and 3,640), as did `way` (3,132); `asks` 12,264 and `nor` 1,852.
 
+## The sets of `run_values.py`
+
+What a run names on its command line, has in its environment and asks for. `build_run_values.py` builds these the same
+three ways, with the environment of each run its own. It tells a target that was refused before anything was written
+(`refused`) from one that failed after (`stops`) and from a Makefile no plan was written of (`no-plan`), and counts apart
+the builds that fail on both sides (`fails`).
+
+```sh
+cd <repo>/scripts/make_parity
+python3 run_values.py                                                                      # the sets
+python3 build_run_values.py run origin --om <repo>/target/fast/om --into origin.new.json
+python3 build_run_values.py run halves --every 4 --om <repo>/target/fast/om --into halves.new.json
+python3 build_run_values.py count origin.new.json origin.old.json                          # beside another binary's results
+python3 build_run_values.py list origin.new.json files                                     # which, and what differs
+python3 build_run_values.py show origin half/both V=1 --om <repo>/target/fast/om --plan    # one run, with the plan
+```
+
+On c1ccaf68:
+
+| Set | Makefiles | Builds | As make's | What it is |
+|---|---|---|---|---|
+| `one-file` | 4,008 | 33,984 | 24,668 | Two needs of a target that may be one file (#1227); 544 leave other files |
+| `halves --every 4` | 396 | 23,760 | 15,186 | What the halves of a conditional give a variable, with and without a blank (#1247, #1248) |
+| `origin` | 150 | 3,398 | 3,302 | `$(origin …)` and `$(MAKECMDGOALS)` (#1260) |
+| `lists` | 198 | 3,960 | 2,394 | A list a run fills, counted, filtered and asked for one name (#1248) |
+| `added-to --every 4` | 120 | 3,840 | 2,100 | A default a line adds to (#1248) |
+| `robot-merge` | 24 | 288 | 198 | What `robot merge` is given of `$^` (#1227) |
+
+Two more came with #1260. On 34d3b729, with the change after it to what a mirror's recipe prints:
+
+| Set | Makefiles | Builds | As make's | What it is |
+|---|---|---|---|---|
+| `script-shell --every 5` | 200 | 3,232 | 2,472 | Makefiles of the other sets with a script as the shell of the recipes; 20 leave other files (#1293) |
+| `mirror-recipes --every 3` | 134 | 2,680 | 2,030 | What the recipe of a mirror reads: a command and a variable in each place of a line; 12 leave other files |
+
+Of the 21,382 others, 544 leave other files, 770 fail on both sides, 400 are of Makefiles no plan was written of, and
+19,668 are refused, 70 of them after something was written. None ends with 0 where make fails.
+
+`files` and `silent` must not grow: the build says nothing. The 544 are files on the way that make keeps or removes
+otherwise (#1293). Shapes that are still refused are in #1294.
+
+## The lines of the workflows
+
+`workflow_lines.json` holds the 90 `make` lines of the workflows of fifteen repositories, as they write them.
+`workflow_lines.py` says each with `om make -n` from the plan alone, in a bare environment and in a GitHub runner's, and
+compares two binaries by the exit status and by what is printed. Run both on one day: some lines print the date.
+
+```sh
+python3 workflow_lines.py run OM REPOS new && python3 workflow_lines.py run OM.OLD REPOS old
+python3 workflow_lines.py compare old new                                                  # 180 runs, 0 differ
+python3 workflow_lines.py collect REPOS                                                    # what the workflows have since
+```
+
+REPOS holds a checkout of each under its name in the file, as for `plans.sh`. One line fails in both environments: RO's
+`merge_template`, which RO has no rule for.
+
 ## A mirror's rule and `MIR`
 
 A run with `MIR=false` has one of two mirrors, and the plan says which:

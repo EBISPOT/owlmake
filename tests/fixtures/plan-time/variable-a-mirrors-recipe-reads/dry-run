@@ -1,0 +1,8 @@
+exit 0
+mkdir -p mirror && robot convert -i up/ro.ofn -o mirror/ro-download.owl
+robot annotate -i mirror/ro-download.owl --version-iri http://x.org/friday --ontology-iri http://x.org/a-slow -o mirror/ro.owl
+echo "friday, kept by me, from http://y.org" > mirror/log.txt
+robot extract -i mirror/ro.owl -T imports/ro_terms.txt --method BOT -o imports/ro_import.owl
+grep -h 'IRI' mirror/ro.owl imports/ro_import.owl | sort -u > out.txt
+cat mirror/log.txt >> out.txt
+rm mirror/ro.owl mirror/ro-download.owl

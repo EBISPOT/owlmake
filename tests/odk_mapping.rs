@@ -205,7 +205,7 @@ fn alike(name: &str, bytes: &[u8]) -> String {
     };
     let of_a_date = |line: &str| line.starts_with("AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> ");
     match name {
-        "x-relation-graph.tsv.gz" => sorted(text.lines().collect()),
+        "x-relation-graph.tsv.gz" | "out.nt" => sorted(text.lines().collect()),
         "out.ttl" => sorted(text.split("\n\n").collect()),
         "out.ofn" => text.lines().map(|line| if of_a_date(line) { &line[line.find("^^").unwrap()..] } else { line }).collect::<Vec<_>>().join("\n"),
         "out_edges.tsv" => sorted(text.lines().map(|line| line.split_once('\t').unwrap().1).collect()),
@@ -251,7 +251,7 @@ fn what_a_line_of_the_mapping_runs_does_what_the_odk_does() {
             differs(&format!("{}", ran.status));
         }
         // What make and ROBOT print, and these, is what they do or are.
-        const LOGS: &[&str] = &["make", "robot", "check-rdfxml", "odk-info", "ontology-release-runner", "semsql"];
+        const LOGS: &[&str] = &["make", "robot", "check-rdfxml", "odk-info", "ontology-release-runner", "relation-graph", "semsql"];
         let logs = through.iter().map(String::as_str).chain([&*line]).any(|row| LOGS.contains(&row.split(' ').next().unwrap()));
         if !logs && ran.stdout != printed {
             differs("prints otherwise");
@@ -372,7 +372,7 @@ fn what_the_mapping_says_is_not_in_om_is_refused() {
         }
     }
     let of_options: Vec<&Row> = mapping.rows.iter().filter(|row| row.note.contains("refused by name")).collect();
-    assert_eq!(of_options.len(), 3, "{of_options:?}");
+    assert_eq!(of_options.len(), 5, "{of_options:?}");
     std::fs::write(dir.join("a.ofn"), read(fixtures().join("src/ontology/a.ofn"))).unwrap();
     for row in of_options {
         let command = row.om.strip_prefix("om ").unwrap().strip_suffix(" ARGS").unwrap();

@@ -672,6 +672,9 @@ pub struct MakeModel {
     takes_the_release: std::cell::Cell<bool>,
     /// Whether such a place has the value itself ([`Under::release_as_read`]).
     pub(super) release_as_read: bool,
+    /// Whether the resolution this one is another of states each line of a recipe whole
+    /// ([`MakeModel::states_each_line_whole`]).
+    lines_are_whole: Option<bool>,
     /// The file the configuration's `VERSION` is read out of, relative to
     /// [`base_dir`](Self::base_dir), when it is one file's contents and nothing
     /// else — `VERSION = $(shell cat version.txt)`. Set by
@@ -1862,6 +1865,7 @@ impl MakeModel {
             m.named_in_needs_there = Some(first.named_in_needs.borrow().clone());
             m.named_by_every_run = first.named_by_every_run.clone();
             m.holdings = first.holdings.share();
+            m.state_lines_as(first);
             m.replaced_by_command_line = first.replaced_by_command_line.share();
         }
         // A value a resolution asks for has to WIN over the file's own
@@ -8652,24 +8656,6 @@ pub(super) fn stands_in_tests(line: &str, text: &str) -> bool {
     holds_it.peek().is_some() && holds_it.all(is_a_test)
 }
 
-/// Add to `tests` the test of each `if` of `steps`, as a step that does nothing else, and to
-/// `lines` each line left whole to its shell.
-fn tests_in<'s>(steps: &'s [Step], tests: &mut Vec<Step>, lines: &mut Vec<&'s str>) {
-    for step in steps {
-        match step {
-            Step::Shell { command, .. } => lines.push(command),
-            Step::Branch { condition, then_steps, else_steps } => {
-                tests.push(Step::Branch { condition: condition.clone(), then_steps: Vec::new(), else_steps: Vec::new() });
-                tests_in(then_steps, tests, lines);
-                tests_in(else_steps, tests, lines);
-            }
-            Step::MayFail(steps) => tests_in(steps, tests, lines),
-            Step::OrElse { steps, .. } => tests_in(steps, tests, lines),
-            _ => {}
-        }
-    }
-}
-
 /// The texts of `steps` that hold the names of a listing, no part of the name
 /// of `target`, where no element of a list can be repeated for each of them:
 /// each with the field it stands in.
@@ -8687,14 +8673,30 @@ fn names_outside_lists(steps: &[Step], target: &str) -> Vec<(String, String)> {
 #[derive(Default)]
 pub(super) struct Captures {
     pub commands: Vec<crate::plan::step::Capture>,
-    /// The steps are those of an engine of owlmake's own, which runs no capture:
-    /// the text of a command line refers to a file a command reads.
+    /// The steps are those of the first recipe an engine of owlmake's own runs
+    /// ([`Captures::of_an_engine`]).
     by_an_engine: bool,
     /// Which capture each held command became, by its key.
     numbered: HashMap<String, usize>,
     /// What is captured is part of a text a choice may not take, so its commands run
     /// where the choice does ([`crate::plan::step::Capture::on_demand`]).
     on_demand: bool,
+}
+
+impl Captures {
+    /// Those of a recipe of something owlmake builds with an engine of its own, a mirror or
+    /// the pattern products. Where it is the `first` recipe the engine runs, a step that takes
+    /// one word refers to the file a command of it only prints ([`crate::plan::file_ref`]),
+    /// which is read as the engine starts.
+    pub(super) fn of_an_engine(first: bool) -> Captures {
+        Captures { by_an_engine: first, ..Captures::default() }
+    }
+
+    /// Whether a step that takes one word refers to the file whose text it is, however the
+    /// recipe has a command print it ([`MakeModel::name_the_files_read`]).
+    pub(super) fn name_the_files_read(&self) -> bool {
+        self.by_an_engine
+    }
 }
 
 impl MakeModel {
@@ -8787,8 +8789,8 @@ impl MakeModel {
     /// one that runs before is taken to write the file, unless what it holds is the
     /// version: that is the run's to say, as it starts.
     ///
-    /// Where the steps are an engine's (`by_an_engine`), which runs no command for
-    /// what it prints, so is a file `$(shell cat FILE)` reads.
+    /// Where the steps are an engine's (`by_an_engine`), so is a file `$(shell cat FILE)`
+    /// reads.
     pub(super) fn name_the_files_read(
         &self,
         parked: &mut Parked,
@@ -9062,14 +9064,15 @@ impl MakeModel {
     /// resolved. Where any of them comes to stand in a text of a step — a
     /// command line, a message — the line is read again with each such
     /// result as a command, and the build lists the files when the recipe
-    /// runs.
+    /// runs. `listed` is how it is read first.
     fn park_line(
         &self,
         expanded: &str,
         target: &str,
         read: &dyn Fn(&str) -> Vec<Step>,
+        listed: Listed,
     ) -> (Parked, Vec<Step>) {
-        let parked = self.park_as(expanded, target, Listed::Words);
+        let parked = self.park_as(expanded, target, listed);
         let steps = read(&parked.line);
         if !parked.names || names_outside_lists(&steps, target).is_empty() {
             return (parked, steps);
@@ -9388,9 +9391,6 @@ impl MakeModel {
         }
         if h.kind == HeldKind::Given {
             return self.carried_variable(h, quoting, captures, target);
-        }
-        if let Some(file) = self.read_by(h).filter(|_| captures.by_an_engine) {
-            return crate::plan::file_ref(&file);
         }
         if h.kind == HeldKind::Named {
             if quoting == Quoting::Bare {
@@ -9715,8 +9715,8 @@ impl MakeModel {
     /// says whether a line is an ontology command).
     ///
     /// Every reader of a recipe line comes through here or through
-    /// [`MakeModel::engine_steps`], [`MakeModel::line_words`],
-    /// [`MakeModel::fixed_line_words`] and [`MakeModel::engine_words`]: the
+    /// [`MakeModel::engine_line`], [`MakeModel::line_words`] and
+    /// [`MakeModel::engine_words`]: the
     /// expanded text of a line, with what it holds of listings, commands and
     /// parameters, is given to nothing else.
     pub(super) fn recipe_line(
@@ -9727,9 +9727,40 @@ impl MakeModel {
         read: &dyn Fn(&str) -> Vec<Step>,
         ontology: &dyn Fn(&str) -> bool,
     ) -> (Parked, Vec<Step>) {
+        self.line_listing(line, autos, target, read, ontology, Listed::Words)
+    }
+
+    /// [`MakeModel::recipe_line`], for a line of something owlmake builds with an engine of its
+    /// own. The names of a listing are its text wherever they stand, so that a test of whether
+    /// there are any (`if [ "$(TABLES)" ]`) is one the engine answers by what it is given.
+    pub(super) fn engine_line(
+        &self,
+        line: &str,
+        autos: &Autos,
+        target: &str,
+        read: &dyn Fn(&str) -> Vec<Step>,
+        ontology: &dyn Fn(&str) -> bool,
+    ) -> (Parked, Vec<Step>) {
+        self.line_listing(line, autos, target, read, ontology, Listed::Text)
+    }
+
+    /// A recipe line and its steps, what was made of a listing read as `listed` first
+    /// ([`MakeModel::park_line`]).
+    fn line_listing(
+        &self,
+        line: &str,
+        autos: &Autos,
+        target: &str,
+        read: &dyn Fn(&str) -> Vec<Step>,
+        ontology: &dyn Fn(&str) -> bool,
+        listed: Listed,
+    ) -> (Parked, Vec<Step>) {
         let expanded = self.marked_as_ignored(self.expand_with(line, autos), autos.target().unwrap_or(target));
         let held = self.word_parameters_fixed(&expanded, target, read, ontology);
-        let (parked, mut steps) = self.park_line(&held, target, read);
+        let (parked, mut steps) = self.park_line(&held, target, read, listed);
+        let of_a_run = parked.held.iter().enumerate().filter(|(_, (held, _))| held.kind == HeldKind::Param);
+        let stands: Vec<_> = of_a_run.map(|(n, (held, _))| (parked_word(n), self.default_of(&held.key))).collect();
+        super::robot::require_past_assignments(&mut steps, &stands);
         if !is_run_in_a_dry_run(line, &expanded) {
             steps.iter_mut().for_each(Step::not_started_in_a_dry_run);
         }
@@ -9811,42 +9842,23 @@ impl MakeModel {
         words
     }
 
-    /// [`MakeModel::line_words`], for a reader that takes a word of the line
-    /// INTO the plan, as part of `what`, which a run gives no value: each
-    /// parameter stands at its default and the plan records that it was
-    /// written under it ([`MakeModel::settle_parameters`]).
-    pub(super) fn fixed_line_words(&self, line: &str, autos: &Autos, target: &str, what: &str) -> String {
-        let expanded = self.expand_with(line, autos);
-        let expanded = self.settle_parameters(&expanded, &|| super::gate::Structural::engine_recipe(what));
-        park(&expanded, target, Listed::Text).line
-    }
-
-    /// The first word after one of `options` that is an address of the web, of a recipe line of
-    /// `what`, which the plan states and a run gives no value: each parameter in it stands at
-    /// its default ([`MakeModel::fixed_line_words`]).
-    pub(super) fn fixed_address_after(&self, options: &[&str], line: &str, autos: &Autos, target: &str, what: &str) -> Option<String> {
+    /// The first word after one of `options` that is an address of the web, of a recipe line
+    /// of `target`, where the configuration says all of it. One a run has a part in is stated
+    /// by the step that opens it.
+    pub(super) fn address_after(&self, options: &[&str], line: &str, autos: &Autos, target: &str) -> Option<String> {
         let is_address = |word: &str| word.starts_with("http://") || word.starts_with("https://");
-        let within = |text: &str| {
-            let words: Vec<&str> = text.split_whitespace().collect();
-            words.windows(2).find(|two| options.contains(&two[0]) && is_address(two[1])).map(|two| two[1].to_string())
-        };
-        within(&self.line_words(line, autos, target))?;
+        let words = self.line_words(line, autos, target);
+        let words: Vec<&str> = words.split_whitespace().collect();
+        let address = words.windows(2).find(|two| options.contains(&two[0]) && is_address(two[1]))?[1];
         let expanded = self.expand_with(line, autos);
-        let words: Vec<&str> = folders::words_with_blanks(&expanded).into_iter().map(|(word, _)| word).collect();
-        match words.windows(2).find(|two| options.contains(&two[0]) && is_address(&self.at_defaults(two[1]))) {
-            Some(two) => {
-                let word = self.settle_parameters(two[1], &|| super::gate::Structural::engine_recipe(what));
-                let parked = park(&word, target, Listed::Text);
-                Some(parked.line)
-            }
-            None => within(&self.fixed_line_words(line, autos, target, what)),
-        }
+        expanded.split_whitespace().any(|word| word == address).then(|| address.to_string())
     }
 
-    /// [`MakeModel::fixed_line_words`], for a recipe line of something
-    /// owlmake builds with an engine of its own (`what`): the pattern
-    /// products. A command the line holds has no step of a target to run it,
-    /// and is refused by name.
+    /// [`MakeModel::line_words`], for a reader that takes words of a recipe line of the pattern
+    /// products (`what`) INTO the plan, as the options of the engine that makes them, which a
+    /// run gives no value: each parameter stands at its default and the plan records that it was
+    /// written under it ([`MakeModel::settle_parameters`]). A command the line holds has no step
+    /// of a target to run it, and is refused by name.
     pub(super) fn engine_words(&self, line: &str, autos: &Autos, what: &str) -> String {
         let expanded = self.expand_with(line, autos);
         let expanded = self.settle_parameters(&expanded, &|| super::gate::Structural::engine_recipe(what));
@@ -9881,86 +9893,6 @@ impl MakeModel {
                 .insert(format!("`{command}` in the recipe of {what}, which owlmake builds with an engine of its own"));
         }
         any
-    }
-
-    /// Which of the parameters that `expanded`, a recipe line, holds stand in the tests its
-    /// shell runs and nowhere else, of the steps `read` makes of the line: one for
-    /// each, in the order the line has them.
-    fn read_in_tests(&self, expanded: &str, target: &str, read: &dyn Fn(&str) -> Vec<Step>) -> Vec<bool> {
-        let parked = park(expanded, target, Listed::Text);
-        let is_a_parameter = |held: &Held| held.kind == HeldKind::Param && held.key != CURDIR;
-        if !parked.held.iter().any(|(held, _)| is_a_parameter(held)) {
-            return Vec::new();
-        }
-        let steps = read(&parked.line);
-        // How many texts of `steps` each parameter stands in.
-        let stands = |steps: &[Step]| {
-            let mut places = vec![0; parked.held.len()];
-            let _ = crate::spec::rewrite_step_strings(steps, &mut |_, _, text| {
-                (0..places.len()).filter(|n| text.contains(&parked_word(*n))).for_each(|n| places[n] += 1);
-                Ok(None)
-            });
-            places
-        };
-        let (mut tests, mut lines) = (Vec::new(), Vec::new());
-        tests_in(&steps, &mut tests, &mut lines);
-        let (anywhere, mut in_tests) = (stands(&steps), stands(&tests));
-        for (n, places) in in_tests.iter_mut().enumerate() {
-            *places += lines.iter().filter(|line| stands_in_tests(line, &parked_word(n))).count();
-        }
-        let of_parameters = (0..parked.held.len()).filter(|n| parked.held[*n].0.kind == HeldKind::Param);
-        of_parameters.map(|n| is_a_parameter(&parked.held[n].0) && in_tests[n] > 0 && in_tests[n] == anywhere[n]).collect()
-    }
-
-    /// The steps `read` makes of a recipe line of something owlmake builds with
-    /// an engine of its own (`what`): a mirror, the pattern products. `earlier`
-    /// are those of the lines before it. A command the line holds has no step of a
-    /// target to run it, and is refused by name, unless it reads one file the
-    /// repository holds; so are the names of a listing where a step takes one
-    /// value.
-    pub(super) fn engine_steps(
-        &self,
-        line: &str,
-        autos: &Autos,
-        what: &str,
-        earlier: &[Step],
-        read: &dyn Fn(&str) -> Vec<Step>,
-    ) -> Vec<Step> {
-        // An engine is given no value by a run but the folder of a file it makes something
-        // from, and what the test of an `if` reads: any other parameter stands at its default.
-        let target = autos.target().unwrap_or("");
-        let expanded = self.marked_as_ignored(self.expand_with(line, autos), target);
-        let expanded = self.settled_but_for_folders(&expanded, &self.read_in_tests(&expanded, target, read), &|| {
-            super::gate::Structural::engine_recipe(what)
-        });
-        let mut parked = park(&expanded, target, Listed::Text);
-        if parked.is_blank() {
-            return Vec::new();
-        }
-        let mut steps = read(&parked.line);
-        if self.refuse_held(&parked, what) {
-            return Vec::new();
-        }
-        if !parked.held.is_empty() {
-            self.name_the_files_read(&mut parked, &steps, earlier, true);
-            let is_a_command = |(held, by_file): (&(Held, Quoting), &bool)| !by_file && held.0.kind != HeldKind::Param;
-            if parked.held.iter().zip(&parked.by_file).any(is_a_command) {
-                steps = vec![super::robot::whole_line(&parked.line)];
-            }
-            let mut captures = Captures { by_an_engine: true, ..Captures::default() };
-            steps = self.carried(target, &steps, &parked, &mut captures).unwrap_or_else(|e| {
-                self.uncarried.borrow_mut().insert(format!("{e:#}"));
-                Vec::new()
-            });
-        }
-        for (field, text) in names_outside_lists(&steps, target) {
-            self.uncarried.borrow_mut().insert(format!(
-                "`{}` in the `{field}` of a step of {what}: it holds the names of a listing, and the step \
-                 takes one value there",
-                crate::plan::listing::shown(&text)
-            ));
-        }
-        steps
     }
 }
 
@@ -13042,10 +12974,39 @@ impl MakeModel {
     }
 
     /// The values of `SHELL` and `.SHELLFLAGS` as the configuration stands.
+    ///
+    /// A file under the directory the build runs in, or under one above it
+    /// (`$(CURDIR)/stamp.sh`), is named from there.
     pub(super) fn shell_texts(&self) -> [String; 2] {
+        let from_here = |word: &str| {
+            let mut parts = pieces(word).into_iter();
+            let (Some(Piece::Held(held)), Some(Piece::Text(rest)), None) = (parts.next(), parts.next(), parts.next()) else {
+                return word.to_string();
+            };
+            match self.path_from_here(&held, rest) {
+                Some(path) if path.starts_with("../") => path,
+                Some(path) => format!("./{path}"),
+                None => word.to_string(),
+            }
+        };
         [shell::PROGRAM_NAME, shell::FLAGS_NAME].map(|name| {
-            self.vars.get(name).map(|variable| self.value_of(variable, &Autos::bound(), 0)).unwrap_or_default()
+            let text = self.vars.get(name).map(|variable| self.value_of(variable, &Autos::bound(), 0)).unwrap_or_default();
+            text.split_whitespace().map(from_here).collect::<Vec<_>>().join(" ")
         })
+    }
+
+    /// Whether a plan states each line of a recipe whole: the shell they name is a script of
+    /// the repository's. It is for the values the plan is written under to say, since a target
+    /// is stated one way: lines that are whole may be given to any shell, so they are under other
+    /// values as well, and a run whose values name a script where those do not is refused
+    /// ([`crate::build::refuse_shell`]).
+    pub(super) fn states_each_line_whole(&self) -> bool {
+        self.lines_are_whole.unwrap_or_else(|| self.shell_so_far().script().is_some())
+    }
+
+    /// State the lines of the recipes as `first` does, the resolution this one is another of.
+    pub(super) fn state_lines_as(&mut self, first: &MakeModel) {
+        self.lines_are_whole = Some(first.states_each_line_whole());
     }
 
     /// The shell they name.
@@ -13065,7 +13026,8 @@ impl MakeModel {
         let texts = self.shell_texts();
         if let Some(text) = texts.iter().find(known_later) {
             // A program that is no shell is one whatever folder a run says it is in, and
-            // no run has its lines read by it.
+            // no run has its lines read by it. Nor has one its lines read by a script where the
+            // plan has steps that no shell is given.
             let named = texts[0].rsplit('/').next().is_some_and(|name| !holds_command(name));
             let only_parameters = texts.iter().flat_map(|text| pieces(text)).all(|piece| match piece {
                 Piece::Text(_) => true,
@@ -13074,7 +13036,7 @@ impl MakeModel {
             if named && only_parameters {
                 let [program, flags] = texts.clone().map(|text| self.at_defaults(&text));
                 let shell = crate::plan::RecipeShell::of(&program, &flags);
-                if shell.refused().is_some() {
+                if shell.refused().is_some() || (shell.script().is_some() && !self.states_each_line_whole()) {
                     return shell;
                 }
             }
@@ -13556,7 +13518,8 @@ impl MakeModel {
     /// of an ontology command (`ontology` says whether a line is one) but in a
     /// test, whose steps only owlmake runs, and of another line the words its steps, as
     /// `read` makes them, take as they stand. A line its shell reads whole
-    /// keeps every parameter.
+    /// keeps every parameter, as each line of a build does whose shell is a script of the
+    /// repository's.
     fn word_parameters_fixed(
         &self,
         expanded: &str,
@@ -13565,7 +13528,7 @@ impl MakeModel {
         ontology: &dyn Fn(&str) -> bool,
     ) -> String {
         let mut text = expanded.to_string();
-        if !pieces(expanded).iter().any(|p| matches!(p, Piece::Held(h) if h.kind.is_the_runs())) {
+        if !pieces(expanded).iter().any(|p| matches!(p, Piece::Held(h) if h.kind.is_the_runs())) || self.states_each_line_whole() {
             return text;
         }
         let mut parked = self.park_as(&text, target, Listed::Words);

@@ -1,0 +1,16 @@
+make test                      README-editors.md:36
+make prepare_release           README-editors.md:42
+make all_imports               README-editors.md:46
+make release                   README-editors.md:20 (no such target)
+make                           README-editors.md:16
+make reasoned.ofn              .claude/skills/odk-make/SKILL.md:46
+make travis_build              odk-make/SKILL.md:74
+make imports/<name>.owl        odk-make/SKILL.md:77
+make qc-selftest               souffle-datalog/SKILL.md:20
+make datalog-check             souffle-datalog/SKILL.md:19
+make basic-cycles.tsv          souffle-datalog/SKILL.md:21
+make imports/go-computed-taxon-constraints.owl  souffle-datalog/SKILL.md:22
+make check_all_taxon_constraints_columns        taxon-constraint/SKILL.md:95
+make imports/go-taxon-constraint-classes.ofn    taxon-constraint/SKILL.md:96
+(subsets) make validate        subsets/README.md:20
+(design_patterns) make query   design_patterns/README.md:41

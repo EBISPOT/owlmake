@@ -1397,14 +1397,24 @@ const SHELL: &str = "sh";
 /// fetch, so one that fails fails its pipeline and leaves no file
 /// ([`hold`](super::held_fetch::hold)).
 ///
+/// A script of the repository's that is the shell of the build
+/// ([`RecipeShell::script`](crate::plan::shell::RecipeShell::script)) may write down the
+/// line it is given. It has the line as the recipe does, with no path of this machine's in
+/// it, and the tools the line names are this binary by the `PATH` alone ([`named_bare`]).
+///
 /// A recipe line, a captured command and a condition a shell decides all start
 /// here, so no command of a step reaches a program of the machine's under a
 /// name owlmake serves.
 fn step_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Environment) -> Result<StepShell> {
     let shims = shim_dir(exe)?;
-    let rewritten = rewrite_tools(&served_in_text(sub, dir, &shims)?, exe, robot_prefix);
-    let om = format!("'{}'", shims.join("om").display().to_string().replace('\'', r"'\''"));
-    let rewritten = super::held_fetch::hold(&rewritten, &om);
+    let served = served_in_text(sub, dir, &shims)?;
+    let rewritten = match env.shell.script() {
+        Some(_) => super::held_fetch::hold(&named_bare(&served), "om"),
+        None => {
+            let om = format!("'{}'", shims.join("om").display().to_string().replace('\'', r"'\''"));
+            super::held_fetch::hold(&rewrite_tools(&served, exe, robot_prefix), &om)
+        }
+    };
     // The shim directory leads whichever `PATH` the shell is to have: the
     // run's own assignment of it, or this process's.
     let given = env.variables.iter().rev().find(|(name, _)| name == "PATH");
@@ -1803,6 +1813,8 @@ pub(crate) const PROGRAMS: &[(&str, &str)] = &[
     ("dicer-cli", "dicer-cli"),
     ("fastobo-validator", "fastobo-validator"),
     ("runoak", "runoak"),
+    ("relation-graph", "relation-graph"),
+    ("j2", "j2"),
     ("check-rdfxml", "check-rdfxml"),
     ("simple_pattern_tester.py", "simple_pattern_tester.py"),
     ("simple-pattern-tester", "simple_pattern_tester.py"),
@@ -2072,6 +2084,14 @@ fn exported(env: &Environment, run: bool, dir: &Path, shims: &Path) -> Vec<(Stri
     env.variables.iter().map(|(name, value)| (name.clone(), value.as_ref().map(named))).collect()
 }
 
+/// The command line `sub` with each program that is owlmake's under any path
+/// ([`SERVED_BY_PATH`]) and that it runs by one named bare: `../../bin/robot convert` is
+/// `robot convert`, which the shim directory has.
+fn named_bare(sub: &str) -> String {
+    let names = SERVED_BY_PATH.iter().map(|(name, _)| *name).chain(["obo-grep.pl"]);
+    names.fold(sub.to_string(), |line, name| replace_command_basename(&line, name, name))
+}
+
 /// Substitute the bundled tools into a shell command by explicit binary path:
 /// the launcher text at command position becomes `<exe> robot`, and bare `jq`/`sssom`
 /// words become `<exe> jq` / `<exe> sssom`. Quoted text ([`quoted`]) is no command and
@@ -2146,7 +2166,7 @@ pub fn rewrite_tools(sub: &str, exe: &Path, robot_prefix: &str) -> String {
     out = replace_command_word(&out, "semsql", &format!("{exe} semsql"));
     // A recursive `make` builds from this repository's plan.
     out = replace_command_word(&out, "make", &format!("{exe} make"));
-    for tool in ["tsvalid", "context2csv", "odk-helper", "make-release-assets.py"] {
+    for tool in ["relation-graph", "j2", "tsvalid", "context2csv", "odk-helper", "make-release-assets.py"] {
         out = replace_command_word(&out, tool, &format!("{exe} {tool}"));
     }
     // A repository's `obo-grep.pl`, called bare or by path (`../scripts/obo-grep.pl`),

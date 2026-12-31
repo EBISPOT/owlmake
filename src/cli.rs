@@ -449,6 +449,11 @@ pub fn run_argv(mut argv: Vec<String>) -> i32 {
         // `runoak -i pronto:<ont>.obo ontology-metadata` — MONDO's OBO parse
         // check in its `test` target.
         Some("runoak") => return crate::cmd::runoak::main(&argv[1..]),
+        // `j2 TEMPLATE DATA.yml` — a text from a Jinja template.
+        Some("j2") => return crate::cmd::j2::main(&argv[1..]),
+        // `relation-graph --ontology-file … --property … --output-file … --mode rdf` — the
+        // links OBA's `phenotype_mappings` adds to an ontology.
+        Some("relation-graph") => return crate::cmd::relation_graph::main(&argv[1..]),
         // `check-rdfxml <product>.owl` — the RDF/XML parse check over a product.
         Some("check-rdfxml") => return crate::cmd::check_rdfxml::main(&argv[1..]),
         // `obo-grep -r <regex> <file>` — the stanza filter UBERON's and MONDO's

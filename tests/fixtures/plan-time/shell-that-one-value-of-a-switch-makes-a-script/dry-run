@@ -1,0 +1,3 @@
+exit 0
+cp a.txt out.txt
+echo again >> out.txt

@@ -1529,6 +1529,9 @@ pub mod embeddings;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod map;
 pub mod fastobo_validator;
+// The commands of `runoak` that read an ontology's SQL database, native-only as `semsql` is.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod oak;
 pub mod runoak;
 pub mod runoak_diff;
 pub mod extract_strings;
@@ -1572,6 +1575,8 @@ pub mod query;
 pub mod reason;
 pub mod reduce;
 pub mod relax;
+pub mod j2;
+pub mod relation_graph;
 pub mod release;
 pub mod release_runner;
 pub mod rename;

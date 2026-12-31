@@ -178,15 +178,35 @@ fn given_shell(plan: &Plan, assignments: &[(String, String)]) -> crate::plan::Re
     plan.shell.given(given(shell::PROGRAM_NAME), given(shell::FLAGS_NAME))
 }
 
+/// Whether a step is a line that the shell of the build is given whole, or runs nothing.
+fn is_for_the_shell(step: &Step) -> bool {
+    match step {
+        Step::Shell { .. } | Step::Capture { .. } | Step::Export { .. } | Step::Rule { .. } => true,
+        Step::NextLine | Step::Refused { .. } => true,
+        Step::MayFail(list) => list.iter().all(is_for_the_shell),
+        _ => false,
+    }
+}
+
 /// Why a run of `plan` given `assignments` cannot run its command lines as the build
-/// configuration has them run: in a program that is no shell, or under options that
-/// decide otherwise than the plan's what follows a command that fails.
+/// configuration has them run: in a program that is no shell, in a script where the plan's
+/// is none, or under options that decide otherwise than the plan's what follows a command
+/// that fails.
 pub fn refuse_shell(plan: &Plan, assignments: &[(String, String)]) -> Result<()> {
     let shell = given_shell(plan, assignments);
     if let Some(why) = shell.refused() {
         bail!("{why}");
     }
-    if shell.stops_at_a_failure() != plan.shell.stops_at_a_failure() {
+    // A plan written with a script for its shell states each line whole, and such a line may be
+    // given to any shell. A step of another plan is given to none.
+    let is_stated = |steps: &Vec<Step>| steps.iter().all(is_for_the_shell);
+    if let Some(script) = shell.script().filter(|_| !plan.recipes().all(is_stated)) {
+        bail!(
+            "the recipes run in the script `{script}` (`SHELL`): what it does with a line is its own to say, and this \
+             plan has steps that owlmake does itself, with no shell"
+        );
+    }
+    if plan.shell.script().is_none() && shell.stops_at_a_failure() != plan.shell.stops_at_a_failure() {
         bail!(
             "`.SHELLFLAGS={}`, from the command line, asks for a build this plan does not describe: whether a \
              recipe line goes on past a command that fails is part of what it states",
@@ -7214,7 +7234,7 @@ fn make_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path, custom: 
     if custom {
         // No recorded steps: the recipe may still be reachable as planned
         // targets (`mirror/<id>.owl` and its phony `mirror-<id>`).
-        run_custom_mirror(repo, &imp.id, &imp.mirror_steps)?;
+        run_custom_mirror(repo, &imp.id)?;
         if !repo.there(dest) {
             bail!(
                 "import `{}` custom mirror recipe produced no mirror/{}.owl (and no cached {})",
@@ -7371,23 +7391,59 @@ fn update_mirror_inputs(repo: &Repo, imp: &crate::plan::ImportPlan) -> Result<()
 /// no input again: it starts from the last file they fetched. One that does
 /// neither read the IRI directly (`convert -I <url>`), which the plan records as
 /// the import's `source`.
+///
+/// A mirror two rules make has two recipes ([`crate::plan::step::recipes_of_a_mirror`]):
+/// the commands whose output the second takes run once the first is done.
 fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) -> Result<bool> {
-    use crate::build::recipe::FileOp;
-
-    refuse_steps_without_a_version(repo, &format!("mirror/{}.owl", imp.id), &imp.mirror_steps)?;
-    let catalog = load_catalog_planned(repo);
-    let work = repo.work_dir(&repo.dir)?;
-
+    let mirror = mirror_file(repo.plan, imp);
+    refuse_steps_without_a_version(repo, &mirror, &imp.mirror_steps)?;
     // A staged file or a mirror left by an earlier run is not what this run's
     // steps make, so each is told from one they write by when it was last
     // written.
     let staged = staged_mirror(repo, &imp.id);
-    let written = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
-    let (staged_before, dest_before) = (written(&staged), written(dest));
-    let taken = steps_with_files(repo, &imp.mirror_steps)?;
-    let steps = taken.as_deref().unwrap_or(&imp.mirror_steps);
-    let writes = mirror_writes(steps);
-    let stages = || written(&staged) != staged_before || writes.iter().any(|w| repo.dir.join(w) == staged);
+    let last_written = || [&staged, dest].map(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
+    let before = last_written();
+    let mut writes_it_staged = false;
+    for recipe in crate::plan::step::recipes_of_a_mirror(&imp.mirror_steps) {
+        let steps = steps_of_an_engine(repo, &mirror, recipe)?;
+        writes_it_staged |= mirror_writes(&steps).iter().any(|w| repo.dir.join(w) == staged);
+        let mut model = run_mirror_recipe(repo, imp, &steps, dest)?;
+        // The steps write the mirror by their own outputs, at `tmp/mirror-<id>.owl`
+        // for `install_staged_mirror` to put in place or in place themselves, and
+        // the model is saved here only where they wrote neither in this run, and
+        // where they opened an ontology: those of a branch not taken leave the mirror
+        // as it is.
+        if let Some(model) = model.as_mut().filter(|model| !model.unopened && last_written() == before) {
+            if let Some(parent) = staged.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            crate::io::save(model, &staged)?;
+            writes_it_staged = true;
+        }
+    }
+    Ok(writes_it_staged || last_written()[0] != before[0])
+}
+
+/// The steps of one `recipe` of the mirror called `mirror`, as they run: the commands whose
+/// output they take have run, and each file they refer to has been read.
+fn steps_of_an_engine(repo: &Repo, mirror: &str, recipe: &[Step]) -> Result<Vec<Step>> {
+    let captured = steps_with_captures(repo, mirror, recipe, &mut Default::default())?;
+    let taken = steps_with_files(repo, captured.as_deref().unwrap_or(recipe))?.or(captured);
+    Ok(taken.unwrap_or_else(|| recipe.to_vec()))
+}
+
+/// Run the `steps` of one recipe of the mirror of `imp`, which is to be at `dest`, and give
+/// the ontology they leave in hand, where they work on one.
+fn run_mirror_recipe(
+    repo: &Repo,
+    imp: &crate::plan::ImportPlan,
+    steps: &[Step],
+    dest: &Path,
+) -> Result<Option<crate::model::Model>> {
+    use crate::build::recipe::FileOp;
+
+    let catalog = load_catalog_planned(repo);
+    let work = repo.work_dir(&repo.dir)?;
 
     let opened = past_the_leading_tests(repo, steps)?;
     let mut rest: &[Step] = &opened;
@@ -7410,7 +7466,7 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
     // resolve. Run it as it stands rather than inventing one.
     if rest.iter().all(|s| matches!(s, Step::Shell { .. } | Step::File(_) | Step::MayFail(_) | Step::OrElse { .. }) && !works_on_model(s)) {
         rest.iter().try_for_each(|step| run_on_its_own(repo, step, &catalog, &work))?;
-        return Ok(stages());
+        return Ok(None);
     }
 
     // A recipe whose first model step is a template that merges into nothing
@@ -7451,21 +7507,9 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
         }
     };
     let rel = dest.strip_prefix(&repo.dir).unwrap_or(dest).to_string_lossy().to_string();
-    // The steps write the mirror by their own outputs, at `tmp/mirror-<id>.owl`
-    // for `install_staged_mirror` to put in place or in place themselves, and
-    // the model is saved below only where they wrote neither in this run, and
-    // where they opened an ontology: those of a branch not taken leave the mirror
-    // as it is.
-    let mut model = run_steps(repo, rest, model, &catalog, &work, Some(&rel), false, false, true, src.as_deref(), &mut Made::Nowhere)
+    let model = run_steps(repo, rest, model, &catalog, &work, Some(&rel), false, false, true, src.as_deref(), &mut Made::Nowhere)
         .with_context(|| format!("building mirror for import `{}`", imp.id))?;
-    if !model.unopened && written(&staged) == staged_before && written(dest) == dest_before {
-        if let Some(parent) = staged.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        crate::io::save(&mut model, &staged)?;
-        return Ok(true);
-    }
-    Ok(stages())
+    Ok(Some(model))
 }
 
 /// The files a mirror's steps name as ones they write, whether or not a run
@@ -7544,40 +7588,12 @@ fn install_staged_mirror(repo: &Repo, id: &str, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Produce `mirror/<id>.owl` for a `mirror_type: custom` import by running the
-/// project's own mirror recipe (with `$(ROBOT)` resolving to the owlmake binary),
-/// exactly as `om make MIR=true mirror/<id>.owl` would. Such a rule is
-/// conventionally named `$(MIRRORDIR)/<id>.owl` (ingest records it
-/// unconditionally, flattening the `ifeq ($(MIR),true)` guard), typically with a
-/// phony `mirror-<id>` prerequisite that does the download and processing;
-/// `ensure_built` builds that prereq first, then runs the copy rule.
-fn run_custom_mirror(repo: &Repo, id: &str, recorded: &[Step]) -> Result<()> {
+/// Produce `mirror/<id>.owl` for an import whose mirror the plan states no steps and no
+/// address for, by the targets that make it: a rule conventionally named
+/// `$(MIRRORDIR)/<id>.owl`, with a phony `mirror-<id>` prerequisite doing the download and
+/// processing.
+fn run_custom_mirror(repo: &Repo, id: &str) -> Result<()> {
     let target = format!("mirror/{id}.owl");
-    // The steps the plan recorded for this mirror, which is the whole point of
-    // `imports[].mirror_steps`: a custom mirror is a project script owlmake
-    // cannot synthesize from the product's flags. It threads no model (its
-    // commands name their own `-i`/`-o`), so every step carries a full command
-    // line and is run as one.
-    if !recorded.is_empty() {
-        refuse_steps_without_a_version(repo, &target, recorded)?;
-        let taken = steps_with_files(repo, recorded)?;
-        let recorded = taken.as_deref().unwrap_or(recorded);
-        status!("mirror: {id} (custom) — running the recorded mirror steps");
-        for step in recorded {
-            match step {
-                Step::Shell { command: _, .. } | Step::File(_) => {
-                    if let Step::File(op) = step {
-                        run_file_op(repo, op)?;
-                    }
-                }
-                s => run_shell_step(repo, s)?,
-            }
-        }
-        return Ok(());
-    }
-    // Otherwise the plan may carry the mirror as ordinary targets: the rule is
-    // conventionally named `$(MIRRORDIR)/<id>.owl` with a phony `mirror-<id>`
-    // prerequisite doing the download and processing.
     let phony = format!("mirror-{id}");
     if repo.target(&target).is_some() || repo.target(&phony).is_some() {
         status!("mirror: {id} (custom) — running planned mirror target `{target}`");
