@@ -1,0 +1,108 @@
+left_subject_id: OBA:0000001
+left_object_id: PATO:0000001
+left_predicate_id: rdfs:subClassOf
+category: MissingMapping
+left_subject_label: trait
+left_object_label: quality
+
+---
+left_subject_id: OBA:0000002
+left_object_id: OBA:0000003
+left_predicate_id: BFO:0000050
+category: NonEntailedRelationship
+left_subject_label: Body  Weight
+left_object_label: weight
+right_subject_id: VT:0000002
+right_object_id: VT:0000005
+right_predicate_ids:
+- rdfs:subClassOf
+right_subject_label: body weight
+right_object_label: weight, other
+
+---
+left_subject_id: OBA:0000002
+left_object_id: OBA:0000001
+left_predicate_id: rdfs:subClassOf
+category: LeftEntailedByRight
+left_subject_label: Body  Weight
+left_object_label: trait
+right_subject_id: VT:0000002
+right_object_id: VT:0000001
+right_predicate_ids:
+- rdfs:subClassOf
+right_subject_label: body weight
+right_object_label: trait
+
+---
+left_subject_id: OBA:0000003
+left_object_id: OBA:0000001
+left_predicate_id: rdfs:subClassOf
+category: Identical
+left_subject_label: weight
+left_object_label: trait
+right_subject_id: VT:0000003
+right_object_id: VT:0000001
+right_predicate_ids:
+- rdfs:subClassOf
+right_subject_label: weight trait
+right_object_label: trait
+subject_mapping_cardinality: 1:n
+
+---
+left_subject_id: OBA:0000003
+left_object_id: OBA:0000001
+left_predicate_id: rdfs:subClassOf
+category: Identical
+left_subject_label: weight
+left_object_label: trait
+right_subject_id: VT:0000005
+right_object_id: VT:0000001
+right_predicate_ids:
+- rdfs:subClassOf
+right_subject_label: weight, other
+right_object_label: trait
+subject_mapping_cardinality: 1:n
+object_mapping_cardinality: 1:n
+
+---
+left_subject_id: OBA:0000004
+left_object_id: OBA:0000003
+left_predicate_id: rdfs:subClassOf
+category: Identical
+left_subject_label: it's 100% "red" a_b
+left_object_label: weight
+right_subject_id: VT:0000004
+right_object_id: VT:0000003
+right_predicate_ids:
+- rdfs:subClassOf
+right_subject_label: red
+right_object_label: weight trait
+
+---
+left_subject_id: OBA:0000006
+left_object_id: OBA:0000004
+left_predicate_id: rdfs:subClassOf
+category: NonEntailedRelationship
+left_object_label: it's 100% "red" a_b
+right_subject_id: VT:0000006
+right_object_id: VT:0000004
+right_predicate_ids:
+- BFO:0000050
+right_subject_label: 'yes'
+right_object_label: red
+
+---
+left_subject_id: PATO:0000002
+left_object_id: OBA:0000001
+left_predicate_id: rdfs:subClassOf
+category: MissingMapping
+left_object_label: trait
+subject_mapping_cardinality: '1:0'
+
+---
+left_subject_id: VT:0000003
+left_object_id: VT:0000005
+left_predicate_id: BFO:0000050
+category: MissingMapping
+left_subject_label: weight trait
+left_object_label: weight, other
