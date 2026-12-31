@@ -1,6 +1,6 @@
 //! OBO format reader/writer tests.
 
-use horned_owl::model::{ClassExpression as CE, Component};
+use horned_owl::model::{AnnotatedComponent, ClassExpression as CE, Component};
 
 use owlmake::io::{self, Format};
 
@@ -375,15 +375,26 @@ fn idspaces(obo: &str) -> Vec<&str> {
 }
 
 /// `axioms` with `PREAMBLE` as the ontology `obo/test.owl`, written as OBO and read back: the
-/// document, which says each of the axioms.
+/// document, which says each of the axioms. A declaration is said by an axiom that names the
+/// entity. `oio:` is no prefix the ontology declares, and a text is a string.
 fn written_and_read_back(axioms: &str) -> String {
-    let ofn = format!("{PREAMBLE}Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)\nOntology(<http://purl.obolibrary.org/obo/test.owl>\n{axioms})");
-    let ontology = io::load_from(std::io::Cursor::new(ofn.into_bytes()), Format::Functional).unwrap();
+    let oio = regex::Regex::new(r"oio:([\w-]+)").unwrap();
+    let axioms = oio.replace_all(axioms, "<http://www.geneontology.org/formats/oboInOwl#$1>");
+    let axioms = axioms.replace("\")", "\"^^xsd:string)");
+    let ofn = format!("{PREAMBLE}Ontology(<http://purl.obolibrary.org/obo/test.owl>\n{axioms})");
+    let mut ontology = io::load_from(std::io::Cursor::new(ofn.into_bytes()), Format::Functional).unwrap();
     let mut out = Vec::new();
-    io::write_to_ref(&ontology, &mut out, Format::Obo).unwrap();
+    io::write_to(&mut ontology, &mut out, Format::Obo).unwrap();
     let obo = String::from_utf8(out).unwrap();
     let again = load_obo(&obo);
-    for axiom in ontology.ont.iter().filter(|ac| !matches!(ac.component, Component::OntologyID(_))) {
+    let is_said_by_another = |ac: &AnnotatedComponent<_>| {
+        use Component::*;
+        matches!(
+            ac.component,
+            OntologyID(_) | DeclareClass(_) | DeclareObjectProperty(_) | DeclareAnnotationProperty(_) | DeclareNamedIndividual(_)
+        )
+    };
+    for axiom in ontology.ont.iter().filter(|ac| !is_said_by_another(ac)) {
         assert!(again.ont.iter().any(|ac| ac == axiom), "{axiom:?} is lost in:\n{obo}");
     }
     obo
@@ -582,6 +593,65 @@ SubAnnotationPropertyOf(<http://purl.obolibrary.org/obo/chebi/BRAND_NAME> oio:Sy
     );
 }
 
+/// In a header with more than twelve kinds of lines a reader may come to a `subsetdef:` ahead of
+/// the `idspace:` for its prefix. The names the header has then stand in full, wherever they are,
+/// and those of other terms are short. With twelve kinds all are short.
+#[test]
+fn a_header_of_many_kinds_of_lines_has_its_names_in_full() {
+    let written = |more: &str| {
+        written_and_read_back(&format!(
+            "Annotation(oio:auto-generated-by \"a\")
+Annotation(oio:default-namespace \"n\")
+Annotation(oio:saved-by \"s\")
+Annotation(oio:treat-xrefs-as-equivalent \"T\")
+Annotation(oio:treat-xrefs-as-is_a \"U\")
+Annotation(rdfs:comment \"r\")
+Annotation(<http://purl.obolibrary.org/obo/uberon/core#made_for> obo:X_1)
+{more}Declaration(Class(obo:X_1))
+Declaration(Class(obo:X_2))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/uberon/core#next_to>))
+AnnotationAssertion(oio:hasOBONamespace obo:X_1 \"n\")
+AnnotationAssertion(oio:hasOBONamespace obo:X_2 \"n\")
+AnnotationAssertion(oio:hasOBONamespace <http://purl.obolibrary.org/obo/uberon/core#next_to> \"n\")
+AnnotationAssertion(oio:inSubset obo:X_1 <http://purl.obolibrary.org/obo/uberon/core#uberon_slim>)
+AnnotationAssertion(Annotation(oio:hasSynonymType <http://purl.obolibrary.org/obo/uberon/core#PLURAL>) oio:hasExactSynonym obo:X_1 \"s\")
+SubAnnotationPropertyOf(<http://purl.obolibrary.org/obo/uberon/core#uberon_slim> oio:SubsetProperty)
+SubAnnotationPropertyOf(<http://purl.obolibrary.org/obo/uberon/core#PLURAL> oio:SynonymTypeProperty)
+SubClassOf(obo:X_1 ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/uberon/core#next_to> obo:X_2))
+"
+        ))
+    };
+    let kinds = |obo: &str| {
+        let header = obo.split("\n\n").next().unwrap();
+        header.lines().map(|line| line.split(':').next().unwrap()).collect::<std::collections::BTreeSet<_>>().len()
+    };
+    let twelve = written("");
+    assert_eq!(kinds(&twelve), 12, "{twelve}");
+    for line in [
+        "subsetdef: core:uberon_slim \"\"\n",
+        "synonymtypedef: core:PLURAL \"\"\n",
+        "property_value: core:made_for X:1\n",
+        "subset: core:uberon_slim\n",
+        "synonym: \"s\" EXACT core:PLURAL []\n",
+        "relationship: core:next_to X:2\n",
+    ] {
+        assert!(twelve.contains(line), "{line}{twelve}");
+    }
+    let thirteen = written("Annotation(oio:treat-xrefs-as-relationship \"V part_of\")\n");
+    assert_eq!(kinds(&thirteen), 13, "{thirteen}");
+    assert_eq!(idspaces(&thirteen), ["core http://purl.obolibrary.org/obo/uberon/core#"]);
+    for line in [
+        "subsetdef: http://purl.obolibrary.org/obo/uberon/core#uberon_slim \"\"\n",
+        "synonymtypedef: http://purl.obolibrary.org/obo/uberon/core#PLURAL \"\"\n",
+        "property_value: http://purl.obolibrary.org/obo/uberon/core#made_for X:1\n",
+        "subset: http://purl.obolibrary.org/obo/uberon/core#uberon_slim\n",
+        "synonym: \"s\" EXACT http://purl.obolibrary.org/obo/uberon/core#PLURAL []\n",
+        "relationship: core:next_to X:2\n",
+    ] {
+        assert!(thirteen.contains(line), "{line}{thirteen}");
+    }
+}
+
 /// A document keeps the `idspace:` lines it is read with, one for a namespace under the OBO base
 /// among them, whether or not an id uses the prefix.
 #[test]
@@ -600,7 +670,7 @@ fn a_document_keeps_its_idspaces() {
         is_a: GO:1\n\
         \n";
     let mut written = Vec::new();
-    io::write_to_ref(&load_obo(document), &mut written, Format::Obo).unwrap();
+    io::write_to(&mut load_obo(document), &mut written, Format::Obo).unwrap();
     assert_eq!(String::from_utf8(written).unwrap(), document);
 }
 

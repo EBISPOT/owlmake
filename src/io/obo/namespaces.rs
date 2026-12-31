@@ -16,15 +16,20 @@
 //! document with an id of it, a prefix the source declares is the source's, and of two
 //! namespaces that would have the same one the ontology names oftener has it. An address
 //! without a short id stands in full.
+//!
+//! So does each address a line of the header names, a subset's among them, in a document whose
+//! header has more kinds of lines than a reader is sure to take in their order
+//! ([`KINDS_READ_IN_ORDER`]).
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use horned_owl::model::{
-    Annotation, AnnotationProperty, AnnotationValue, Class, NamedIndividual, ObjectProperty, RcStr,
-    SubAnnotationPropertyOf, IRI,
+    Annotation, AnnotationProperty, AnnotationValue, Class, NamedIndividual, ObjectProperty, OntologyAnnotation,
+    RcStr, SubAnnotationPropertyOf, IRI,
 };
 use horned_owl::visitor::immutable::{Visit, Walk};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::{canonical_prefixed_id, reads_as, url_encode_local, Ctx, OBO_BASE, OIO, VOCABULARIES};
 use crate::model::Model;
@@ -32,6 +37,13 @@ use crate::model::Model;
 /// The prefixes with a meaning of their own to a reader of the document, or of what is made
 /// from it, beside those of the [`VOCABULARIES`].
 const TAKEN: &[&str] = &["xml", "xmlns", "http", "https", "ftp", "urn", "obo", "_"];
+
+/// How many tags a header may have for every reader to know the prefixes ahead of the other
+/// lines. One that keeps the header by tag, in a hash table of sixteen places, comes to
+/// `idspace:` first; the thirteenth tag doubles the table, and `subsetdef:`, `synonymtypedef:`
+/// and `property_value:` are then ahead of it. An id in one of those is taken for one under the
+/// OBO base, there and in the terms that name it again.
+pub(super) const KINDS_READ_IN_ORDER: usize = 12;
 
 /// The namespaces known by another prefix than their last part.
 const KNOWN: &[(&str, &str)] = &[("http://www.w3.org/2004/02/skos/core#", "skos")];
@@ -100,6 +112,8 @@ struct Use {
     is_term: bool,
     /// It is a subset or a synonym type, which has a name where a term has a number.
     is_kind: bool,
+    /// A line of the header names it.
+    is_in_header: bool,
 }
 
 #[derive(Default)]
@@ -141,7 +155,13 @@ impl Visit<RcStr> for Uses {
     }
     fn visit_sub_annotation_property_of(&mut self, below: &SubAnnotationPropertyOf<RcStr>) {
         if let Some("SubsetProperty" | "SynonymTypeProperty") = below.sup.0.strip_prefix(OIO) {
-            self.note(&below.sub.0, |of_it| of_it.is_kind = true);
+            self.note(&below.sub.0, |of_it| (of_it.is_kind, of_it.is_in_header) = (true, true));
+        }
+    }
+    fn visit_ontology_annotation(&mut self, OntologyAnnotation(annotation): &OntologyAnnotation<RcStr>) {
+        self.note(&annotation.ap.0, |of_it| of_it.is_in_header = true);
+        if let AnnotationValue::IRI(value) = &annotation.av {
+            self.note(value, |of_it| of_it.is_in_header = true);
         }
     }
 }
@@ -156,6 +176,9 @@ pub(super) struct Namespaces {
     /// The prefixes the source has a line for, which the document has whether or not an id
     /// uses them.
     kept: Vec<String>,
+    /// The addresses lines of the header name, and whether they stand in full.
+    in_header: FxHashSet<String>,
+    header_in_full: Cell<bool>,
 }
 
 impl Namespaces {
@@ -202,6 +225,7 @@ impl Namespaces {
             *has_term |= is_term;
         }
         ctx.used.replace(used);
+        self.in_header = uses.iter().filter(|(_, of_it)| of_it.is_in_header).map(|(iri, _)| iri.to_string()).collect();
         for (prefix, namespaces) in wanted {
             let of_the_base = format!("{OBO_BASE}{prefix}_");
             let is_taken = self.of_prefix.contains_key(prefix)
@@ -232,6 +256,15 @@ impl Namespaces {
         self.of_prefix.keys().filter(|prefix| !self.kept.contains(prefix)).map(String::as_str)
     }
 
+    /// Have the addresses in the header stand in full, here and in the frames. `false` where
+    /// they do, or none has a prefix of these.
+    pub(super) fn write_header_in_full(&self) -> bool {
+        !self.header_in_full.get() && self.in_header.iter().any(|iri| self.id(iri).is_some()) && {
+            self.header_in_full.set(true);
+            true
+        }
+    }
+
     /// The prefix of `id` where it is one of these.
     pub(super) fn prefix_in<'a>(&self, id: &'a str) -> Option<&'a str> {
         let (prefix, _) = id.split_once(':').filter(|_| !self.of_prefix.is_empty())?;
@@ -240,7 +273,7 @@ impl Namespaces {
 
     /// The short id of an address in one of these.
     pub(super) fn id(&self, iri: &str) -> Option<String> {
-        if self.prefix_of.is_empty() {
+        if self.prefix_of.is_empty() || self.header_in_full.get() && self.in_header.contains(iri) {
             return None;
         }
         let id = |parts: Parts| Some(format!("{}:{}", self.prefix_of.get(parts.namespace)?, parts.local));

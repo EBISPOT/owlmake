@@ -37,7 +37,7 @@ mod namespaces;
 mod said;
 mod unsaid;
 
-use namespaces::Namespaces;
+use namespaces::{Namespaces, KINDS_READ_IN_ORDER};
 use said::Axiom;
 use unsaid::Unsaid;
 
@@ -3553,7 +3553,7 @@ impl Ctx {
         if !self.reads_back {
             return short;
         }
-        if reads_as(&short, iri) {
+        if self.namespaces.prefix_in(&short).is_none() && reads_as(&short, iri) {
             return short;
         }
         if let Some(id) = self.declared_id(iri) {
@@ -3568,7 +3568,8 @@ impl Ctx {
         if reads_as(iri, iri) { iri.to_string() } else { short }
     }
 
-    /// The short id of an address in a namespace the document declares for its own terms.
+    /// The short id of an address in a namespace the document declares for its own terms: the
+    /// only ids under a prefix of these are the ones every reader takes alike.
     fn declared_id(&self, iri: &str) -> Option<String> {
         self.namespaces.id(iri).filter(|id| reads_as(id, iri))
     }
@@ -4991,6 +4992,11 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
         in_header.extend(left.unsaid);
         in_header.extend(left.said_twice);
         if no_lines.len() + framed_too.len() == before {
+            let kinds = document.header_tags().len() + usize::from(!in_header.is_empty() && !model.obo_drop_untranslatable);
+            if kinds > KINDS_READ_IN_ORDER && ctx.namespaces.write_header_in_full() {
+                document = render(model, &ctx, &no_lines, &framed_too)?;
+                continue;
+            }
             if left.with_returns > 0 {
                 eprintln!(
                     "warning: OBO has no way to write a carriage return: {} statements have a line break in its place",
@@ -5057,6 +5063,12 @@ struct Rendered {
 }
 
 impl Rendered {
+    /// The tags of the header's lines, `format-version:` among them.
+    fn header_tags(&self) -> BTreeSet<&str> {
+        let written = self.header.iter().filter(|clause| clause.text.is_some()).map(|clause| clause.tag.as_str());
+        written.chain(["format-version"]).collect()
+    }
+
     /// Whether a line of the document, its `idspace:` lines aside, has an id with `prefix`.
     fn has_an_id_of(&self, prefix: &str) -> bool {
         let id = regex::bytes::Regex::new(&format!(r"(?-u)(?:^|[^\w.-]){}:", regex::escape(prefix))).unwrap();
@@ -6870,7 +6882,7 @@ fn qualifier_iri_value(ctx: &Ctx, iri: &str) -> String {
         }
     }
     let id = iri_identifier(iri);
-    if !ctx.reads_back || reads_as(&id, iri) {
+    if !ctx.reads_back || ctx.namespaces.prefix_in(&id).is_none() && reads_as(&id, iri) {
         return id;
     }
     ctx.declared_id(iri).unwrap_or_else(|| iri.to_string())
