@@ -189,7 +189,9 @@ and the file is looked for there. A mirror made from such a file is stated so as
 pattern over file names that reads the variable is written under the default.
 
 A default may be made of something else: another variable (`NAME ?= $(OTHER)`),
-what a command prints, the files a pattern names, the target. Or it may be one
+what a command prints, the files a pattern names, the target. A command between backticks
+(``DAY ?= `date +%F` ``) is one the shell of a line runs, and an ontology command is given what it
+prints as the line runs. Or it may be one
 value here and another there, as another variable's value or the line it is read
 on decides. The plan then says so (`computed`), the steps hold what makes it, and
 each target that reads it says how it is built in a run that names a value.
@@ -204,7 +206,9 @@ name as what they are in a run that gives none. They are
 read when the plan is resolved, as a pattern's names are, and a pattern among them
 (`TSV=data/*.tsv`) is the files there are of it then; `$<` and `$^` in the recipe
 are the first of them and all of them. A `filter-out` of texts around the variable
-(`$(filter-out b.txt,$(TSV))`) leaves words out of what the run gives (`except`). The
+(`$(filter-out b.txt,$(TSV))`) leaves words out of what the run gives (`except`), and a `filter`
+takes none but those like its texts (`matching`). A recipe may count the names (`$(words $^)`), take
+the first or the last of them, and have each as often as the run gives it (`$+`, `repeated`). The
 environment gives them only to a variable that is never assigned, as for any parameter. It is
 so only where the plan can state what the recipe makes of the names, as it does for a pattern's.
 Elsewhere a run that gives several names is refused by name, and the plan is written
@@ -540,7 +544,8 @@ them is held to its default.
 
 A value is the whole text, the blank it ends with included: `X=a ` is another value than `a`. The
 version and the day may be given with a blank in them, which a line a shell reads has as it is,
-and a target that takes either as one word, a file's name for one, fails and says so. Where a
+and a target that takes either as one word, a file's name for one, fails and says so. So does one
+that takes as text a version or a day which holds a command between backticks. Where a
 line reads a variable between two that assign it (`V = 0`, `W := $(V)`, `V = 2`), the plan is
 written under both values, and a run that names it is refused by name, though it gives the last.
 

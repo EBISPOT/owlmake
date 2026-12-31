@@ -2775,14 +2775,16 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // `repo.dir`-relative, as `edit_file` and `catalog_file` are, so the file
     // is carried as the configuration names it.
     // A file a step of the build writes holds one thing when a run starts and
-    // another when the version is stamped, and is no such file.
+    // another when the version is stamped, and is no such file. Nor is one that a variable has
+    // its default from (`DAY ?= $(shell cat day.txt)`): what a run gives that is the variable's.
     let written: std::collections::BTreeSet<String> = plan
         .prerequisites
         .iter()
         .chain(plan.artefacts.iter())
         .flat_map(|a| crate::plan::gaps::recipe_outputs(&a.steps))
         .collect();
-    let stamped = || crate::spec::stamped_version_file(&plan).filter(|file| !written.contains(file));
+    let is_none = |file: &String| written.contains(file) || make.a_default_reads(file);
+    let stamped = || crate::spec::stamped_version_file(&plan).filter(|file| !is_none(file));
     let version_file = make.version_file.clone().or_else(stamped);
     if let Some(file) = version_file {
         if let Some(referred) = crate::spec::refer_to_version(&plan, &file, &repo.dir)? {

@@ -55,7 +55,11 @@ impl MakeModel {
             let stated = |piece: Piece| match piece {
                 Piece::Text(text) => text.to_string(),
                 Piece::Held(held) => {
-                    let default = self.default_of(&held.key);
+                    // What stands for the parameter in a run that names it shows no blank.
+                    let default = match self.is_assumed_named(&held.key) {
+                        true => self.default_of(&held.key),
+                        false => self.with_its_blanks(&held.key, || self.default_of(&held.key)),
+                    };
                     self.named_in_needs.borrow_mut().insert(held.key.clone());
                     self.tests.borrow_mut().entry(held.key.clone()).or_default();
                     match self.is_assumed_named(&held.key) {

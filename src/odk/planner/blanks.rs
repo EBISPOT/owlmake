@@ -71,7 +71,11 @@ pub(super) fn state_whose_each_is(repo: &OdkRepo, only: &[String], plan: Plan) -
     // One that a case of the parameters gives another value is another one in the runs of that
     // case, and what a command line gives it is the same in all.
     let is_in_a_case = |name: &String| plan.assigned_cases.iter().any(|case| case.assigned.contains_key(name) || case.fixed.contains_key(name));
-    let (mut held, unsaid): (Vec<String>, Vec<String>) = unsaid.into_iter().partition(is_in_a_case);
+    let decide = unsaid.clone();
+    // Nor is one that lines add to what a run's environment gives it (`V += 2`): a command line
+    // gives it a value in place of all of that.
+    let is_both = |name: &String| plan.parameters.contains_key(name) && repo.make.assigns(name);
+    let (mut held, unsaid): (Vec<String>, Vec<String>) = unsaid.into_iter().partition(|name| is_in_a_case(name) || is_both(name));
     held.retain(|name| !plan.parameters.contains_key(name) || repo.make.assigns(name));
     if !unsaid.is_empty() && !describe(repo, only, &mut plan, &unsaid)? {
         held.extend(unsaid);
@@ -82,11 +86,15 @@ pub(super) fn state_whose_each_is(repo: &OdkRepo, only: &[String], plan: Plan) -
     describe_in_cases(repo, only, &mut plan)?;
     // One whose default the plan is held to in a case may be named without its blank there, but
     // where the build of such a run is another one, which the plan has just described.
-    let Plan { assigned_cases, recipe_assignments, .. } = &mut plan;
+    let Plan { assigned_cases, recipe_assignments, parameters, .. } = &mut plan;
     let is_described = |name: &String, value: &str| recipe_assignments.contains(&[(name.clone(), value.trim_end().to_string())].into());
     for case in assigned_cases {
         let of_these = case.fixed.iter_mut().filter(|(name, value)| said.contains(name) && !is_described(name, value));
         of_these.for_each(|(_, value)| without_its_blank(value));
+    }
+    // Nor is one that decides something the value of a run whose environment gives the text alone.
+    for (name, parameter) in parameters.iter_mut().filter(|(name, parameter)| parameter.fixed && decide.contains(name)) {
+        parameter.computed |= parameter.default.ends_with([' ', '\t']) && !is_described(name, &parameter.default);
     }
     Ok(plan)
 }

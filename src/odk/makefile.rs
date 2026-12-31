@@ -5478,7 +5478,11 @@ impl MakeModel {
                 let compared = compared.is_some();
                 let tested = depth == 0 && self.tested.borrow().iter().any(|n| n == name);
                 if !compared && !tested && self.taken.borrow_mut().insert(name.to_string()) {
-                    let text = self.at_defaults(value.trim_start());
+                    // A text that lines make of what a run gives (`V += 2`) is the one it is by
+                    // default. In the build of a case of another parameter no plan says so: that
+                    // parameter is held to its default, and a run may give this one any value.
+                    let text = value.trim_start();
+                    let text = if self.assumed.is_empty() { self.at_defaults(text) } else { text.to_string() };
                     self.held.borrow_mut().entry(name.to_string()).or_default().insert(text);
                 }
                 // Each reference to a variable is a place of its own: what the
@@ -6298,7 +6302,8 @@ impl MakeModel {
             }
         }
         if let ("words" | "firstword" | "lastword", [names]) = (name, expanded) {
-            let of_the_list = |list: &str| names.trim() == hold(HeldKind::Param, list, "");
+            let is_automatic = matches!(args.trim(), "$^" | "$+" | "$(^)" | "$(+)" | "${^}" | "${+}");
+            let of_the_list = |list: &str| is_automatic && names.trim() == hold(HeldKind::Param, list, "");
             let looked_at = self.looked_at_as_a_list.borrow();
             match looked_at.as_deref() {
                 Some(_) if names.contains(ALL_IT_NEEDS) => return ALL_IT_NEEDS.to_string(),
@@ -8748,6 +8753,20 @@ impl MakeModel {
         };
         let file = file_read(&command)?;
         (!self.makes(file) && !crate::plan::stem_values::holds_mark(file)).then(|| file.to_string())
+    }
+
+    /// Whether the default of a variable left to the run is made of what `file` holds.
+    pub(super) fn a_default_reads(&self, file: &str) -> bool {
+        self.defaulted.iter().filter_map(|name| self.vars.get(name)).filter(|var| var.value.contains(file)).any(|var| {
+            let Ok(value) = self.value_alone(var) else { return false };
+            let reads = std::cell::Cell::new(false);
+            with_backticks(&value, &|command| {
+                reads.set(reads.get() || file_read(command) == Some(file));
+                None
+            });
+            let is_read = |piece: &Piece| matches!(piece, Piece::Held(held) if self.read_by(held).as_deref() == Some(file));
+            reads.get() || pieces(&value).iter().any(is_read)
+        })
     }
 
     /// Settle which of the files the commands of `parked` read are named in the
@@ -12012,9 +12031,13 @@ impl MakeModel {
     /// it assigns only after it was read (`PATH := tools:$(PATH)`) was unset where it
     /// was read.
     fn parameter_default(&self, name: &str, why: &dyn Fn() -> super::gate::Structural) -> String {
+        if !self.bare.get() && self.without_blanks.contains(name) {
+            return self.read_bare(|| self.parameter_default(name, why));
+        }
         let known = self.defaults.borrow().get(name).filter(|_| !self.bare.get()).cloned();
         if let Some(default) = known {
-            if self.vars.get(name).is_some_and(|var| var.value.contains('$') || var.bare.is_some())
+            let has_a_blank = |var: &Variable| var.value.contains('$') || var.bare.is_some();
+            if [self.vars.get(name), self.replaced_defaults.get(name)].into_iter().flatten().any(has_a_blank)
                 && self.read_bare(|| self.parameter_default(name, why)) != self.at_defaults(&default)
             {
                 self.blanks_read.set(self.blanks_read.get() + 1);
@@ -12403,6 +12426,16 @@ impl MakeModel {
         self.params.borrow().get(name).is_some_and(|parameter| parameter.fixed)
     }
 
+    /// Whether the variable `name` has a default and nothing else, and that is text whoever reads
+    /// it.
+    fn has_text_by_default(&self, name: &str) -> bool {
+        let is_text = |var: &Variable| !var.value.contains('$') && !holds_command(&var.value) && !runs_between_backticks(&var.value);
+        self.defaulted.contains(name)
+            && !self.replaced_defaults.contains_key(name)
+            && !self.stated_additions.contains_key(name)
+            && self.vars.get(name).is_some_and(|var| is_text(var) && !var.value.ends_with([' ', '\t']))
+    }
+
     /// The parameters of the build this configuration describes.
     pub fn parameters(&self) -> std::collections::BTreeMap<String, crate::plan::Parameter> {
         let mut parameters = self.params.borrow().clone();
@@ -12410,8 +12443,11 @@ impl MakeModel {
             if let Some(added) = self.stated_additions.get(name) {
                 parameter.added = added.clone();
             }
-            // One that is held to its default decides no file's name but by that.
-            parameter.computed = self.computed.borrow().contains(name) || (self.computed(name) && !parameter.fixed);
+            // One that is held to its default decides no file's name but by that, and one whose
+            // default is text is what a run that gives that text has.
+            let is_held_to_text = parameter.fixed && self.has_text_by_default(name);
+            let is_computed = self.computed.borrow().contains(name) || (self.computed(name) && !parameter.fixed);
+            parameter.computed = is_computed && !is_held_to_text;
             parameter.replaced_by_command_line = self.replaced_by_command_line(name);
             // One the configuration assigns, and reads nowhere else, has its value there.
             let assigned = parameter.replaced_by_command_line
