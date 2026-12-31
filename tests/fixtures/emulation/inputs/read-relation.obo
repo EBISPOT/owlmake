@@ -1,0 +1,19 @@
+format-version: 1.2
+ontology: x
+
+[Typedef]
+id: R:1
+name: r1
+intersection_of: R:2
+intersection_of: R:3
+
+[Typedef]
+id: R:2
+name: r2
+union_of: R:1
+union_of: R:3
+relationship: R:3 R:1
+
+[Typedef]
+id: R:3
+name: r3
