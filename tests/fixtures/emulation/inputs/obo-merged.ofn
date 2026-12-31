@@ -1,0 +1,16 @@
+Prefix(:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+
+Ontology(<http://purl.obolibrary.org/obo/x.owl>
+Declaration(Class(:X_1))
+AnnotationAssertion(rdfs:label :X_1 "x1")
+Declaration(Class(:X_2))
+AnnotationAssertion(owl:deprecated :X_2 "true"^^xsd:boolean)
+AnnotationAssertion(:IAO_0100001 :X_2 :X_1)
+AnnotationAssertion(:IAO_0000231 :X_2 :IAO_0000227)
+AnnotationAssertion(oio:hasAlternativeId :X_1 "X:3")
+AnnotationAssertion(rdfs:label :X_2 "merged"@en)
+)
