@@ -1,0 +1,21 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Term]
+id: X:1
+relationship: has_part X:2
+relationship: in_taxon X:2
+relationship: part_of X:2
+
+[Typedef]
+id: has_part
+xref: R:2
+
+[Typedef]
+id: in_taxon
+xref: RO:3
+
+[Typedef]
+id: part_of
+

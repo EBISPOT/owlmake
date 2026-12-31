@@ -17,13 +17,13 @@ use crate::model::Onto;
 
 /// `address` as a document in `format` holds it.
 ///
-/// Turtle, N-Triples and Manchester syntax have none of the characters no IRI has. OWL/XML
-/// takes a whole IRI alone, which has its brackets in the host and one `#` too.
+/// Turtle and Manchester syntax have none of the characters no IRI has. OWL/XML and N-Triples
+/// take a whole IRI alone, which has brackets nowhere but in the host, and one `#`.
 fn held(address: &str, format: Format) -> Cow<'_, str> {
     if address.starts_with("_:") {
         return address.into();
     }
-    let in_whole = format == Format::OwlXml;
+    let in_whole = matches!(format, Format::OwlXml | Format::NTriples);
     let plain = |b: u8| b.is_ascii_alphanumeric() || b"/:._-~#?=&;,+!*'()$@".contains(&b) || (!in_whole && b"%[]".contains(&b));
     if address.bytes().all(plain) && !(in_whole && address.bytes().filter(|b| *b == b'#').count() > 1) {
         return address.into();

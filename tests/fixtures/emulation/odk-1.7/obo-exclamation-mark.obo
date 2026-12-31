@@ -1,0 +1,14 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+remark: h ! r
+ontology: x
+
+[Term]
+id: X:1
+name: n ! m
+namespace: ns ! u
+comment: a ! b
+synonym: "s ! t" EXACT []
+xref: A:1 ! v
+created_by: me ! you
+

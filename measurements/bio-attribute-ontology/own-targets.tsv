@@ -1,0 +1,31 @@
+line after make	odk_exit	odk_s	om_exit	om_s	identical	different	written by one side only
+custom_robot_plugins	0	0	0	0	0	0	
+extra_robot_plugins	0	0	0	0	0	0	
+all_robot_plugins	0	0	0	0	0	0	src/ontology/tmp/plugins/kgcl.jar src/ontology/tmp/plugins/odk.jar src/ontology/tmp/plugins/sssom.jar
+show_assets	0	0	0	0	0	0	
+subsets mirror tmp components imports reports	0	0	0	0	0	0	
+all_subsets	0	0	0	0	0	0	
+all_mappings	0	0	0	0	0	0	
+MIR=false all_imports	0	0	0	0	0	0	src/ontology/tmp/plugins/kgcl.jar src/ontology/tmp/plugins/odk.jar src/ontology/tmp/plugins/sssom.jar
+-B ../../docs/metrics.md	0	0	0	0	1	0	
+validate-tsv	0	0	0	0	0	0	
+validate-tsv TSV=../templates/obsoletes.tsv	0	0	0	0	1	0	
+validate-all-tsv	0	0	0	0	1	0	
+check_for_robot_updates	2	0	2	0	0	0	
+pattern_schema_checks	0	0	0	0	0	0	
+dosdp	0	0	0	1	0	0	
+protein-matches	0	0	0	1	0	0	
+-W oba.owl reports/validate_profile_owl2dl_oba.owl.txt	0	289	0	96	33	0	src/ontology/tmp/plugins/kgcl.jar src/ontology/tmp/plugins/odk.jar src/ontology/tmp/plugins/sssom.jar
+MIR=false tmp/oba.owl	0	34	0	13	1	0	
+../mappings/pato_attribute_value.csv	0	7	0	1	1	0	
+-W ../templates/synonyms.tsv IMP=false MIR=false PAT=false components/synonyms.owl	0	1	0	0	1	0	
+recreate-synonyms	0	1	0	0	1	0	
+no-mirror-recreate-components	0	2	0	1	2	0	
+tmp/vt-base.owl	2	1	2	0	0	0	src/ontology/tmp/mirror-vt.owl
+reports/oba-alignment-vt.tsv	2	0	2	0	0	0	src/ontology/tmp/mirror-vt.owl
+dosdp-docs-default	0	33	0	8	18	0	
+MIR=false IMP=false PAT=false reports/oba-edit.obo-obo-report.tsv	2	197	2	23	1	0	
+MIR=false explain_unsat	0	47	0	13	1	0	
+help	0	0	0	0	0	0	
+show_release_assets	0	0	0	0	0	0	
+IMP=false MIR=false PAT=false COMP=false all_main all_assets	0	10	0	7	0	0	
