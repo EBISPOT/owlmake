@@ -8673,8 +8673,8 @@ fn names_outside_lists(steps: &[Step], target: &str) -> Vec<(String, String)> {
 #[derive(Default)]
 pub(super) struct Captures {
     pub commands: Vec<crate::plan::step::Capture>,
-    /// A step refers to a file that a command prints and does no more, wherever the
-    /// recipe has the command.
+    /// The steps are those of the first recipe an engine of owlmake's own runs
+    /// ([`Captures::of_an_engine`]).
     by_an_engine: bool,
     /// Which capture each held command became, by its key.
     numbered: HashMap<String, usize>,
@@ -8685,14 +8685,15 @@ pub(super) struct Captures {
 
 impl Captures {
     /// Those of a recipe of something owlmake builds with an engine of its own, a mirror or
-    /// the pattern products. Where it is the `first` recipe the engine runs, a step refers to
-    /// each file that a command of it only prints ([`crate::plan::file_ref`]), which is read as
-    /// the engine starts.
+    /// the pattern products. Where it is the `first` recipe the engine runs, a step that takes
+    /// one word refers to the file a command of it only prints ([`crate::plan::file_ref`]),
+    /// which is read as the engine starts.
     pub(super) fn of_an_engine(first: bool) -> Captures {
         Captures { by_an_engine: first, ..Captures::default() }
     }
 
-    /// Whether a step refers to each file that a command only prints.
+    /// Whether a step that takes one word refers to the file whose text it is, however the
+    /// recipe has a command print it ([`MakeModel::name_the_files_read`]).
     pub(super) fn name_the_files_read(&self) -> bool {
         self.by_an_engine
     }
@@ -8788,8 +8789,8 @@ impl MakeModel {
     /// one that runs before is taken to write the file, unless what it holds is the
     /// version: that is the run's to say, as it starts.
     ///
-    /// Where the steps are an engine's (`by_an_engine`), which runs no command for
-    /// what it prints, so is a file `$(shell cat FILE)` reads.
+    /// Where the steps are an engine's (`by_an_engine`), so is a file `$(shell cat FILE)`
+    /// reads.
     pub(super) fn name_the_files_read(
         &self,
         parked: &mut Parked,
@@ -9390,9 +9391,6 @@ impl MakeModel {
         }
         if h.kind == HeldKind::Given {
             return self.carried_variable(h, quoting, captures, target);
-        }
-        if let Some(file) = self.read_by(h).filter(|_| captures.by_an_engine) {
-            return crate::plan::file_ref(&file);
         }
         if h.kind == HeldKind::Named {
             if quoting == Quoting::Bare {
