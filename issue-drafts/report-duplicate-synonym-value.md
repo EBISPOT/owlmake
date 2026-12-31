@@ -14,10 +14,10 @@ In a build that follows ODK 1.5.1 to 1.5.4, the report has the bytes ROBOT 1.9.6
 
 ## Who is affected
 
-RBO, on ODK 1.5.4: `reports/rbo.owl-obo-report.tsv` has 114 such rows with the ODK and 127 with owlmake, and `reports/rbo-edit.owl-obo-report.tsv` has 2 and 2. The rows are warnings, so no build passes or fails for them, and the reports are not part of a release.
+Three repositories on ODK 1.5.4. RBO's report on `rbo.owl` has 114 such rows with the ODK and 127 with owlmake, SLSO's on `slso.owl` has 87 and 92, and that of the developmental stage ontologies on `life-stages-full.owl` has 72 and 75. The rows are warnings, so no build passes or fails for them, and the reports are not part of a release.
 
 Suggested priority: low
 
 ## Compared with
 
-ROBOT in the images `obolibrary/odkfull` v1.5 (1.9.5), v1.5.1 (1.9.6) and v1.5.4 (1.9.7), on 31 December, with owlmake at `95d3739c`: the checks and a release of RBO, and a small file with two terms that share a synonym. Later releases of ROBOT were not run for this.
+ROBOT in the images `obolibrary/odkfull` v1.5 (1.9.5), v1.5.1 (1.9.6) and v1.5.4 (1.9.7), on 31 December, with owlmake at `95d3739c`: the checks and a release of each of the three, and a small file with two terms that share a synonym. Later releases of ROBOT were not run for this.

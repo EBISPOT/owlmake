@@ -3,9 +3,8 @@
 Measured on 31 December 2026 for issue #1256: can a repository that ODK 1.5, 1.5.1, 1.5.2 or
 1.5.4 set up delete its `Makefile` and its ODK files today, and build with owlmake?
 
-**This file is not finished.** The Xenopus phenotype ontology (XPO) is still being built, the builds
-of each target by itself are still running, and the owlmake side is to be run again with the
-finished branch.
+**This file is not finished.** The Xenopus phenotype ontology (XPO) and the builds of each target
+by itself are still running.
 
 The counts are those of a release, `prepare_release`, compared file by file with what the ODK
 writes.
@@ -21,7 +20,7 @@ writes.
 | RBO | 1.5.4 | Yes | 10 | 8: 6 by chance, 2 reports with other warnings | 152 | 0 |
 | SLSO | 1.5.4 | With the fix of this branch; it stopped before | 21 | 7: 6 by chance, 1 report with other warnings | 137 | 0 |
 | XPO | 1.5 | Not known yet | | | | |
-| HsapDv, MmusDv | 1.5.4 | No: one line of `life-stages.Makefile` stops it (#1128) | | | | |
+| HsapDv, MmusDv | 1.5.4 | No: one line of `life-stages.Makefile` stops it (#1128). The counts are of a copy without that line | 66 | 3: 1 by chance, 2 reports with other warnings | 106 | 2, ROBOT's plugins |
 | HANCESTRO | now 1.6.1 | Measured in `small-odk.md` | | | | |
 
 ## How
@@ -46,9 +45,10 @@ writes.
   bytes. **Different** are the others, and each is explained below. **Carried** are the files of
   the repository that neither side wrote: they say nothing about owlmake. **One side** are files
   only one side wrote.
-- owlmake is om 0.5.0, built with `cargo build --profile fast`. So far it was built from dev at
-  `95d3739c` (binary SHA-256 `859b6ad3a55e…`), and for SLSO from that commit with the fix for
-  #1266 (`5046675b930e…`).
+- owlmake is om 0.5.0 at `8d17c89d`, which is dev at `aa345d68` with the fix for #1266. The
+  binary is the one the tests ran (`cargo test --profile ci`, SHA-256 `c2270e1f21ae…`). That it is
+  that commit was seen in the two tests of the fix, which pass with it and fail with a binary
+  of `95d3739c`. The files `owlmake.yaml` were written at `95d3739c`.
 - Machine: 4 CPUs, 16 GB of memory, no swap. Several builds ran beside each other, so the times
   are rough.
 
@@ -56,28 +56,27 @@ writes.
 
 | Repository | Line | Same | Different, and why | Carried | One side | Exit, ODK / owlmake | Time, ODK / owlmake |
 |---|---|---|---|---|---|---|---|
-| COB | checks | 12 | 0 | 196 | 0 | 0 / 0 | 60 s / 1 s |
-| COB | `cob_test -B` | 12 | 0 | 196 | 0 | 2 / 2 | 45 s / 2 s |
-| COB | release | 18 | 2: 2 a | 192 | 0 | 0 / 0 | 68 s / 1 s |
-| COB | `refresh-imports` | 0 | 0 | 196 | 0 | 0 / 0 | 0 s / 1 s |
-| COB | `recreate-components` | 0 | 0 | 196 | 0 | 2 / 2 | 1 s / 0 s |
-| COB | release with imports | 19 | 1: 1 a | 192 | 0 | 0 / 0 | 43 s / 2 s |
-| OHD | checks | 6 | 1: 1 b | 477 | 0 | 0 / 0 | 107 s / 12 s |
-| OHD | release | 17 | 6: 3 a, 3 d | 461 | 0 | 0 / 0 | 247 s / 20 s |
-| AfPO | checks | 9 | 1: 1 a | 76 | 0 | 0 / 0 | 68 s / 2 s |
-| AfPO | release | 22 | 6: 4 a, 2 c | 64 | 0 | 0 / 0 | 212 s / 8 s |
-| AfPO | release with imports | 20 | 1: 1 a | 74 | 0 | 2 / 2 | 141 s / 14 s |
-| COLAO | checks | 6 | 1: 1 c | 134 | 0 | 0 / 0 | 78 s / 3 s |
-| COLAO | release | 12 | 3: 2 a, 1 b | 122 | 0 | 0 / 0 | 134 s / 5 s |
-| gallont | checks | 4 | 5: 1 a, 1 b, 3 f | 70 | 0 | 0 / 0 | 71 s / 1 s |
-| gallont | release | 6 | 13: 3 a, 1 b, 7 e, 2 f | 61 | 0 | 0 / 0 | 80 s / 2 s |
-| gallont | release with imports | 14 | 22: 4 a, 1 b, 7 e, 10 f | 57 | 0 | 0 / 0 | 142 s / 14 s |
-| PPO | checks | 9 | 2: 2 a | 115 | 0 | 0 / 0 | 80 s / 2 s |
-| PPO | release | 17 | 4: 4 a | 107 | 0 | 0 / 0 | 56 s / 4 s |
-| RBO | checks | 6 | 4: 1 a, 1 b, 2 g | 164 | 0 | 0 / 0 | 290 s / 46 s |
-| RBO | release | 10 | 8: 5 a, 1 b, 2 g | 152 | 0 | 0 / 0 | 252 s / 147 s |
-| SLSO | checks | 9 | 3: 1 a, 1 b, 1 g | 155 | 0 | 0 / 0 | 152 s / 41 s |
-| SLSO | release | 21 | 7: 4 a, 2 b, 1 g | 137 | 0 | 0 / 0 | 205 s / 74 s |
+| COB | checks | 12 | 0 | 196 | 0 | 0 / 0 | 60 s / 4 s |
+| COB | `cob_test -B` | 12 | 0 | 196 | 0 | 2 / 2 | 45 s / 10 s |
+| COB | release | 18 | 2: 2 a | 192 | 0 | 0 / 0 | 68 s / 4 s |
+| COB | `refresh-imports` | 0 | 0 | 196 | 0 | 0 / 0 | 0 s / 3 s |
+| COB | `recreate-components` | 0 | 0 | 196 | 0 | 2 / 2 | 1 s / 1 s |
+| COB | release with imports | 19 | 1: 1 a | 192 | 0 | 0 / 0 | 43 s / 5 s |
+| OHD | checks | 6 | 1: 1 b | 477 | 0 | 0 / 0 | 107 s / 53 s |
+| OHD | release | 17 | 6: 3 a, 3 d | 461 | 0 | 0 / 0 | 247 s / 70 s |
+| AfPO | checks | 9 | 1: 1 a | 76 | 0 | 0 / 0 | 68 s / 19 s |
+| AfPO | release | 22 | 6: 4 a, 2 c | 64 | 0 | 0 / 0 | 212 s / 21 s |
+| AfPO | release with imports | 20 | 1: 1 a | 74 | 0 | 2 / 2 | 141 s / 45 s |
+| COLAO | checks | 6 | 1: 1 c | 134 | 0 | 0 / 0 | 78 s / 13 s |
+| COLAO | release | 12 | 3: 2 a, 1 b | 122 | 0 | 0 / 0 | 134 s / 23 s |
+| COLAO | release with imports | 15 | 3: 2 a, 1 b | 119 | 0 | 0 / 0 | 673 s / 46 s |
+| gallont | checks | 4 | 5: 1 a, 1 b, 3 f | 70 | 0 | 0 / 0 | 71 s / 7 s |
+| gallont | release | 6 | 13: 3 a, 1 b, 7 e, 2 f | 61 | 0 | 0 / 0 | 80 s / 12 s |
+| gallont | release with imports | 14 | 22: 4 a, 1 b, 7 e, 10 f | 57 | 0 | 0 / 0 | 142 s / 58 s |
+| PPO | checks | 9 | 2: 2 a | 115 | 0 | 0 / 0 | 80 s / 8 s |
+| PPO | release | 17 | 4: 4 a | 107 | 0 | 0 / 0 | 56 s / 18 s |
+| HsapDv, MmusDv, with one line changed | checks | 8 | 1: 1 g | 116 | 0 | 0 / 0 | 446 s / 15 s |
+| HsapDv, MmusDv, with one line changed | release | 66 | 3: 1 a, 2 g | 106 | 2 | 0 / 0 | 1358 s / 28 s |
 
 ## Why files differ
 
@@ -87,7 +86,8 @@ The letters are those of the table.
   answers of queries that ask for no order, and ROBOT gives the rows in another order on every
   run. The rows are the same. `tmp/pre_seed.txt.tmp` is such a file, before it is sorted.
 - **b. Which label is shown.** Some terms have two or more labels. ROBOT shows one of them in a
-  comment or in a report, and which one is chance.
+  comment or in a report, and which one is chance: two runs of `make` give two answers for the
+  reports of RBO, and of 9 runs of ROBOT for `slso.obo` 6 gave owlmake's bytes and 3 make's.
 - **c. Chance in a file of ROBOT's.** ROBOT gives several results for one input, and owlmake's
   is one of them. Shown by running ROBOT again: `afpo.obo` 6 times, 5 with owlmake's bytes;
   `afpo-full.obo` 9 times, 1 with owlmake's bytes; COLAO's `tmp/colao-preprocess.owl` 9 times,
@@ -101,7 +101,8 @@ The letters are those of the table.
 - **f. The version of the OWL API** in the last line of each OWL file, for ODK 1.5.0 (#1255).
   Nothing else differs in the files counted here.
 - **g. Two checks of the report.** ROBOT 1.9.6 and 1.9.7 leave out which synonym two terms share,
-  and ROBOT 1.9.5 to 1.9.7 report the definitions of obsolete terms too (#1255).
+  and ROBOT 1.9.5 to 1.9.7 report the definitions of obsolete terms too (#1255). The rows are
+  warnings and notes, no errors, and every other row is the same but for b.
 
 d, e and g are written up as issue drafts on this branch.
 
@@ -168,8 +169,10 @@ They cannot switch today. Both come from one repository, and `om make --regenera
 for it: `life-stages.Makefile` makes a list of names lower case with the command `tr`, and owlmake
 does not run a command while it writes the file (#1128).
 
-That is the only line in the way. With the names written out in lower case in a copy, owlmake writes the file, and
-the copy is still being built.
+That is the only line in the way. In a copy where the names stand in lower case, owlmake wrote the
+file (120 lines), and the checks and the release passed from it alone. Of the files of the release,
+66 have the same bytes, and the 3 others are a table (a) and the report (g). `make` also wrote the
+two plugins of ROBOT, `kgcl.jar` and `sssom.jar`, whose commands owlmake has itself.
 
 ### HANCESTRO (`EBISPOT/hancestro` at `21cab556`)
 
