@@ -25,3 +25,6 @@
 1.6 1.6.1 1.7|graph-labels.json|robot convert -i graph-labels.ofn -o graph-labels.json
 1.6 1.6.1 1.7|graph-unnamed.json|robot convert -i graph-unnamed.ofn -o graph-unnamed.json
 1.6 1.6.1 1.7|graph-inverse.json|robot convert -i graph-inverse.ofn -o graph-inverse.json
+1.6 1.6.1 1.7|manchester-annotations.omn|robot convert -i manchester-annotations.ofn -o manchester-annotations.omn
+1.6 1.6.1 1.7|manchester-inverse.omn|robot convert -i manchester-inverse.ofn -o manchester-inverse.omn
+1.6 1.6.1 1.7|manchester-individuals.omn|owltools manchester-individuals.ofn -o -f omn manchester-individuals.omn

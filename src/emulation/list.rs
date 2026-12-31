@@ -89,6 +89,12 @@ behaviours! {
     GraphRefusesUnnamedIndividuals("Unnamed individuals and inverse properties, in OBO Graphs JSON"): Fault(Refuses), Robot, EVERY;
         "Refuses an ontology that has an axiom or itself annotated with an unnamed individual, or that states the domain or the range of an inverse property.";
         "Writes the individual's node id as the value, and says that it leaves the domain or the range out.";
+    ManchesterLosesAnnotations("Annotations of some axioms, in Manchester syntax"): Fault(Loses), Robot, EVERY;
+        "Leaves out what annotates the definition of a datatype, a disjoint union, that two properties are inverse, and what is above an annotation property, its domain and its range.";
+        "Writes it, ahead of the item it annotates.";
+    ManchesterFramesAnInverse("The inverse of an inverse property, in Manchester syntax"): Fault(Invalid), Robot, EVERY;
+        "States that R is the inverse of `inverse (S)` in a frame of `inverse (S)` too, which no reader of the syntax takes.";
+        "States it in the frame of R.";
     XmlDeclaresAnyPrefix("Prefixes XML cannot declare, in RDF/XML"): Fault(Invalid), Robot, EVERY;
         "Declares every prefix of the ontology, also `1n` or an `xml` of another namespace, and no XML reader takes the file.";
         "Leaves such a prefix out, and makes another where a property needs one.";
@@ -156,6 +162,9 @@ behaviours! {
     SubsetsStateOtherRelations("How the classes of a subset are related, in `ontology-release-runner`"): Fault(Changes), Owltools, EVERY;
         "Leaves a class below nothing where the classes it is below are below each other, and writes `R some X` for `R only X` and for `R max 1 X`.";
         "Writes the class below each of them, `R only X` as it is, and nothing for `R max 1 X`, as `--extract-ontology-subset` does.";
+    OwltoolsManchesterPairsIndividuals("Individuals that are the same or different, in Manchester syntax of `owltools`"): Fault(Loses), Owltools, EVERY;
+        "Leaves out what annotates that two are the same or different, and states that three are the same as three statements about two.";
+        "Writes each statement as it is, with its annotations.";
 
     // SSSOM-Java.
     DirectEquivalenceIsLost("`sssom:inject --direct` with a mapping of `owl:equivalentClass`"): Fault(Loses), SssomJava, EVERY;

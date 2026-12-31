@@ -19,7 +19,7 @@ the version of a vocabulary. The releases are those of the ODK whose tool does i
 release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
 release before 1.5 has what 1.5 has.
 
-The list has 74 entries, 44 faults and 30 conventions.
+The list has 77 entries, 47 faults and 30 conventions.
 
 ## ROBOT
 
@@ -92,6 +92,20 @@ The list has 74 entries, 44 faults and 30 conventions.
 
 - The tool: Refuses an ontology that has an axiom or itself annotated with an unnamed individual, or that states the domain or the range of an inverse property.
 - owlmake: Writes the individual's node id as the value, and says that it leaves the domain or the range out.
+
+### Annotations of some axioms, in Manchester syntax
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves out what annotates the definition of a datatype, a disjoint union, that two properties are inverse, and what is above an annotation property, its domain and its range.
+- owlmake: Writes it, ahead of the item it annotates.
+
+### The inverse of an inverse property, in Manchester syntax
+
+*fault: writes an invalid file; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: States that R is the inverse of `inverse (S)` in a frame of `inverse (S)` too, which no reader of the syntax takes.
+- owlmake: States it in the frame of R.
 
 ### Prefixes XML cannot declare, in RDF/XML
 
@@ -243,6 +257,13 @@ The list has 74 entries, 44 faults and 30 conventions.
 
 - The tool: Leaves a class below nothing where the classes it is below are below each other, and writes `R some X` for `R only X` and for `R max 1 X`.
 - owlmake: Writes the class below each of them, `R only X` as it is, and nothing for `R max 1 X`, as `--extract-ontology-subset` does.
+
+### Individuals that are the same or different, in Manchester syntax of `owltools`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves out what annotates that two are the same or different, and states that three are the same as three statements about two.
+- owlmake: Writes each statement as it is, with its annotations.
 
 ## SSSOM-Java (`sssom-cli` and the `sssom:` commands of ROBOT)
 

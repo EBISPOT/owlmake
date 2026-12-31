@@ -111,6 +111,34 @@ fn nothing_emulated_has_none_of_the_faults() {
     assert!(wrong.is_empty(), "not the correct result:\n{}", wrong.join("\n"));
 }
 
+/// What is written in Manchester syntax without emulation reads back as
+/// the ontology it was written of, each statement with its annotations.
+#[test]
+fn what_nothing_emulated_writes_reads_back() {
+    let axioms = |of: &Path| {
+        let out = scratch::dir().join("emulation-read-back.ofn");
+        let ran = Command::new(env!("CARGO_BIN_EXE_om")).args(["convert", "-i"]).arg(of).arg("-o").arg(&out).output().unwrap();
+        assert!(ran.status.success(), "{}: {}", of.display(), String::from_utf8_lossy(&ran.stderr));
+        // A document of these syntaxes declares the entities of the vocabulary it uses.
+        let of_the_vocabulary = ["(AnnotationProperty(rdfs:", "(Datatype(rdf:"];
+        let is_an_axiom = |line: &&str| {
+            line.starts_with(|c: char| c.is_ascii_uppercase())
+                && !line.starts_with("Prefix(")
+                && !of_the_vocabulary.iter().any(|entity| line.contains(entity))
+        };
+        let document = std::fs::read_to_string(out).unwrap();
+        document.lines().filter(is_an_axiom).map(String::from).collect::<Vec<_>>()
+    };
+    for file in [
+        "manchester-annotations.omn",
+        "manchester-inverse.omn",
+        "manchester-individuals.omn",
+    ] {
+        let input = fixture().join("inputs").join(file).with_extension("ofn");
+        assert_eq!(axioms(&fixture().join("owlmake").join(file)), axioms(&input), "{file}");
+    }
+}
+
 /// What a format has no place for is named: how many axioms of which kind, and the first.
 #[test]
 fn what_a_format_has_no_place_for_is_named() {

@@ -8891,7 +8891,7 @@ fn an_axiom_of_one_member_is_in_every_document_written_of_it() {
     for ext in ["ofn", "owl", "ttl", "owx", "omn", "obo"] {
         let out = tmp(&format!("of-one-by-owltools.{ext}"));
         let mut expected = stated.clone();
-        if ["owl", "ttl", "omn"].contains(&ext) {
+        if ["owl", "ttl"].contains(&ext) {
             // Here no difference of named individuals has annotations, however many there are.
             let noted = expected.iter_mut().filter(|a| a.starts_with("DifferentIndividuals"));
             noted.for_each(|a| *a = a.replace("Annotation(rdfs:comment \"noted\") ", ""));
@@ -21378,10 +21378,16 @@ fn owltools_tells_a_plain_literal_from_a_string() {
 /// What `owltools` writes with `args`, run in `tests/fixtures/FOLDER`, the name of the
 /// file it writes being the last of them.
 fn owltools_in(folder: &str, args: &[&str]) -> String {
+    owltools_as(&[], folder, args)
+}
+
+/// The same with `emulated`, the release the run follows, ahead of the command.
+fn owltools_as(emulated: &[&str], folder: &str, args: &[&str]) -> String {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(folder);
     let out = tmp(&format!("{folder}-{}", args.last().unwrap()));
     let run = bin()
         .current_dir(fixtures)
+        .args(emulated)
         .arg("owltools")
         .args(&args[..args.len() - 1])
         .arg(&out)
@@ -21575,14 +21581,14 @@ fn owltools_refuses_an_output_without_a_file_and_an_unknown_option() {
     }
 }
 
-/// In Manchester syntax `owltools` states a sameness of any size and a difference of
-/// two individuals in the frame of each, has no place for a general class axiom or for
+/// In Manchester syntax the `owltools` of a build that follows ODK 1.7 states a sameness of
+/// any size and a difference of two individuals in the frame of each, has no place for a general class axiom or for
 /// what annotates a declaration, a sameness or a difference, and declares no default
 /// prefix. The file is the real `owltools`'s (`owltools FILE -o -f omn OUT`).
 #[test]
 fn owltools_writes_manchester_syntax_in_its_own_profile() {
     assert_eq!(
-        owltools_in("owltools-profile", &["manchester.ofn", "-o", "-f", "omn", "manchester.owltools.omn"]),
+        owltools_as(&ODK_1_7, "owltools-profile", &["manchester.ofn", "-o", "-f", "omn", "manchester.owltools.omn"]),
         fixture_in("owltools-profile", "manchester.owltools.omn")
     );
 }
