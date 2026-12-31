@@ -708,9 +708,10 @@ struct Reader<'a> {
     /// Whether a `REDUCED` one is answered on its own.
     reduced_apart: bool,
     /// For a variable that a part binds in some of its solutions, the mark that says of
-    /// each whether it does, where a part after it reads the variable too. One that the second
-    /// side of a join binds in some, and the first side reads, has a mark of its own
-    /// ([`of_the_second`]).
+    /// each whether it does, where a part after it reads the variable too. A variable has a mark
+    /// for each part that reads it ([`at_the_join`]), one for the `OPTIONAL` that binds it
+    /// ([`of_a_match`]), and one for the second side of a join that binds it in some
+    /// ([`of_the_second`]). Under its own name it has the first of them.
     told: HashMap<String, String>,
     /// Whether the order of the solutions is asked for. A pattern without a known one is
     /// not read then.
@@ -2341,7 +2342,11 @@ fn join_key(a: &Op, b: &Op, bound: &Bindings, before: &Before) -> Option<Key> {
 /// has it, or that is not known.
 fn open_key(a: &Op, b: &Op, bound: &Bindings, before: &Before) -> Option<Key> {
     let Before::Parts(before) = before else { return None };
-    if bound.asked.q.tables.is_some() {
+    let usage = Usage::of(b);
+    let (sides, firm) = (usage.visible(), usage.fixed);
+    // The solutions are asked for only where some may lack a variable the two share.
+    let may_lack = |v: &String| bound.maybe.contains(v) || bound.fixed.contains(v) && !firm.contains(v);
+    if bound.asked.q.tables.is_some() || !sides.iter().any(may_lack) {
         return None;
     }
     let left: Vec<Op> = before.iter().chain([a]).cloned().collect();
@@ -2355,7 +2360,7 @@ fn open_key(a: &Op, b: &Op, bound: &Bindings, before: &Before) -> Option<Key> {
             shared.next().filter(|_| shared.next().is_none())?
         }
     };
-    let (certain, firm) = (bound.fixed.contains(&v), Usage::of(b).fixed.contains(&v));
+    let (certain, firm) = (bound.fixed.contains(&v), firm.contains(&v));
     if certain && firm {
         return None;
     }
