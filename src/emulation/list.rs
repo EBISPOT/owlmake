@@ -179,6 +179,9 @@ behaviours! {
     QueryTakesAnyLanguage("`STRLANG()` with a text that is no language tag, in a query"): Fault(Invalid), Robot, EVERY;
         "Writes the text as the tag, `\"a\"@x y`, which no reader of the answer takes.";
         "Gives nothing.";
+    QueryDistinctDropsWhatStandsBefore("A solution found twice before a `SELECT DISTINCT` subquery"): Fault(Loses), Robot, EVERY;
+        "Gives it once: with a class `:a` that has `:k \"x\"`, `?s a owl:Class { ?s :k ?k } UNION { ?s :k ?k } { SELECT DISTINCT ?n { ?m :n ?n } }` has one row for each `?n`.";
+        "Gives it twice, as SPARQL does: the subquery drops repeats of its own rows alone.";
     QueryComputesOtherValues("Values a query of ROBOT gets wrong"): Fault(Changes), Robot, EVERY;
         "`ROUND()` gives 9.2E18 for infinity and for any greater number, and 0 for `NaN`; `YEAR()` gives 44 for the year -44; `xsd:long(true)` is an `xsd:integer`; `SUBSTR(\"abc\", 0)` leaves the last character out.";
         "Gives the number rounded, the year with its sign, a value of the datatype that is asked for, and the text to its end.";

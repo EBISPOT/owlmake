@@ -16709,6 +16709,39 @@ fn assert_answers(folder: &str, document: &str, recorded: &str, release: &[&str]
     assert!(wrong.is_empty(), "{} differ\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// A build that emulates a release has a `DISTINCT` subquery drop what stands twice before it
+/// and is asked with it, and not what stands after it or beside an `OPTIONAL` that holds it.
+/// scripts/gen_query_answers_fixture.sh records the rows.
+#[test]
+fn a_distinct_subquery_drops_what_stands_twice_before_it_under_emulation() {
+    assert_answers("query-distinct", "classes.ttl", "answers.out", &ODK_1_7, false, false);
+}
+
+/// A solution that a path gives twice stands twice beside a `DISTINCT` subquery, which drops
+/// repeats of its own rows alone.
+#[test]
+fn a_distinct_subquery_keeps_what_stands_twice_beside_it() {
+    let document = tmp("twice-beside-a-distinct.ttl");
+    let prefixes = "@prefix : <http://ex/> .\n@prefix owl: <http://www.w3.org/2002/07/owl#> .\n";
+    let classes = ":a a owl:Class ; :p \"x\" ; :q \"x\" .\n:b a owl:Class ; :p \"y\" ; :q \"z\" .\n";
+    let declared = "<http://ex/o> a owl:Ontology . :p a owl:AnnotationProperty . :q a owl:AnnotationProperty .\n";
+    std::fs::write(&document, format!("{prefixes}{declared}{classes}")).unwrap();
+    let (asked, written) = (tmp("twice-beside-a-distinct.rq"), tmp("twice-beside-a-distinct.tsv"));
+    for (pattern, rows) in [
+        ("?s :p|:q ?v", 4),
+        ("?s :p|:q ?v { SELECT DISTINCT ?k { ?m :p ?k } }", 8),
+        ("?s :p|:q ?v OPTIONAL { { SELECT DISTINCT ?k { ?m :p ?k } } }", 8),
+        ("?s :p ?v { SELECT DISTINCT ?k { ?m :p|:q ?k } }", 6),
+        ("?s :p|:q ?v { SELECT DISTINCT ?k { ?m :p|:q ?k } }", 12),
+    ] {
+        std::fs::write(&asked, format!("PREFIX : <http://ex/>\nSELECT * {{ {pattern} }}\n")).unwrap();
+        let out = bin().args(["query", "-i"]).arg(&document).arg("--query").args([&asked, &written]).output().unwrap();
+        assert!(out.status.success(), "{pattern}\n{}", String::from_utf8_lossy(&out.stderr));
+        let given = std::fs::read_to_string(&written).unwrap();
+        assert_eq!(given.lines().count() - 1, rows, "{pattern}\n{given}");
+    }
+}
+
 /// Which terms of two sides of a query join. A side that is looked up in the graph finds
 /// the literals of a number's value and a language tag in any letters, and has the term it
 /// was looked up by. Two sides that are compared, as two `VALUES` blocks, a subquery with

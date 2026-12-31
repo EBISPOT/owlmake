@@ -408,9 +408,11 @@ fn in_order(asked: &Asked, pattern: GraphPattern) -> Result<Option<Solutions>> {
     drop((placed, ends));
     // A `DISTINCT` subquery gives one solution for all that differ in what it hides
     // alone.
-    if select.by_value && !select.told_by.is_empty() {
-        // A pattern that finds `2.5` and `2.50` gives a solution twice, and one in the
-        // subquery reads as one after it. The engine drops the first alone.
+    let repeat = select.by_value || select.beside.iter().any(|path| places.several.contains(path));
+    if repeat && !select.told_by.is_empty() {
+        // A pattern that finds `2.5` and `2.50` gives a solution twice, and so does a path
+        // that leads to a node in two ways. One in the subquery reads as one beside it. The
+        // engine drops the first alone.
         let mut seen = Seen::default();
         if !found.rows().all(|row| seen.is_new(row)) {
             return Ok(None);
@@ -452,6 +454,8 @@ struct Select {
     plan: Plan,
     /// Whether [`by_value::matters`] for it.
     by_value: bool,
+    /// The paths that stand in no `DISTINCT` subquery, and whose repeats none drops.
+    beside: Vec<PropertyPathExpression>,
 }
 
 /// The solutions that a `REDUCED` subquery leaves out: each that is as the one before it.
@@ -516,11 +520,21 @@ impl Select {
         let op = merge_blocks(place_equalities(placed));
         let told = Rc::new(reader.told);
         let nothing = Before::Parts(Vec::new());
-        let mut bound = Bindings { fixed: Vars::new(), maybe: Vars::new(), told, asked, before: nothing };
+        let mut bound =
+            Bindings { fixed: Vars::new(), maybe: Vars::new(), told: told.clone(), asked, before: nothing };
         let plan = plan(&op, &mut bound)?;
         let every: Vec<String> = reader.variables.iter().map(|v| v.as_str().to_string()).collect();
-        let tells = |hides: &Vars| (0..every.len()).filter(|&at| !hides.contains(&every[at])).collect();
-        let told_by = reader.distinct.iter().map(tells).collect();
+        let mut aheads: Vec<Ahead> = Vec::new();
+        if Behaviour::QueryDistinctDropsWhatStandsBefore.is_reproduced() {
+            Ahead::default().of_distincts(&op, &told, &mut aheads);
+        }
+        if aheads.len() != reader.distinct.len() {
+            aheads = vec![Ahead::default(); reader.distinct.len()];
+        }
+        let tells = |(hides, ahead): (&Vars, &Ahead)| {
+            (0..every.len()).filter(|&at| !hides.contains(&every[at]) && !ahead.hidden.contains(&every[at])).collect()
+        };
+        let told_by = reader.distinct.iter().zip(&aheads).map(tells).collect();
         let reduced = match &reader.reduced {
             Some(hides) => Some(match up_to_reduced(&op)? {
                 UpToReduced { last: true, .. } => {
@@ -537,8 +551,10 @@ impl Select {
             None => inner,
         };
         let every_variable = GraphPattern::Project { inner: Box::new(inner), variables: reader.variables };
+        let mut beside = beside_a_distinct(&op);
+        beside.retain(|path| !aheads.iter().all(|ahead| ahead.paths.contains(path)));
         Some((
-            Select { columns, others, told_by, reduced, repeats, offset, limit, plan, by_value: matching },
+            Select { columns, others, told_by, reduced, repeats, offset, limit, plan, by_value: matching, beside },
             every_variable,
         ))
     }
@@ -681,6 +697,8 @@ fn ground(term: &Term) -> Option<GroundTerm> {
 
 /// What the name of a variable that a [`Reader`] adds to a pattern begins with.
 const MARK: &str = "_mark";
+/// What the name of a variable begins with that stands for a blank node of a pattern.
+const OF_A_NODE: &str = "_blank";
 
 /// Reads a pattern into an [`Op`], and rewrites it to show what the order needs:
 /// a blank node as a variable, and the side of a union or the row of a table a
@@ -1025,7 +1043,7 @@ impl Reader<'_> {
     /// A blank node of a pattern stands for any node, as a variable does.
     fn term(&mut self, term: TermPattern) -> TermPattern {
         let variable = match term {
-            TermPattern::BlankNode(b) => Variable::new_unchecked(format!("_blank{}", b.as_str())),
+            TermPattern::BlankNode(b) => Variable::new_unchecked(format!("{OF_A_NODE}{}", b.as_str())),
             TermPattern::Variable(v) => v,
             other => return other,
         };
@@ -1457,24 +1475,108 @@ fn then(a: Op, b: Op) -> Op {
     }
 }
 
+/// The parts directly under `op`.
+fn parts_of(op: &Op) -> Vec<&Op> {
+    match op {
+        Op::Unit | Op::Block(_) | Op::Path(..) | Op::Table(..) | Op::Subquery(_) => Vec::new(),
+        Op::Sequence(parts) => parts.iter().collect(),
+        Op::Join(a, b) | Op::Conditional(a, b) | Op::LeftJoin(a, b, _) | Op::Union(a, b, _) | Op::Minus(a, b, _) => {
+            vec![&**a, &**b]
+        }
+        Op::OneOf(_, parts) => parts.iter().map(|(_, part)| part).collect(),
+        Op::Filter(_, inner)
+        | Op::Extend(inner, ..)
+        | Op::Assign(_, inner, _)
+        | Op::Graph(_, inner)
+        | Op::Shown(_, inner, _) => vec![&**inner],
+    }
+}
+
 /// Whether `is` says so of `op` or of a part of it.
 fn some_part(op: &Op, is: &impl Fn(&Op) -> bool) -> bool {
-    is(op)
-        || match op {
-            Op::Unit | Op::Block(_) | Op::Path(..) | Op::Table(..) | Op::Subquery(_) => false,
-            Op::Sequence(parts) => parts.iter().any(|part| some_part(part, is)),
-            Op::Join(a, b)
-            | Op::Conditional(a, b)
-            | Op::LeftJoin(a, b, _)
-            | Op::Union(a, b, _)
-            | Op::Minus(a, b, _) => some_part(a, is) || some_part(b, is),
-            Op::OneOf(_, parts) => parts.iter().any(|(_, part)| some_part(part, is)),
-            Op::Filter(_, inner)
-            | Op::Extend(inner, ..)
-            | Op::Assign(_, inner, _)
-            | Op::Graph(_, inner)
-            | Op::Shown(_, inner, _) => some_part(inner, is),
+    is(op) || parts_of(op).into_iter().any(|part| some_part(part, is))
+}
+
+/// The paths of `op` that stand in no `DISTINCT` subquery, which drops what it finds again.
+fn beside_a_distinct(op: &Op) -> Vec<PropertyPathExpression> {
+    match op {
+        Op::Path(_, path, ..) => vec![path.clone()],
+        Op::Shown(_, _, Repeats::Dropped) => Vec::new(),
+        op => parts_of(op).into_iter().flat_map(beside_a_distinct).collect(),
+    }
+}
+
+/// What stands before a `DISTINCT` subquery that is asked for all of the solutions so far, in
+/// a build that has it drop the repeats of those as well
+/// ([`Behaviour::QueryDistinctDropsWhatStandsBefore`]).
+#[derive(Clone, Default)]
+struct Ahead {
+    /// The variables in it that no solution shows: the marks of its unions and tables, those
+    /// that say what it had bound for its own parts and for the subquery ([`Reader::told`]),
+    /// and what its subqueries hide.
+    hidden: Vars,
+    paths: Vec<PropertyPathExpression>,
+}
+
+impl Ahead {
+    /// Add to `found` what stands before each `DISTINCT` subquery of `op`, which this stands
+    /// before.
+    fn of_distincts(&self, op: &Op, told: &HashMap<String, String>, found: &mut Vec<Ahead>) {
+        let nothing = Ahead::default();
+        match op {
+            Op::Shown(_, inner, repeats) => {
+                self.of_distincts(inner, told, found);
+                if *repeats == Repeats::Dropped {
+                    let mut before = self.clone();
+                    before.add_told(op, told);
+                    found.push(before);
+                }
+            }
+            Op::Sequence(parts) => {
+                let mut before = self.clone();
+                for part in parts {
+                    before.of_distincts(part, told, found);
+                    before.add(part, told);
+                }
+            }
+            // The second side is asked on its own, or anew for each solution of the first.
+            Op::Join(a, b) | Op::LeftJoin(a, b, _) | Op::Conditional(a, b) => {
+                self.of_distincts(a, told, found);
+                nothing.of_distincts(b, told, found);
+            }
+            Op::Filter(_, inner) | Op::Extend(inner, ..) | Op::Assign(_, inner, _) | Op::Minus(inner, ..) => {
+                self.of_distincts(inner, told, found);
+            }
+            op => parts_of(op).into_iter().for_each(|part| nothing.of_distincts(part, told, found)),
         }
+    }
+
+    fn add(&mut self, op: &Op, told: &HashMap<String, String>) {
+        let mut names: Vec<String> = Vec::new();
+        match op {
+            Op::Block(patterns) => names.extend(vars_of(patterns)),
+            Op::Path(s, path, o, _) => {
+                names.extend([s, o].into_iter().filter_map(var));
+                self.paths.push(path.clone());
+            }
+            Op::Table(_, mark, _) | Op::Subquery(Subquery { mark, .. }) | Op::Union(_, _, mark) => {
+                names.push(mark.clone());
+            }
+            _ => {}
+        }
+        let nothing = Vars::new();
+        self.hidden.extend(names.into_iter().filter(|v| v.starts_with(OF_A_NODE) || !tells_repeats(v, &nothing)));
+        self.add_told(op, told);
+        parts_of(op).into_iter().for_each(|part| self.add(part, told));
+    }
+
+    /// Add the marks that say of each variable of `op` whether what stands before it binds it.
+    fn add_told(&mut self, op: &Op, told: &HashMap<String, String>) {
+        for v in Usage::of(op).visible() {
+            let marks = [at_the_join(&v, op), Some(of_the_second(&v, op))].into_iter().flatten();
+            self.hidden.extend(marks.filter_map(|name| told.get(&name)).cloned());
+        }
+    }
 }
 
 /// A join and an `OPTIONAL` ask their second side for each solution of the first,
@@ -2690,6 +2792,8 @@ struct Places<'a> {
     /// Where the place found last has that of a node a path reaches in several ways, and
     /// the places of them all.
     ways: Vec<(usize, Rc<[u32]>)>,
+    /// The paths that reached one in several.
+    several: FxHashSet<PropertyPathExpression>,
     /// How many times each solution with such a node was met. The path gives the solution
     /// once for each way.
     met: FxHashMap<(Vec<u32>, Vec<u32>), usize>,
@@ -2770,6 +2874,7 @@ impl<'a> Places<'a> {
             objects: Vec::new(),
             start: None,
             ways: Vec::new(),
+            several: Default::default(),
             met: Default::default(),
         }
     }
@@ -2895,6 +3000,7 @@ impl<'a> Places<'a> {
                 let graph = self.graphs.entry(at).or_insert_with(|| Places::new(q, Some(at)));
                 graph.of(inner, solution, place);
                 self.ways.append(&mut graph.ways);
+                self.several.extend(graph.several.drain());
             }
         }
     }
@@ -2938,9 +3044,17 @@ impl<'a> Places<'a> {
         }
         let ways = self.reached(path, from, true).ways.get(&to).map_or(1, |ways| ways.len());
         if ways > 1 {
-            self.ways.push((place.len(), (0..ways as u32).collect()));
+            self.in_several(path, place.len(), (0..ways as u32).collect());
         }
         place.push(0);
+    }
+
+    /// Note that `path` reaches the node whose place stands at `at` in several `ways`.
+    fn in_several(&mut self, path: &PropertyPathExpression, at: usize, ways: Rc<[u32]>) {
+        self.ways.push((at, ways));
+        if !self.several.contains(path) {
+            self.several.insert(path.clone());
+        }
     }
 
     /// Add the place of `end` among the nodes `path` reaches from `start`.
@@ -2954,7 +3068,9 @@ impl<'a> Places<'a> {
     ) {
         let reached = self.reached(path, start, forward);
         let (first, ways) = (reached.first.get(&end).copied(), reached.ways.get(&end).cloned());
-        self.ways.extend(ways.map(|ways| (place.len(), ways)));
+        if let Some(ways) = ways {
+            self.in_several(path, place.len(), ways);
+        }
         place.push(first.unwrap_or(NO_PLACE));
     }
 

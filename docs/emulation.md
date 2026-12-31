@@ -19,7 +19,7 @@ the version of a vocabulary. The releases are those of the ODK whose tool does i
 release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
 release before 1.5 has what 1.5 has.
 
-The list has 124 entries, 92 faults and 32 conventions.
+The list has 125 entries, 93 faults and 32 conventions.
 
 ## ROBOT
 
@@ -302,6 +302,13 @@ The list has 124 entries, 92 faults and 32 conventions.
 
 - The tool: Writes the text as the tag, `"a"@x y`, which no reader of the answer takes.
 - owlmake: Gives nothing.
+
+### A solution found twice before a `SELECT DISTINCT` subquery
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Gives it once: with a class `:a` that has `:k "x"`, `?s a owl:Class { ?s :k ?k } UNION { ?s :k ?k } { SELECT DISTINCT ?n { ?m :n ?n } }` has one row for each `?n`.
+- owlmake: Gives it twice, as SPARQL does: the subquery drops repeats of its own rows alone.
 
 ### Values a query of ROBOT gets wrong
 
