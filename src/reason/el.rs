@@ -15,6 +15,7 @@
 //! Axioms outside OWL 2 EL (unions, complements, cardinalities, universals)
 //! are ignored and reported via [`Reasoner::ignored`].
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 // Fast non-cryptographic hashing for the integer-keyed completion structures —
@@ -318,12 +319,16 @@ impl Reasoner {
     /// of those classes. With `impossible` the classes that contradict themselves are
     /// found, and a "not" asks about what it denies, as what is both is one of them.
     /// Without it no class is found to be below `owl:Nothing`.
-    pub(crate) fn classify_graph(model: &Model, restrictions: Vec<Restriction>, impossible: bool) -> Reasoner {
+    ///
+    /// A `model` that is handed over is freed before the links are worked out, which on a
+    /// large ontology need the memory it takes.
+    pub(crate) fn classify_graph(model: Cow<'_, Model>, restrictions: Vec<Restriction>, impossible: bool) -> Reasoner {
         let _mem_guard = spawn_mem_watchdog();
         let _unions = eliminate_unions(true);
         let t0 = crate::time::Instant::now();
         let timing = std::env::var_os("OWLMAKE_TIMING").is_some();
-        let b = Self::normalize(model, &[], Some((restrictions, impossible)), t0, timing);
+        let b = Self::normalize(&model, &[], Some((restrictions, impossible)), t0, timing);
+        drop(model);
         b.finish(true, timing, t0)
     }
 
@@ -619,13 +624,20 @@ impl Reasoner {
                 continue;
             }
             let Some(x_iri) = &self.class_iri[*x as usize] else { continue };
+            // Most links have several ways to them, so each is written out once here.
+            let mut ds: Vec<CId> = Vec::new();
+            let mut most = 1 << 16;
             for &y in ys {
-                for &d in &self.state.s[y as usize] {
-                    if self.names_class(d) {
-                        out.push((x_iri.clone(), r_iri.clone(), self.class_iri[d as usize].clone().unwrap()));
-                    }
+                ds.extend(self.state.s[y as usize].iter().copied().filter(|&d| self.names_class(d)));
+                if ds.len() > most {
+                    ds.sort_unstable();
+                    ds.dedup();
+                    most = most.max(2 * ds.len());
                 }
             }
+            ds.sort_unstable();
+            ds.dedup();
+            out.extend(ds.iter().map(|&d| (x_iri.clone(), r_iri.clone(), self.class_iri[d as usize].clone().unwrap())));
         }
         out.sort();
         out.dedup();

@@ -35,7 +35,7 @@ const TARGETS: &[(&str, &str)] = &[
 ];
 
 /// Programs of the ODK's image that a repository's instructions name and `om` has nothing for.
-const NOT_HERE: &[&str] = &["relation-graph", "riot", "Konclude", "souffle", "cogs", "jfl", "rdftab", "gh", "python3"];
+const NOT_HERE: &[&str] = &["riot", "Konclude", "souffle", "cogs", "jfl", "rdftab", "gh", "python3"];
 
 /// Command lines written for the ODK that a command of `om` stands for, beside the programs a
 /// step is served, with what there is to know.
@@ -68,7 +68,7 @@ fn limits(program: &str) -> Option<String> {
         "runoak" => only(runoak::COMMANDS),
         "semsql" => only(&[semsql::COMMAND]),
         "sssom" => Some(format!("all but its {}", crate::sssom::cli::NOT_RUN.join(", "))),
-        "sssom-cli" | "owltools" | release_runner::NAME => Some("not every option: one it has not is refused by name".into()),
+        "sssom-cli" | "owltools" | "relation-graph" | "j2" | release_runner::NAME => Some("not every option: one it has not is refused by name".into()),
         _ => None,
     }
 }

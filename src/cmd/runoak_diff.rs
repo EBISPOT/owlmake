@@ -233,6 +233,13 @@ struct Change {
     fields: Vec<(&'static str, String)>,
 }
 
+/// The UUID of what `content` was given.
+pub(super) fn uuid_of(content: sha1::Sha1) -> String {
+    use sha1::Digest;
+    let s: String = content.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    format!("{}-{}-4{}-8{}-{}", &s[0..8], &s[8..12], &s[13..16], &s[17..20], &s[20..32])
+}
+
 impl Change {
     fn field(&self, name: &str) -> &str {
         self.fields.iter().find(|(f, _)| *f == name).map(|(_, v)| v.as_str()).unwrap_or("None")
@@ -258,8 +265,7 @@ impl Change {
             h.update([2u8]);
             h.update(v.as_bytes());
         }
-        let s: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
-        format!("uuid:{}-{}-4{}-8{}-{}", &s[0..8], &s[8..12], &s[13..16], &s[17..20], &s[20..32])
+        format!("uuid:{}", uuid_of(h))
     }
 }
 

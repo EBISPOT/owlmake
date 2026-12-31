@@ -14,7 +14,8 @@
 //!   own subclass.
 //!
 //! It is the graph `om ubergraph` makes ([`crate::ubergraph::edges`]), in CURIEs. In a
-//! build that follows ODK 1.6, or one before it, it is made from fewer axioms ([`followed`]).
+//! build that follows ODK 1.6, or one before it, it is made from fewer axioms
+//! ([`followed`](crate::ubergraph::edges::followed)).
 //!
 //! Rows are written in sorted order, so the file — and the database built from
 //! it — is the same bytes for the same input.
@@ -23,11 +24,6 @@ use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use horned_owl::model::{AnnotatedComponent, Class, ClassExpression, Component, DeclareClass, RcStr};
-use horned_owl::visitor::immutable::{Visit, Walk};
-
-use crate::model::Model;
-use crate::emulation::Behaviour;
 
 /// The OBO namespace, whose terms are written with their own prefix.
 const OBO_NS: &str = "http://purl.obolibrary.org/obo/";
@@ -71,44 +67,11 @@ fn prefix_map(prefixes: &[(String, String)]) -> Vec<(String, String)> {
     map
 }
 
-/// Whether `component` has an `only` or an at-most restriction in it.
-fn holds_a_limit(component: &Component<RcStr>) -> bool {
-    struct Limits(bool);
-    impl Visit<RcStr> for Limits {
-        fn visit_class_expression(&mut self, ce: &ClassExpression<RcStr>) {
-            self.0 |= matches!(ce, ClassExpression::ObjectAllValuesFrom { .. } | ClassExpression::ObjectMaxCardinality { .. });
-        }
-    }
-    let mut walk = Walk::new(Limits(false));
-    walk.component(component);
-    walk.into_visit().0
-}
-
-/// `model` with the axioms the graph follows. An axiom it passes over it passes over
-/// whole, and the classes that one names are classes of the ontology all the same.
-fn followed(mut model: Model) -> Model {
-    if !Behaviour::RelationGraphPassesOverLimits.is_reproduced() {
-        return model;
-    }
-    let is_followed = |component: &Component<RcStr>| {
-        !matches!(component, Component::ObjectPropertyRange(_)) && !holds_a_limit(component)
-    };
-    let (mut kept, passed_over): (Vec<_>, Vec<_>) = model.ont.into_iter().partition(|ac| is_followed(&ac.component));
-    let named = passed_over.iter().flat_map(|ac| crate::sig::typed_signature(&ac.component));
-    let classes = named.filter(|(kind, _)| *kind == crate::sig::kind::CLASS).map(|(_, iri)| iri);
-    kept.extend(classes.map(|iri| AnnotatedComponent {
-        component: Component::DeclareClass(DeclareClass(Class(model.build.iri(iri)))),
-        ann: Default::default(),
-    }));
-    model.ont = kept.into_iter().collect();
-    model
-}
-
 /// Write the relation graph of `min_owl` to `out`.
 pub fn write_tsv(min_owl: &Path, prefixes: &[(String, String)], out: &Path) -> Result<()> {
     use crate::ubergraph::edges;
     let ranked = prefix_map(prefixes);
-    let model = followed(crate::io::load(min_owl)?);
+    let model = edges::followed(crate::io::load(min_owl)?);
     let graph = edges::redundant_graph(&model, &edges::classify(&model, false), &HashSet::new());
     let rows: BTreeSet<String> = graph
         .iter()

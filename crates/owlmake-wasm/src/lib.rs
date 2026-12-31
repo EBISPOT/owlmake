@@ -349,7 +349,7 @@ impl MappingSet {
             "tsv" | "sssom" => sssom_io::read_table(text, '\t', None),
             "csv" => sssom_io::read_table(text, ',', None),
             "json" => sssom_io::read_json(text),
-            "obographs" => sssom_io::parse_obographs_json(text, None),
+            "obographs" => sssom_io::parse_obographs_json(text, None, &[]),
             "alignment" | "xml" => sssom_io::parse_alignment_xml(text),
             other => return Err(JsError::new(&format!("unknown sssom input format: {other}"))),
         }

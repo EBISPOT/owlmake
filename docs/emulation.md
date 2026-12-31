@@ -19,7 +19,7 @@ the version of a vocabulary. The releases are those of the ODK whose tool does i
 release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
 release before 1.5 has what 1.5 has.
 
-The list has 120 entries, 90 faults and 30 conventions.
+The list has 123 entries, 92 faults and 31 conventions.
 
 ## ROBOT
 
@@ -793,9 +793,32 @@ The list has 120 entries, 90 faults and 30 conventions.
 - The tool: Writes a row as often as its tables have it.
 - owlmake: Writes it once.
 
-## Semantic SQL
+## OAK (`runoak`)
 
-### Relations in an ontology database
+### How many terms the object of a relation is mapped to, in `runoak diff-via-mappings`
+
+*fault: changes what is said; ODK 1.6, 1.7*
+
+- The tool: Says it of the object by the count of the terms the subject is mapped to, and of the first comparison of a relation not at all.
+- owlmake: Counts the terms the object is mapped to.
+
+### The mappings `runoak statistics` counts by predicate
+
+*fault: loses a statement; ODK 1.6, 1.7*
+
+- The tool: Counts those to a text alone, so a `skos:exactMatch` to a term counts as none.
+- owlmake: Counts those to a term as well.
+
+### The user in `runoak statistics`
+
+*convention; ODK 1.6, 1.7*
+
+- The tool: Writes `acted_on_behalf_of: root`, the user of the ODK's image.
+- owlmake: Names no user, so the report is the same whoever runs it.
+
+## relation-graph, which `semsql` runs too
+
+### What a range, an `only` or an at-most restriction leads to
 
 *fault: loses a statement; ODK 1.6*
 
