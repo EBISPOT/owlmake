@@ -122,6 +122,12 @@ behaviours! {
     AxiomAnnotationTakesThreeValues("The values of `annotate --axiom-annotation`"): Fault(Refuses), Robot, EVERY;
         "Asks for three, and reads those of all the options together as pairs of a property and a value. A single annotation cannot be given.";
         "Asks for two, a property and a value, and takes a third as well.";
+    RenameReplacesABaseAnywhere("An address that holds a base twice, in `rename --prefix-mappings`"): Fault(Changes), Robot, EVERY;
+        "Puts the new base in the place of the old one wherever the address has it.";
+        "Puts it at the start of the address, and leaves the rest.";
+    RepairStopsAtAnObsoleteTerm("A term replaced by one that is obsolete itself, in `repair`"): Fault(Changes), Robot, EVERY;
+        "Has the obsolete replacement used in the place of the term.";
+        "Goes on to what replaces that one, until a term is not obsolete. Where there is none, it says so and leaves the term where it is used.";
     UpdateDropsPrefixes("Prefixes after `query --update`"): Convention, Robot, &[V1_6];
         "Writes only the prefixes a name of the updated ontology uses.";
         "Keeps the prefixes of the document.";

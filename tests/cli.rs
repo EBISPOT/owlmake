@@ -15751,8 +15751,8 @@ fn owltools_makes_the_view_of_an_ontology_over_a_property() {
 }
 
 /// `repair` gives every reference to a deprecated entity with a replacement
-/// that replacement, all at once, so a replacement that is itself deprecated is
-/// not followed. A class keeps its own axioms and an object property the axioms
+/// that replacement, all at once, and where ODK 1.7 is emulated a replacement that
+/// is itself deprecated is not followed. A class keeps its own axioms and an object property the axioms
 /// about it; any other entity keeps only its declarations and its annotation
 /// assertions, and those of the properties `-a` and `-A` name move too. A
 /// replacement is an IRI or a CURIE written as text. With
@@ -15779,7 +15779,7 @@ fn repair_migrates_references_to_deprecated_entities_as_robot_does() {
     ] {
         let out = tmp(&format!("repaired-{expected}"));
         let run =
-            bin().args(["repair", "-i"]).arg(robot_fixture(src)).args(&args).arg("-o").arg(&out).output().unwrap();
+            bin().args(ODK_1_7).args(["repair", "-i"]).arg(robot_fixture(src)).args(&args).arg("-o").arg(&out).output().unwrap();
         assert!(run.status.success(), "{expected}: {}", String::from_utf8_lossy(&run.stderr));
         assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text(expected), "{expected}");
         let _ = std::fs::remove_file(&out);

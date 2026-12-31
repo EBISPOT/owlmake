@@ -3707,7 +3707,7 @@ def rename(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = N
     mappings: (--mappings / -m) A table of `old`, `new` and optional `label` columns under a header row: TSV for a `.tsv` or `.txt` file, CSV for a `.csv` one
     allow_missing_entities: (--allow-missing-entities / -M) Allow mappings for entities that do not appear in the ontology (default false). `<bool>`
     allow_duplicates: (--allow-duplicates / -d) Allow two or more rows of the `--mappings` table to give the same new IRI (default false). `<bool>`
-    prefix_mappings: (--prefix-mappings / -r) A table of `old base`, `new base` columns under a header row: every entity whose IRI starts with an old base gets the IRI with each occurrence of that base replaced by the new one
+    prefix_mappings: (--prefix-mappings / -r) A table of `old base`, `new base` columns under a header row: every entity whose IRI starts with an old base gets the IRI that starts with the new one in its place
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -3754,7 +3754,7 @@ def _chain_rename(self, *, input: Optional[StrOrPath] = None, output: Optional[S
     mappings: (--mappings / -m) A table of `old`, `new` and optional `label` columns under a header row: TSV for a `.tsv` or `.txt` file, CSV for a `.csv` one
     allow_missing_entities: (--allow-missing-entities / -M) Allow mappings for entities that do not appear in the ontology (default false). `<bool>`
     allow_duplicates: (--allow-duplicates / -d) Allow two or more rows of the `--mappings` table to give the same new IRI (default false). `<bool>`
-    prefix_mappings: (--prefix-mappings / -r) A table of `old base`, `new base` columns under a header row: every entity whose IRI starts with an old base gets the IRI with each occurrence of that base replaced by the new one
+    prefix_mappings: (--prefix-mappings / -r) A table of `old base`, `new base` columns under a header row: every entity whose IRI starts with an old base gets the IRI that starts with the new one in its place
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs

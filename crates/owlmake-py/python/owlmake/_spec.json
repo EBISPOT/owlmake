@@ -15181,7 +15181,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "A table of `old base`, `new base` columns under a header row: every entity whose IRI starts with an old base gets the IRI with each occurrence of that base replaced by the new one"
+          "help": "A table of `old base`, `new base` columns under a header row: every entity whose IRI starts with an old base gets the IRI that starts with the new one in its place"
         },
         {
           "id": "input_iri",

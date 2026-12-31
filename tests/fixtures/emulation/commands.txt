@@ -37,6 +37,8 @@
 1.6 1.6.1 1.7|inferred-types.ofn|robot reason -i typed.ofn -r ELK --annotate-inferred-axioms true --axiom-generators "SubClass ClassAssertion" -o inferred-types.ofn
 1.6 1.6.1 1.7|inferred-equal.ofn|robot reason -i equal.ofn -r ELK --annotate-inferred-axioms true --axiom-generators "SubClass EquivalentClass" -o inferred-equal.ofn
 1.6 1.6.1 1.7|commented-new.ofn|robot annotate -i commented.ofn --axiom-annotation rdfs:comment new -o commented-new.ofn
+1.6 1.6.1 1.7|new-base.ofn|robot rename -i twice-in-one.ofn --prefix-mappings bases.tsv -o new-base.ofn
+1.6 1.6.1 1.7|repaired.ofn|robot repair -i replaced-twice.ofn -o repaired.ofn
 1.6 1.6.1 1.7|at-most-defined.ofn|robot relax -i at-most.ofn -o at-most-defined.ofn
 1.6 1.6.1 1.7|commented-twice.ofn|robot annotate -i only-below.ofn --axiom-annotation rdfs:comment new --axiom-annotation rdfs:comment newer -o commented-twice.ofn
 1.6 1.6.1 1.7|commented-thrice.ofn|robot annotate -i only-below.ofn --axiom-annotation rdfs:comment new rdfs:comment --axiom-annotation newer rdfs:comment newest -o commented-thrice.ofn

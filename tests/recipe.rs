@@ -5574,9 +5574,9 @@ fn a_planned_annotate_does_what_every_option_says() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A planned repair does everything its options say, as ROBOT 1.9.11 does: it
-/// moves the annotations of the properties a step names and of those its file
-/// lists, and merges axiom annotations before it migrates. A file it names that
+/// A planned repair does everything its options say, as ROBOT 1.9.11 does, which its
+/// plan emulates: it moves the annotations of the properties a step names and of those
+/// its file lists, and merges axiom annotations before it migrates. A file it names that
 /// is not there fails the build.
 #[test]
 fn a_planned_repair_does_what_every_option_says() {
@@ -5602,8 +5602,9 @@ fn a_planned_repair_does_what_every_option_says() {
         target("missing.ofn", "", "        invalid_references: true\n        annotation_properties_file: absent.txt\n"),
     ]
     .concat();
+    let emulated = "emulate_robot_version: 1.9.11\n";
     let built = ["migrate.ofn", "file.ofn", "both.ofn"];
-    let (ok, err) = make_own_plan(&root, &targets, &built);
+    let (ok, err) = make_own_plan_stating(&root, emulated, &targets, &built);
     assert!(ok, "the build failed:\n{err}");
     for target in built {
         let robot = format!("repair-deprecated.{}.robot.ofn", target.trim_end_matches(".ofn"));
@@ -5613,7 +5614,7 @@ fn a_planned_repair_does_what_every_option_says() {
             "{target}"
         );
     }
-    let (ok, err) = make_own_plan(&root, &targets, &["missing.ofn"]);
+    let (ok, err) = make_own_plan_stating(&root, emulated, &targets, &["missing.ofn"]);
     assert!(!ok && err.contains("absent.txt"), "the build should fail on the missing file:\n{err}");
     let _ = std::fs::remove_dir_all(&root);
 }

@@ -19,7 +19,7 @@ the version of a vocabulary. The releases are those of the ODK whose tool does i
 release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
 release before 1.5 has what 1.5 has.
 
-The list has 79 entries, 49 faults and 30 conventions.
+The list has 81 entries, 51 faults and 30 conventions.
 
 ## ROBOT
 
@@ -169,6 +169,20 @@ The list has 79 entries, 49 faults and 30 conventions.
 
 - The tool: Asks for three, and reads those of all the options together as pairs of a property and a value. A single annotation cannot be given.
 - owlmake: Asks for two, a property and a value, and takes a third as well.
+
+### An address that holds a base twice, in `rename --prefix-mappings`
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Puts the new base in the place of the old one wherever the address has it.
+- owlmake: Puts it at the start of the address, and leaves the rest.
+
+### A term replaced by one that is obsolete itself, in `repair`
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Has the obsolete replacement used in the place of the term.
+- owlmake: Goes on to what replaces that one, until a term is not obsolete. Where there is none, it says so and leaves the term where it is used.
 
 ### Prefixes after `query --update`
 
