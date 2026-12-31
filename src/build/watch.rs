@@ -30,6 +30,12 @@ use super::started::{self, Kind, Refused, Started};
 
 type Pid = libc::pid_t;
 
+/// The name of a request to the system's `ptrace`, as the C library of the build has it.
+#[cfg(target_env = "musl")]
+type Request = libc::c_int;
+#[cfg(not(target_env = "musl"))]
+type Request = libc::c_uint;
+
 /// What `om` is given ahead of a program that it is to become once it is let go on.
 const HELD: &str = "__held-start";
 
@@ -201,7 +207,7 @@ fn attach(pid: Pid) -> io::Result<()> {
 }
 
 /// Ask the system for `request` of the traced process `pid`.
-fn trace(request: libc::c_uint, pid: Pid, at: usize, data: usize) -> io::Result<()> {
+fn trace(request: Request, pid: Pid, at: usize, data: usize) -> io::Result<()> {
     // SAFETY: the callers give an address in the traced process, or a pointer to a value of
     // their own that is of the size the request asks for.
     match unsafe { libc::ptrace(request, pid, at, data) } {

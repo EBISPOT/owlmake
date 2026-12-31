@@ -3282,7 +3282,7 @@ $ sed 's/o/0/w out;p' one.txt; ls
  lines.txt
  listed.txt
  marks.txt
- nul.dat
+ nuls.dat
  one.txt
  out;p
  script.sed
@@ -3304,7 +3304,7 @@ $ sed '9w out' one.txt; ls
  lines.txt
  listed.txt
  marks.txt
- nul.dat
+ nuls.dat
  one.txt
  out
  script.sed
@@ -3321,7 +3321,7 @@ $ sed -i 's/o/0/' one.txt two.txt; cat one.txt two.txt; ls
  lines.txt
  listed.txt
  marks.txt
- nul.dat
+ nuls.dat
  one.txt
  script.sed
  text.sed
@@ -3346,7 +3346,7 @@ $ sed --in-place=.q '1d;=' one.txt; cat one.txt; ls
  lines.txt
  listed.txt
  marks.txt
- nul.dat
+ nuls.dat
  one.txt
  one.txt.q
  script.sed
@@ -3407,7 +3407,7 @@ $ sed -i 's/a/b' one.txt; cat one.txt; ls
  lines.txt
  listed.txt
  marks.txt
- nul.dat
+ nuls.dat
  one.txt
  script.sed
  text.sed
@@ -3569,45 +3569,45 @@ exit 1
 $ sed -e 'p;{' -e p one.txt
 !sed: -e expression #1, char 0: unmatched `{'
 exit 1
-$ sed -z 's/\n/,/g' nul.dat | tr '\000' '@'
+$ sed -z 's/\n/,/g' nuls.dat | tr '\000' '@'
  a,b@c,d
 (no newline at the end)
 exit 0
-$ sed -z = nul.dat | tr '\000' '@'
+$ sed -z = nuls.dat | tr '\000' '@'
  1@a
  b@2@c
  d
 (no newline at the end)
 exit 0
-$ sed -z F nul.dat | tr '\000' '@'
- nul.dat@a
- b@nul.dat@c
+$ sed -z F nuls.dat | tr '\000' '@'
+ nuls.dat@a
+ b@nuls.dat@c
  d
 (no newline at the end)
 exit 0
-$ sed -z l nul.dat | tr '\000' '@'
+$ sed -z l nuls.dat | tr '\000' '@'
  a\nb$@a
  b@c\nd$@c
  d
 (no newline at the end)
 exit 0
-$ sed -z 'i x' nul.dat | tr '\000' '@'
+$ sed -z 'i x' nuls.dat | tr '\000' '@'
  x@a
  b@x@c
  d
 (no newline at the end)
 exit 0
-$ sed -z 'a x' nul.dat | tr '\000' '@'
+$ sed -z 'a x' nuls.dat | tr '\000' '@'
  a
  b@x
  c
  d@x
 exit 0
-$ sed -z 'c x' nul.dat | tr '\000' '@'
+$ sed -z 'c x' nuls.dat | tr '\000' '@'
  x@x@
 (no newline at the end)
 exit 0
-$ sed -z P nul.dat | tr '\000' '@'
+$ sed -z P nuls.dat | tr '\000' '@'
  a
  b@a
  b@c
@@ -3615,36 +3615,36 @@ $ sed -z P nul.dat | tr '\000' '@'
  d
 (no newline at the end)
 exit 0
-$ sed -z G nul.dat | tr '\000' '@'
+$ sed -z G nuls.dat | tr '\000' '@'
  a
  b@@c
  d@@
 (no newline at the end)
 exit 0
-$ sed -z 's/^/>/g' nul.dat | tr '\000' '@'
+$ sed -z 's/^/>/g' nuls.dat | tr '\000' '@'
  >a
  b@>c
  d
 (no newline at the end)
 exit 0
-$ sed -z 's/^/>/mg' nul.dat | tr '\000' '@'
+$ sed -z 's/^/>/mg' nuls.dat | tr '\000' '@'
  >a
  b@>c
  d
 (no newline at the end)
 exit 0
-$ sed -z 's/$/</mg' nul.dat | tr '\000' '@'
+$ sed -z 's/$/</mg' nuls.dat | tr '\000' '@'
  a
  b<@c
  d<
 (no newline at the end)
 exit 0
-$ sed -z '$!d' nul.dat | tr '\000' '@'
+$ sed -z '$!d' nuls.dat | tr '\000' '@'
  c
  d
 (no newline at the end)
 exit 0
-$ sed -z 'N;s/\x00/+/' nul.dat | tr '\000' '@'
+$ sed -z 'N;s/\x00/+/' nuls.dat | tr '\000' '@'
  a
  b+c
  d
