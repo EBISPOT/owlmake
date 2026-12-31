@@ -1091,7 +1091,7 @@ def materialize(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath
     term_file: (--term-file / -T) Load properties to materialize over from a file, one per line. Blank lines and `#` comments are ignored
     reasoner: (--reasoner / -r) Reasoner the ontology is checked and classified with: `elk`, `hermit`, `jfact`, `whelk`, `structural`, or `owlmake` (the built-in EL reasoner with union-elimination)
     annotate_inferred_axioms: (--annotate-inferred-axioms / -a) Any value. Changes nothing: what materialize asserts is never annotated
-    create_new_ontology: (--create-new-ontology / -n) `true` or `yes` in any case: put the materialized axioms in an ontology of their own, which is not written: what is written is the input as it was
+    create_new_ontology: (--create-new-ontology / -n) Output a NEW ontology containing only the materialized axioms (`true` or `yes` in any case)
     remove_redundant_subclass_axioms: (--remove-redundant-subclass-axioms / -s) Any value. Changes nothing: materialize removes no axiom
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -1140,7 +1140,7 @@ def _chain_materialize(self, *, input: Optional[StrOrPath] = None, output: Optio
     term_file: (--term-file / -T) Load properties to materialize over from a file, one per line. Blank lines and `#` comments are ignored
     reasoner: (--reasoner / -r) Reasoner the ontology is checked and classified with: `elk`, `hermit`, `jfact`, `whelk`, `structural`, or `owlmake` (the built-in EL reasoner with union-elimination)
     annotate_inferred_axioms: (--annotate-inferred-axioms / -a) Any value. Changes nothing: what materialize asserts is never annotated
-    create_new_ontology: (--create-new-ontology / -n) `true` or `yes` in any case: put the materialized axioms in an ontology of their own, which is not written: what is written is the input as it was
+    create_new_ontology: (--create-new-ontology / -n) Output a NEW ontology containing only the materialized axioms (`true` or `yes` in any case)
     remove_redundant_subclass_axioms: (--remove-redundant-subclass-axioms / -s) Any value. Changes nothing: materialize removes no axiom
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format

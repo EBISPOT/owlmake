@@ -4373,9 +4373,9 @@ fn release_assets_are_uploaded_to_a_release() {
 
 /// `reason --axiom-generators PropertyAssertion` asserts the entailed object
 /// property assertions between individuals; with `--reasoner hermit` that
-/// includes the inverse of an asserted assertion. Only a `SubClassOf` can be
-/// annotated as inferred, so `--annotate-inferred-axioms true` refuses them. As
-/// ROBOT 1.9.11 reasons over the same ontology.
+/// includes the inverse of an asserted assertion. `--annotate-inferred-axioms true`
+/// marks each, and refuses them where ODK 1.7 is emulated. As ROBOT 1.9.11 reasons
+/// over the same ontology.
 #[test]
 fn reason_property_assertion_generator() {
     let inp = tmp("pa.ofn");
@@ -4408,15 +4408,25 @@ fn reason_property_assertion_generator() {
     );
 
     let _ = std::fs::remove_file(&out);
-    let run = bin()
-        .args(["reason", "--reasoner", "hermit", "--axiom-generators", "PropertyAssertion"])
-        .args(["--annotate-inferred-axioms", "true"])
-        .arg("-i").arg(&inp).arg("-o").arg(&out)
-        .output()
-        .unwrap();
+    let annotated = |emulated: &[&str]| {
+        bin()
+            .args(emulated)
+            .args(["reason", "--reasoner", "hermit", "--axiom-generators", "PropertyAssertion"])
+            .args(["--annotate-inferred-axioms", "true"])
+            .arg("-i").arg(&inp).arg("-o").arg(&out)
+            .output()
+            .unwrap()
+    };
+    let run = annotated(&ODK_1_7);
     let stderr = String::from_utf8_lossy(&run.stderr);
     assert!(!run.status.success() && stderr.contains("AXIOM TYPE ERROR"), "{stderr}");
     assert!(!out.exists());
+    let run = annotated(&[]);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let text = std::fs::read_to_string(&out).unwrap();
+    let marked = "ObjectPropertyAssertion(Annotation(<http://www.geneontology.org/formats/oboInOwl#is_inferred> \"true\") \
+                  <http://ex/hasSubCohort> <http://ex/registry> <http://ex/twingene>)";
+    assert!(text.contains(marked), "{text}");
 }
 
 /// `reason --reasoner hermit` on an inconsistent ontology fails with the
@@ -4489,14 +4499,15 @@ fn reason_property_assertions_restricted_to_named_properties() {
 /// Where the `PropertyAssertion` generator has nothing to ask, because the reasoner infers
 /// no assertion of a property, `reason` says so and names the reasoners that do. The
 /// structural reasoner's assertions are of object and of data properties, `--properties`
-/// chooses among both, and neither kind can be annotated as inferred.
+/// chooses among both, and both are marked as inferred, but where ODK 1.7 is emulated.
 #[test]
 fn reason_says_which_reasoners_infer_property_assertions() {
     let values = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/property-assertions/values.ofn");
     let out = tmp("pa-reasoners-out.ofn");
-    let reason = |reasoner: &str, args: &[&str]| {
+    let reason = |emulated: &[&str], reasoner: &str, args: &[&str]| {
         let _ = std::fs::remove_file(&out);
         bin()
+            .args(emulated)
             .args(["reason", "--reasoner", reasoner, "--axiom-generators", "PropertyAssertion", "-i"])
             .arg(&values)
             .args(args)
@@ -4507,7 +4518,7 @@ fn reason_says_which_reasoners_infer_property_assertions() {
     };
     let warning = "infers no property assertion";
     for (reasoner, infers) in [("elk", false), ("emr", false), ("structural", true), ("whelk", true)] {
-        let run = reason(reasoner, &[]);
+        let run = reason(&[], reasoner, &[]);
         let stderr = String::from_utf8_lossy(&run.stderr);
         assert!(run.status.success(), "{reasoner}: {stderr}");
         assert_eq!(stderr.contains(warning), !infers, "{reasoner}: {stderr}");
@@ -4515,7 +4526,7 @@ fn reason_says_which_reasoners_infer_property_assertions() {
 
     let new = ["--create-new-ontology", "true", "--properties"];
     for (property, only) in [("below", "DataPropertyAssertion("), ("r", "ObjectPropertyAssertion(")] {
-        let run = reason("structural", &[&new[..], &[&format!("http://example.org/{property}")]].concat());
+        let run = reason(&[], "structural", &[&new[..], &[&format!("http://example.org/{property}")]].concat());
         assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
         let text = std::fs::read_to_string(&out).unwrap();
         let assertions: Vec<&str> = text.lines().filter(|l| l.contains("PropertyAssertion(")).collect();
@@ -4523,10 +4534,17 @@ fn reason_says_which_reasoners_infer_property_assertions() {
         assert!(!assertions.is_empty() && assertions.iter().all(|l| l.starts_with(&of_it)), "{property}: {text}");
     }
 
-    let run = reason("structural", &["--annotate-inferred-axioms", "true"]);
+    let run = reason(&ODK_1_7, "structural", &["--annotate-inferred-axioms", "true"]);
     let stderr = String::from_utf8_lossy(&run.stderr);
     assert!(!run.status.success() && stderr.contains("AXIOM TYPE ERROR"), "{stderr}");
     assert!(!out.exists());
+    let run = reason(&[], "structural", &["--annotate-inferred-axioms", "true"]);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let text = std::fs::read_to_string(&out).unwrap();
+    for kind in ["ObjectPropertyAssertion(", "DataPropertyAssertion("] {
+        let marked = format!("{kind}Annotation(<http://www.geneontology.org/formats/oboInOwl#is_inferred> \"true\") ");
+        assert!(text.contains(&marked), "{kind}: {text}");
+    }
 }
 
 /// `owltools … --list-cycles -f`: the asserted graph's cycles are listed and
@@ -11963,11 +11981,12 @@ SubClassOf(:Eyelid ObjectSomeValuesFrom(obo:BFO_0000050 :Head))
 
 /// `reason --annotate-inferred-axioms true` asserts each inferred `SubClassOf`
 /// annotated `is_inferred "true"`, in place of the same axiom asserted without
-/// annotations, and refuses to annotate an inferred axiom of any other type. The
-/// "true" is an `xsd:string`, which stands after an `xsd:boolean` among the copies of
+/// annotations, and, where it emulates ODK 1.7, refuses to annotate an inferred axiom
+/// of any other type. The "true" is an `xsd:string`, which stands after an `xsd:boolean` among the copies of
 /// an axiom, but it is the "true" an axiom has already (`reason-annotate-beside.ofn`).
 /// `materialize` annotates nothing and removes nothing, and with
-/// `--create-new-ontology true` writes its input as it was. As ROBOT 1.9.11 runs
+/// `--create-new-ontology true`, where it emulates ODK 1.7, writes its input as it
+/// was. As ROBOT 1.9.11 runs
 /// both over `reason-annotate.ofn`, `reason-annotate-equivalent.ofn`,
 /// `materialize-options.ofn` and `materialize-redundant.ofn`.
 #[test]
@@ -11990,6 +12009,9 @@ fn reason_and_materialize_take_the_reason_options_as_robot_does() {
     for (command, src, args, robot) in cases {
         let out = out.with_extension(robot.rsplit_once('.').unwrap().1);
         let mut run = bin();
+        if args[0] == "--create-new-ontology" {
+            run.args(ODK_1_7);
+        }
         run.arg(command).arg("--input").arg(robot_fixture(src)).args(["--reasoner", "ELK"]).args(*args);
         if *command == "materialize" {
             run.args(p);
@@ -12000,6 +12022,7 @@ fn reason_and_materialize_take_the_reason_options_as_robot_does() {
         let _ = std::fs::remove_file(&out);
     }
     let run = bin()
+        .args(ODK_1_7)
         .args(["reason", "--input"])
         .arg(robot_fixture("reason-annotate-equivalent.ofn"))
         .args(["--reasoner", "ELK", "--axiom-generators", "SubClass EquivalentClass"])
@@ -12129,9 +12152,10 @@ fn reason_asserts_individual_types_as_robot_does() {
         ));
     }
     let out = tmp("class-assertions-out.ofn");
-    let reason = |src: &str, args: &[&str]| {
+    let reason = |emulated: &[&str], src: &str, args: &[&str]| {
         let _ = std::fs::remove_file(&out);
         bin()
+            .args(emulated)
             .args(["reason", "--input"])
             .arg(robot_fixture(src))
             .args(["--axiom-generators", "ClassAssertion"])
@@ -12142,12 +12166,12 @@ fn reason_asserts_individual_types_as_robot_does() {
             .unwrap()
     };
     for (src, args, robot) in &cases {
-        let run = reason(src, args);
+        let run = reason(&[], src, args);
         assert!(run.status.success(), "{robot}: {}", String::from_utf8_lossy(&run.stderr));
         assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text(robot), "{robot}");
     }
 
-    let run = reason("class-assertions-unsatisfiable-thing.ofn", &["--reasoner", "whelk"]);
+    let run = reason(&[], "class-assertions-unsatisfiable-thing.ofn", &["--reasoner", "whelk"]);
     let stdout = String::from_utf8_lossy(&run.stdout);
     let logged: Vec<&str> = stdout
         .lines()
@@ -12159,7 +12183,7 @@ fn reason_asserts_individual_types_as_robot_does() {
         ["There are 1 unsatisfiable classes in the ontology.", "    unsatisfiable: http://www.w3.org/2002/07/owl#Thing"]
     );
 
-    let run = reason("class-assertions.ofn", &["--reasoner", "elk", "--annotate-inferred-axioms", "true"]);
+    let run = reason(&ODK_1_7, "class-assertions.ofn", &["--reasoner", "elk", "--annotate-inferred-axioms", "true"]);
     let stderr = String::from_utf8_lossy(&run.stderr);
     assert!(
         !run.status.success()
@@ -14878,7 +14902,8 @@ fn switches_are_read_as_robot_reads_them() {
             "reduce-annotated.materialize-new.robot.ofn",
         ),
     ] {
-        let run = bin().args(&argv).output().unwrap();
+        let emulated = if argv[0] == "materialize" { &ODK_1_7[..] } else { &[] };
+        let run = bin().args(emulated).args(&argv).output().unwrap();
         assert!(run.status.success(), "{argv:?}: {}", String::from_utf8_lossy(&run.stderr));
         assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text(robot), "{argv:?}");
     }

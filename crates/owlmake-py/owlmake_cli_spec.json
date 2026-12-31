@@ -4627,7 +4627,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "`true` or `yes` in any case: put the materialized axioms in an ontology of their own, which is not written: what is written is the input as it was"
+          "help": "Output a NEW ontology containing only the materialized axioms (`true` or `yes` in any case)"
         },
         {
           "id": "remove_redundant_subclass_axioms",

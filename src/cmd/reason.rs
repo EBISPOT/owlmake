@@ -1005,11 +1005,7 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
     });
 
     let mut target = match emptied {
-        Some((kept, imported)) => {
-            let mut root = Model::from_parts(kept.into_iter().collect(), prefixes);
-            root.imported_components = imported;
-            root
-        }
+        Some(emptied) => new_root(emptied, prefixes),
         // The model itself is the output (free_model is false).
         None => std::mem::take(model.as_mut().expect("model retained for merge output")),
     };
@@ -1352,18 +1348,26 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
         }
     }
 
-    // The axioms the imports lent are still theirs, but for those an inference
-    // asserted in the root ([`insert_axiom`]). The root is as it was read unless an
-    // axiom was asserted in it or removed from it.
+    carry_what_was_read(&mut target, &meta_src, fresh);
+    // One ontology holds the inferences and another the imports closure.
+    target.opened.others_are_named(2);
+    Ok(target)
+}
+
+/// Give `target`, which the inferences were asserted in, what is known of `read`, the
+/// document reasoned over. The axioms the imports lent are still theirs, but for those an
+/// inference asserted in the root ([`insert_axiom`]). The root is as it was read unless
+/// an axiom was asserted in it or removed from it, or it is `fresh` ([`emptied`]).
+pub(crate) fn carry_what_was_read(target: &mut Model, read: &Model, fresh: bool) {
     let imported = std::mem::take(&mut target.imported_components);
     let asserted_as_well = std::mem::take(&mut target.also_imported);
     let root_as_read = target.root_as_read;
-    target.carry_meta_from(&meta_src);
+    target.carry_meta_from(read);
     target.root_as_read = root_as_read;
     target.imported_components = imported;
     target.also_imported.extend(asserted_as_well);
     if target.outlives_imports() {
-        crate::cmd::end_outliving_closure(&mut target);
+        crate::cmd::end_outliving_closure(target);
     } else if fresh {
         // The emptied root imports nothing ([`emptied_root`]): its imports' axioms
         // stay loaded, and declare what they declare, but no import is written.
@@ -1371,9 +1375,6 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
             closure.outlives_imports = true;
         }
     }
-    // One ontology holds the inferences and another the imports closure.
-    target.opened.others_are_named(2);
-    Ok(target)
 }
 
 /// Result of running a reasoner, normalized across the EL/whelk/DL/structural
@@ -2306,8 +2307,7 @@ fn log_unsatisfiable(listed: &[String]) {
 /// Insert an inferred axiom. Returns whether it was newly added.
 ///
 /// Annotated with `is_inferred true`, it takes the place of the same axiom
-/// asserted without annotations, which is then the inferred one. Only a
-/// `SubClassOf` can be annotated: any other inferred axiom is refused.
+/// asserted without annotations, which is then the inferred one.
 ///
 /// The root counts as changed ([`Model::mark_root_changed`]) but where it states
 /// the axiom already and none is annotated.
@@ -2327,7 +2327,7 @@ fn insert_axiom(
         return Ok(added);
     }
     let component = plain.component;
-    if !matches!(component, Component::SubClassOf(_)) {
+    if !matches!(component, Component::SubClassOf(_)) && Behaviour::ReasonMarksSubclassesAlone.is_reproduced() {
         // The axiom's type, by the class name the message gives it.
         let class = match &component {
             Component::EquivalentClasses(_) => "OWLEquivalentClassesAxiomImpl",
@@ -2670,6 +2670,22 @@ fn emptied_root(
         }
     }
     (kept, lent)
+}
+
+/// The ontology that takes the inferences, of what [`emptied_root`] gives of a root.
+fn new_root(
+    (kept, imported): (Vec<AnnotatedComponent<crate::model::Str>>, crate::model::Lent),
+    prefixes: horned_owl::curie::PrefixMapping,
+) -> Model {
+    let mut root = Model::from_parts(kept.into_iter().collect(), prefixes);
+    root.imported_components = imported;
+    root
+}
+
+/// An ontology with the IRI and the annotations of `model` and none of its axioms, to
+/// take what is inferred of it. [`carry_what_was_read`] completes it.
+pub(crate) fn emptied(model: &Model) -> Model {
+    new_root(emptied_root(model, false), crate::model::clone_prefixes(&model.prefixes))
 }
 
 #[cfg(test)]

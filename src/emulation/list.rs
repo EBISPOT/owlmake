@@ -107,6 +107,12 @@ behaviours! {
     MireotLabelsTheTermBetween("The labels of a MIREOT module with `--intermediates none`"): Fault(Loses), Robot, EVERY;
         "Annotates the term next to the last of a branch, which the module does not hold, in place of the last. It does so of the term next to an upper term too.";
         "Annotates the terms the module holds.";
+    MaterializedIsThrownAway("`materialize --create-new-ontology true`"): Fault(Loses), Robot, EVERY;
+        "Writes the input as it was, and nothing of what it materialized.";
+        "Writes an ontology that holds what it materialized, and nothing else.";
+    ReasonMarksSubclassesAlone("`reason --annotate-inferred-axioms true` with axioms other than subclass axioms"): Fault(Refuses), Robot, EVERY;
+        "Refuses to mark an inferred type, an equivalence or a relation of an individual as inferred, and writes nothing.";
+        "Marks each axiom it infers.";
     UpdateDropsPrefixes("Prefixes after `query --update`"): Convention, Robot, &[V1_6];
         "Writes only the prefixes a name of the updated ontology uses.";
         "Keeps the prefixes of the document.";

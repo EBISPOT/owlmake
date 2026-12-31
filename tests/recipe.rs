@@ -1729,7 +1729,6 @@ fn a_materialization_leaves_an_import_what_it_entails() {
         ("materialize -i edit.ofn", "all.ofn"),
         ("materialize -i edit.ofn --term http://example.org/r", "one.ofn"),
         ("materialize -i edit.ofn --reasoner hermit", "hermit.ofn"),
-        ("materialize -i edit.ofn --create-new-ontology true", "new.ofn"),
         ("materialize -i ring.ofn", "ring.ofn"),
         ("materialize -i edit.ofn materialize", "twice.ofn"),
         ("materialize -i edit.ofn reduce", "reduced.ofn"),
@@ -1739,6 +1738,9 @@ fn a_materialization_leaves_an_import_what_it_entails() {
     ];
     let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
     let _ = std::fs::remove_dir_all(written_as_robot_writes("materialize-imports", &commands));
+    let new = "materialize -i edit.ofn --create-new-ontology true".to_string();
+    let commands = [(new, "new.ofn".to_string(), "new.ofn".to_string())];
+    let _ = std::fs::remove_dir_all(written_emulating(Some("1.9.11"), "materialize-imports", &commands));
 }
 
 /// What an import names in the annotations of itself is of its signature, though none of
