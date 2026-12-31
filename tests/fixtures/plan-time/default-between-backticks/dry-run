@@ -1,0 +1,6 @@
+exit 0
+robot annotate -i a.ofn --version-iri http://example.org/`sed -n 1p day.txt`/a.ofn -o out.ofn
+make of-a-day.ofn DAY=friday
+robot annotate -i a.ofn --version-iri http://example.org/friday/b.ofn -o of-a-day.ofn
+cp of-a-day.ofn named.ofn
+echo "`sed -n 1p day.txt`" '`sed -n 1p day.txt`' http://example.org/`sed -n 1p day.txt` > said.txt

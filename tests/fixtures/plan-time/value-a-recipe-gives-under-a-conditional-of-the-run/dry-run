@@ -1,0 +1,4 @@
+exit 0
+make d2 X=1
+echo "deep X=1 N=<1>" > d2
+cat d2 > out.txt

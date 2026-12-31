@@ -1,0 +1,2 @@
+first c.txt
+second b.txt c.txt

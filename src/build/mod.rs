@@ -5230,8 +5230,16 @@ fn run_shell_step_of(repo: &Repo, step: &Step, target: Option<&str>) -> Result<(
 /// Fail `target` where this run has no release version to give it: the plan
 /// names the file the version is read from, that file gave none when the build
 /// started, and the run named none itself. So does one that takes the version as one word,
-/// where the run named one with a blank in it ([`crate::spec::bind_version`]).
+/// where the run named one with a blank in it, or as text, where it holds what a shell reads
+/// as more ([`crate::spec::bind_version`]).
 fn refuse_without_a_version(repo: &Repo, target: &str) -> Result<()> {
+    if crate::plan::file_refs(&repo.plan.version).is_empty() && crate::spec::more_than_text(&repo.plan.version) {
+        bail!(
+            "target `{target}`: `VERSION={}` holds what a shell would read as more than text, and a step takes the \
+             release version as that",
+            repo.plan.version
+        );
+    }
     if crate::plan::file_refs(&repo.plan.version).is_empty() && repo.plan.version.contains(char::is_whitespace) {
         bail!(
             "target `{target}` takes the release version as one word, and `VERSION={}` holds a blank, where a shell \
@@ -5267,7 +5275,10 @@ fn refuse_steps_without_a_version(repo: &Repo, target: &str, steps: &[Step]) -> 
         Ok(None)
     })?;
     if to_the_day {
-        bail!("target `{target}` takes the day as one word, and the `TODAY` this run gives holds a blank, where a shell reads several");
+        bail!(
+            "target `{target}` takes the day as one word of text, and its `TODAY` holds a blank or what a shell would read \
+             as more than text"
+        );
     }
     if refers { refuse_without_a_version(repo, target) } else { refuse_a_version_made_since(repo, target, steps) }
 }
@@ -11478,6 +11489,7 @@ mod aggregate_tests {
             own_variables: Default::default(),
             not_written_as: Default::default(),
             stem_values: Vec::new(),
+            if_one_file: Vec::new(),
             recipe_variables: Default::default(),
             intermediate: false,
             branches: vec![],
@@ -11591,6 +11603,7 @@ mod sequence_tests {
             own_variables: Default::default(),
             not_written_as: Default::default(),
             stem_values: Vec::new(),
+            if_one_file: Vec::new(),
             recipe_variables: Default::default(),
             branches: Vec::new(),
         }
