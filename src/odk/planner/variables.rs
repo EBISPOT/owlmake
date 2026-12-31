@@ -178,7 +178,16 @@ pub(super) fn state_by_case(
             // conditional tests, whose value the plan states as a switch's.
             let is_said = |name: &String| reading.assigned.contains_key(name) || reading.switches.contains_key(name);
             let unsaid = names.iter().filter(|name| left.contains(**name) && reading.assigns.contains(**name) && !is_said(name));
-            let unsaid: Assigned = unsaid.filter(|name| is_one(name)).map(|name| (name.to_string(), None)).collect();
+            let mut unsaid: Assigned = unsaid.filter(|name| is_one(name)).map(|name| (name.to_string(), None)).collect();
+            // Nor does a run that names a switch without the blank its value ends with have that.
+            let with_a_blank = names.iter().filter_map(|name| Some((*name, &reading.switches.get(*name)?.0)));
+            let with_a_blank = with_a_blank.filter(|(name, value)| {
+                reading.alone.contains(*name) && value.ends_with([' ', '\t']) && make.ending_blanks.borrow().contains(*name)
+            });
+            unsaid.extend(with_a_blank.map(|(name, value)| (name.clone(), Some(value.clone()))));
+            // A switch that the configuration gives another value there is on, or off, by that.
+            let given_there = reading.given_there.iter().filter(|(name, _)| names.contains(name));
+            unsaid.extend(given_there.map(|(name, value)| (name.clone(), Some(value.clone()))));
             // One that is a switch in other runs and has nothing but a default here is held to
             // that: what its values build is stated for those runs alone. So is one whose default
             // ends with a blank that may show, which is another value without it.
@@ -187,21 +196,34 @@ pub(super) fn state_by_case(
             let is_a_switch = |name: &str| readings.iter().any(|reading| reading.switches.contains_key(name));
             let shown = |name: &str| {
                 let default = make.default_of_assigned(name);
-                if make.ending_blanks.borrow().contains(name) { default } else { default.trim_end().to_string() }
+                let is_told = |words: SwitchWords| !words.alike(&default, default.trim_end());
+                let may_show = make.ending_blanks.borrow().contains(name) || make.told_by_conditionals_alone(name).is_some_and(is_told);
+                if may_show { default } else { default.trim_end().to_string() }
             };
             let held = names.iter().filter(|name| is_one(name) && is_held(name) && is_a_default(name));
             let held = held.map(|name| (name.to_string(), shown(name)));
             let fixed: Values = held.filter(|(name, default)| is_a_switch(name) || default.ends_with([' ', '\t'])).collect();
             let told = fixed.keys().filter_map(|name| Some((name.clone(), make.told_by_conditionals_alone(name)?)));
             let told_by: BTreeMap<String, SwitchWords> = told.collect();
-            if !(unsaid.is_empty() && fixed.is_empty()) {
-                match stated.iter_mut().find(|case| case.of == of) {
-                    Some(case) => {
-                        case.assigned.extend(unsaid);
-                        (case.fixed, case.told_by) = (fixed, told_by);
-                    }
-                    None => stated.insert(0, AssignedCase { assigned: unsaid, fixed, told_by, ..AssignedCase::of(of) }),
-                }
+            // One that the configuration assigns there and leaves to other runs, with no value
+            // stated of it for these.
+            let is_stated = |name: &str| {
+                let here = |case: &&AssignedCase| case.of == of;
+                stated.iter().filter(here).any(|case| matches!(case.assigned.get(name), Some(Some(_))))
+            };
+            let takes_from_it = |name: &str| plan.parameters.get(name).is_some_and(|p| !p.command_line_only && !p.overrides);
+            let environment_ignored: BTreeSet<String> = names
+                .iter()
+                .filter(|name| left.contains(**name) && reading.alone.contains(**name) && takes_from_it(name) && !is_stated(name))
+                .map(|name| name.to_string())
+                .collect();
+            if !(unsaid.is_empty() && fixed.is_empty() && environment_ignored.is_empty()) {
+                let at = stated.iter().position(|case| case.of == of).unwrap_or_else(|| {
+                    stated.insert(0, AssignedCase::of(of));
+                    0
+                });
+                stated[at].assigned.extend(unsaid);
+                (stated[at].fixed, stated[at].told_by, stated[at].environment_ignored) = (fixed, told_by, environment_ignored);
             }
             if !stated.is_empty() {
                 deciding.extend(depends.iter().copied());

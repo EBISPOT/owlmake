@@ -23,18 +23,15 @@
 //!   Annotation properties climb their asserted super-properties and have no
 //!   top. A climb stops at an upper term, and every upper term is brought.
 //! - **Descendants** are the input's own asserted named subclasses and data
-//!   sub-properties; an annotation property's are read over its imports too.
-//!   An object property's walk follows its asserted super-properties instead,
-//!   and states each step downward, `SubObjectPropertyOf(super, sub)`.
+//!   sub-properties and sub-properties of an object property; an annotation
+//!   property's are read over its imports too.
 //! - Under [`Intermediates::Minimal`] each of the two modules — the climbs',
 //!   the descents' — is collapsed once at threshold 2 on its own, the climbs'
 //!   keeping the lower and upper terms, the descents' the branch terms. Under
 //!   [`Intermediates::None`] a walk states one axiom from where it starts to
 //!   the term that ends it — each upper term a climb reaches, each leaf a
-//!   descent reaches — and brings the annotations of the term one step before
-//!   that end, not the leaf's own; a climb that reaches no upper term states
-//!   nothing. A descent under `None` follows an object property's
-//!   sub-properties.
+//!   descent reaches — and brings what that term does, and nothing of those
+//!   between; a climb that reaches no upper term states nothing.
 //!
 //! A walk that meets a cycle it cannot leave — a cycle of annotation
 //! properties above a climb, a class told it is below `owl:Nothing` and not
@@ -52,6 +49,7 @@ use horned_owl::model::{
     SubObjectPropertyExpression, SubObjectPropertyOf,
 };
 
+use crate::emulation::Behaviour;
 use crate::extract::Intermediates;
 use crate::io::natural_order::NaturalOrder;
 use crate::model::{Model, Onto};
@@ -544,7 +542,8 @@ impl<'a> Index<'a> {
     }
 
     /// The terms a descent of kind `of` goes on to from `iri`: its children, or
-    /// under `upward` an object property's asserted super-properties.
+    /// under `upward` an object property's asserted super-properties
+    /// ([`Behaviour::MireotTurnsRelationsRound`]).
     fn children(&self, of: u8, iri: &str, upward: bool) -> &[String] {
         let map = match of {
             kind::CLASS => &self.class_children,
@@ -697,8 +696,8 @@ impl Module {
         Ok(())
     }
 
-    /// Under `none`: `term` below each upper term a climb from it reaches,
-    /// with the annotations of the term just below each.
+    /// Under `none`: `term` below each upper term a climb from it reaches. The
+    /// module has what both of them bring.
     fn span_up(&mut self, index: &Index, term: &Term) -> Result<()> {
         if index.upper.contains(term) {
             return Ok(());
@@ -717,7 +716,9 @@ impl Module {
             let reached = Term { kind: term.kind, iri: parent };
             if index.upper.contains(&reached) {
                 self.insert(below(term.kind, &term.iri, &reached.iri).into());
-                self.bring_annotations(index, &n);
+                if Behaviour::MireotLabelsTheTermBetween.is_reproduced() {
+                    self.bring_annotations(index, &n);
+                }
             } else if seen.insert(reached.iri.clone()) {
                 let parents = index.parents(&reached);
                 path.push((reached.iri, parents, 0));
@@ -728,11 +729,12 @@ impl Module {
 
     /// `term`'s descendants, each with what it brings, depth first.
     fn descend(&mut self, index: &Index, term: &Term) -> Result<()> {
-        index.descent_ends(term, true)?;
+        let upward = Behaviour::MireotTurnsRelationsRound.is_reproduced();
+        index.descent_ends(term, upward)?;
         let mut seen: HashSet<String> = HashSet::from([term.iri.clone()]);
         let mut path: Vec<(String, usize)> = vec![(term.iri.clone(), 0)];
         while let Some((n, next)) = path.last_mut() {
-            let Some(child) = index.children(term.kind, n, true).get(*next).cloned() else {
+            let Some(child) = index.children(term.kind, n, upward).get(*next).cloned() else {
                 path.pop();
                 continue;
             };
@@ -747,8 +749,7 @@ impl Module {
         Ok(())
     }
 
-    /// Under `none`: each leaf below `term` directly below it, with the
-    /// annotations of the term just above the leaf.
+    /// Under `none`: each leaf below `term` directly below it, with what it brings.
     fn span_down(&mut self, index: &Index, term: &Term) -> Result<()> {
         index.descent_ends(term, false)?;
         let mut seen: HashSet<String> = HashSet::from([term.iri.clone()]);
@@ -766,7 +767,8 @@ impl Module {
                 if !leaf.is_thing() {
                     self.declare(&leaf);
                 }
-                self.bring_annotations(index, &n);
+                let of_the_term_between = Behaviour::MireotLabelsTheTermBetween.is_reproduced();
+                self.bring_annotations(index, if of_the_term_between { &n } else { &leaf.iri });
             } else if seen.insert(child.clone()) {
                 path.push((child, 0));
             }

@@ -55,7 +55,11 @@ impl MakeModel {
             let stated = |piece: Piece| match piece {
                 Piece::Text(text) => text.to_string(),
                 Piece::Held(held) => {
-                    let default = self.default_of(&held.key);
+                    // What stands for the parameter in a run that names it shows no blank.
+                    let default = match self.is_assumed_named(&held.key) {
+                        true => self.default_of(&held.key),
+                        false => self.with_its_blanks(&held.key, || self.default_of(&held.key)),
+                    };
                     self.named_in_needs.borrow_mut().insert(held.key.clone());
                     self.tests.borrow_mut().entry(held.key.clone()).or_default();
                     match self.is_assumed_named(&held.key) {
@@ -173,11 +177,48 @@ impl MakeModel {
         if keys.is_empty() {
             return None;
         }
-        let made = function_of_names(name, &texts)?;
+        let files = self.files_told_apart(autos, &keys);
+        let made = function_of_names(name, &texts, &files)?;
         let back = |c: char| (0..keys.len()).find(|at| any_text(*at) == c);
         let read = |key: &String| hold(HeldKind::Param, key, if open_a_path.contains(key) { OPENS_A_PATH } else { "" });
         let made: String = made.chars().map(|c| back(c).map_or(c.to_string(), |at| read(&keys[at]))).collect();
-        self.tells_the_value_from_a_name(name, &args, &made, &keys).then(|| made.replace(NO_FOLDER, MARK))
+        self.tells_the_value_from_a_name(name, &args, &made, &keys, &files).then(|| made.replace(NO_FOLDER, MARK))
+    }
+
+    /// The names of each file that the target being read for needs, with a character for each of
+    /// the parameters `keys` in them ([`any_text`]): one, or those that are one file in the runs
+    /// the recipe is read for ([`crate::plan::one_file`]). No two of the files are one there.
+    fn files_told_apart(&self, autos: &Autos, keys: &[String]) -> Vec<Vec<String>> {
+        let way = self.of_one_file.borrow();
+        let mut files: Vec<(Vec<String>, Vec<String>)> = Vec::new();
+        for word in ["+", "|"].into_iter().filter_map(|names| autos.get(names)).flat_map(words_with_blanks).map(|(word, _)| word) {
+            let (mut name, mut text) = (String::new(), String::new());
+            let is_told = pieces(word).into_iter().all(|piece| match piece {
+                Piece::Text(plain) => {
+                    name.push_str(plain);
+                    text.push_str(plain);
+                    true
+                }
+                Piece::Held(held) => {
+                    let at = keys.iter().position(|key| *key == held.key).filter(|_| held.kind == HeldKind::Param);
+                    name.push_str(&crate::plan::param_ref(&held.key));
+                    text.extend(at.map(any_text));
+                    at.is_some()
+                }
+            });
+            if !is_told || text.is_empty() {
+                continue;
+            }
+            let is_one = |(names, _): &&mut (Vec<String>, Vec<String>)| crate::plan::one_file::are_one(names, &name, &way);
+            match files.iter_mut().find(is_one) {
+                Some((names, texts)) => {
+                    names.push(name);
+                    texts.push(text);
+                }
+                None => files.push((vec![name], vec![text])),
+            }
+        }
+        files.into_iter().map(|(_, texts)| texts).collect()
     }
 
     /// Note, of the recipe being read, each way to write the value of one of the parameters
@@ -185,7 +226,7 @@ impl MakeModel {
     /// steps hold of it: the names in `args` that the value opens go by their names without a
     /// `./`, and a value read by itself has it ([`crate::plan::ArtefactPlan::not_written_as`]).
     /// Whether a plan says so: there is none, or it is the recipe of a target.
-    fn tells_the_value_from_a_name(&self, name: &str, args: &[String], made: &str, keys: &[String]) -> bool {
+    fn tells_the_value_from_a_name(&self, name: &str, args: &[String], made: &str, keys: &[String], files: &[Vec<String>]) -> bool {
         use crate::plan::{bind_params, param_path_ref, param_ref, HERE, UNDER_HERE};
         for (at, key) in keys.iter().enumerate() {
             let under_here = format!("{UNDER_HERE}{}", any_text(at));
@@ -204,7 +245,7 @@ impl MakeModel {
                     bind_params(&stated, &value).ok()
                 };
                 let of_the_value = args.iter().map(|arg| given(arg)).collect::<Option<Vec<_>>>();
-                if of_the_value.and_then(|args| function_of_names(name, &args)) != given(made) {
+                if of_the_value.and_then(|args| function_of_names(name, &args, files)) != given(made) {
                     let mut taking = self.taking.borrow_mut();
                     let Some(noted) = taking.not_written_as.as_mut() else { return false };
                     let ways = noted.entry(key.clone()).or_default();
@@ -421,7 +462,15 @@ fn is_any_text(c: char) -> bool {
 
 /// What the function `name` makes of `args`, whose words hold characters that each stand for
 /// some text without a blank ([`any_text`]), where that is the same whatever they stand for.
-fn function_of_names(name: &str, args: &[String]) -> Option<String> {
+/// `files` are names that are told apart, each with those that are one file with it.
+fn function_of_names(name: &str, args: &[String], files: &[Vec<String>]) -> Option<String> {
+    let fits_whatever = |pattern: &str, word: &str| -> Option<Option<String>> {
+        let file_of = |name: &str| files.iter().position(|names| names.iter().any(|known| known == name));
+        match (file_of(pattern), file_of(word)) {
+            (Some(pattern), Some(word)) => Some((pattern == word).then(String::new)),
+            _ => fits_whatever(pattern, word),
+        }
+    };
     let each = |list: &str, made: &dyn Fn(&str) -> Option<String>| -> Option<String> {
         let made: Option<Vec<String>> = list.split_whitespace().map(made).collect();
         Some(made?.join(" "))
@@ -464,6 +513,16 @@ fn function_of_names(name: &str, args: &[String]) -> Option<String> {
                 _ => words.next_back().unwrap_or_default().to_string(),
             })
         }
+        ("word", [n, list]) => {
+            let at: usize = n.trim().parse().ok()?;
+            Some(list.split_whitespace().nth(at.checked_sub(1)?).unwrap_or_default().to_string())
+        }
+        ("wordlist", [from, to, list]) => {
+            let (from, to): (usize, usize) = (from.trim().parse().ok()?, to.trim().parse().ok()?);
+            let words = list.split_whitespace().take(to).skip(from.checked_sub(1)?);
+            Some(words.collect::<Vec<_>>().join(" "))
+        }
+        ("words", [_]) => Some(first.split_whitespace().count().to_string()),
         ("addprefix", [put, list]) if without_any(put) => each(list, &|word| Some(format!("{put}{word}"))),
         ("addsuffix", [put, list]) if without_any(put) => each(list, &|word| Some(format!("{word}{put}"))),
         ("filter" | "filter-out", [patterns, list]) => {
@@ -576,7 +635,7 @@ mod tests {
         let made = |name: &str, args: &[&str]| -> Option<String> {
             let any = any_text(0).to_string();
             let args: Vec<String> = args.iter().map(|arg| arg.replace('X', &any).replace('N', NO_FOLDER)).collect();
-            function_of_names(name, &args).map(|made| made.replace(&any, "X").replace(NO_FOLDER, "N"))
+            function_of_names(name, &args, &[]).map(|made| made.replace(&any, "X").replace(NO_FOLDER, "N"))
         };
         for (name, args, gives) in [
             ("notdir", &["X/a.txt b/c.txt"][..], Some("a.txt c.txt")),

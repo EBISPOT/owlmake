@@ -1,0 +1,24 @@
+{% set id = metrics.iri | replace('http://purl.obolibrary.org/obo/','') | replace('.owl', '') | upper() -%}
+{%- set known = "a }} b" %}
+
+# Metrics {{ id }} {{ known|upper }}
+
+**IRI:** {{metrics.iri|default(id)}}, **version:** {{ metrics.version|default(id) }}, {{ metrics.none|default("NA") }}
+
+| Metric | Value |
+| ------ | ----- |
+| Axioms | {{ metrics.axioms|default("NA") }} |
+| EL | {{ metrics.el }} {{ metrics.dl }} |
+| Shares | {{ metrics.half }} {{ metrics.whole }} {{ metrics.small }} {{ metrics.big }} |
+| Quoted | {{ metrics.text }} |
+{% for key, value in metrics.counts.items() %}| {{ key }} | {{ value }} |
+{% endfor %}
+
+{% for ontology in ontologies %}
+* {{ ontology.id }} ({{ ontology.version|default('no version') }}){% set id = ontology.id %}{{ id }}
+{% for part in ontology.parts -%}
+    {{ part }},
+{%- endfor %}
+{% endfor %}
+
+{{ id }}

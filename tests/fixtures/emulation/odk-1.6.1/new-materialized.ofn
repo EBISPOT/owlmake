@@ -1,0 +1,34 @@
+Prefix(:=<http://purl.obolibrary.org/obo/x.owl#>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/x.owl>
+
+Declaration(Class(obo:X_1))
+Declaration(Class(obo:X_2))
+Declaration(Class(obo:X_3))
+Declaration(Class(obo:X_4))
+Declaration(ObjectProperty(obo:R_1))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:X_1 (one)
+
+AnnotationAssertion(rdfs:label obo:X_1 "one")
+EquivalentClasses(obo:X_1 ObjectIntersectionOf(obo:X_2 ObjectSomeValuesFrom(obo:R_1 obo:X_3)))
+
+# Class: obo:X_4 (obo:X_4)
+
+SubClassOf(obo:X_4 obo:X_1)
+
+
+)

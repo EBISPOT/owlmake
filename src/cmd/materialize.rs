@@ -13,6 +13,7 @@ use horned_owl::model::{
 
 use crate::cmd::reason::ReasonerKind;
 use crate::cmd::select;
+use crate::emulation::Behaviour;
 use crate::reason::Reasoner;
 
 const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
@@ -42,9 +43,8 @@ pub struct Args {
     /// Any value. Changes nothing: what materialize asserts is never annotated.
     #[arg(short = 'a', long, num_args = 1, default_missing_value = "true", value_parser = crate::cmd::parse_option_true)]
     pub annotate_inferred_axioms: Option<bool>,
-    /// `true` or `yes` in any case: put the materialized axioms in an ontology
-    /// of their own, which is not written: what is written is the input as it
-    /// was.
+    /// Output a NEW ontology containing only the materialized axioms (`true` or
+    /// `yes` in any case).
     #[arg(short = 'n', long, num_args = 1, default_missing_value = "true", value_parser = crate::cmd::parse_option_true)]
     pub create_new_ontology: Option<bool>,
     /// Any value. Changes nothing: materialize removes no axiom.
@@ -90,13 +90,12 @@ pub(crate) fn properties(
     Ok(named)
 }
 
-/// Check `model` with `kind`, then, unless `create_new_ontology`, assert the
-/// direct superclass expressions `kind` infers over `props` (all the
-/// ontology's object properties when empty). An inconsistent ontology fails,
-/// as does one with an unsatisfiable class or object property. With
-/// `create_new_ontology` the materialized axioms belong in an ontology of
-/// their own, which is not written: the input is returned as it was, once
-/// checked.
+/// Check `model` with `kind`, then assert the direct superclass expressions
+/// `kind` infers over `props` (all the ontology's object properties when
+/// empty). An inconsistent ontology fails, as does one with an unsatisfiable
+/// class or object property. With `create_new_ontology` they are asserted in an
+/// ontology of their own, which has the IRI and the annotations of `model` and
+/// none of its axioms ([`crate::cmd::reason::emptied`]).
 ///
 /// The ontologies `model` imports are materialized before it, each as an ontology
 /// of its own ([`materialize_imports`]).
@@ -113,13 +112,21 @@ pub fn materialize_with(
     // What the ontology states and imports is materialized, so no closure that
     // outlives its imports.
     crate::cmd::end_outliving_closure(&mut model);
-    materialize_imports(&mut model, props, kind, create_new_ontology)?;
+    let thrown_away = create_new_ontology && Behaviour::MaterializedIsThrownAway.is_reproduced();
+    materialize_imports(&mut model, props, kind, thrown_away)?;
     if crate::cmd::reason::changed_to_classify(&model, kind.property_check(true), true) {
         model.mark_root_changed();
     }
-    if let Some(superclasses) = superclasses(&model, props, kind, create_new_ontology)? {
+    if let Some(superclasses) = superclasses(&model, props, kind, thrown_away)? {
         let (existential, named) = (superclasses.relations.len(), superclasses.named.len());
-        assert_superclasses(&mut model, superclasses);
+        if create_new_ontology {
+            let mut new = crate::cmd::reason::emptied(&model);
+            assert_superclasses(&mut new, superclasses);
+            crate::cmd::reason::carry_what_was_read(&mut new, &model, true);
+            model = new;
+        } else {
+            assert_superclasses(&mut model, superclasses);
+        }
         status!("materialize: asserted {existential} existential restriction(s), {named} named subsumption(s)");
     }
     Ok(model)

@@ -1,0 +1,24 @@
+{
+  "graphs" : [ {
+    "id" : "http://example.org/o.owl",
+    "nodes" : [ {
+      "id" : "http://example.org/A",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/B",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/r",
+      "type" : "PROPERTY",
+      "propertyType" : "OBJECT"
+    }, {
+      "id" : "http://example.org/s",
+      "type" : "PROPERTY",
+      "propertyType" : "OBJECT"
+    } ],
+    "domainRangeAxioms" : [ {
+      "predicateId" : "http://example.org/s",
+      "rangeClassIds" : [ "http://example.org/B" ]
+    } ]
+  } ]
+}

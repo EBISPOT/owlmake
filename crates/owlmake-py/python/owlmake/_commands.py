@@ -997,7 +997,7 @@ def relax(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = No
     include_subclass_of: (--include-subclass-of / -s) Also relax asserted `SubClassOf(C, R exactly|min n F)` axioms to existentials (`<bool>`, default false). When false, only EquivalentClasses axioms are relaxed
     enforce_obo_format: (--enforce-obo-format) Only emit OBO-expressible relaxed superclasses (`<bool>`, default false): a named class, or `R some named`. Relaxed leaves that are not OBO-expressible are skipped
     exclude_named_classes: (--exclude-named-classes) Do not relax an EquivalentClasses axiom whose members are ALL named classes (`<bool>`, default false)
-    clean_self_genus: (--clean-self-genus) Suppress the degenerate self-subclass `C ⊑ C` that a self-referential genus `C ≡ C ⊓ X` otherwise relaxes to (`<bool>`, default false). The default emits the `C ⊑ C`, which `reduce` then collapses C's hierarchy to, because that is the shape released ontologies carry. Set true for the cleaner (and arguably more correct) output that keeps C's real parents
+    clean_self_genus: (--clean-self-genus) State nothing for the genus of a class defined by itself, `C ≡ C ⊓ X`, where it would be that `C` is below itself (`<bool>`, default true, and false in a build that emulates an ODK release)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -1042,7 +1042,7 @@ def _chain_relax(self, *, input: Optional[StrOrPath] = None, output: Optional[St
     include_subclass_of: (--include-subclass-of / -s) Also relax asserted `SubClassOf(C, R exactly|min n F)` axioms to existentials (`<bool>`, default false). When false, only EquivalentClasses axioms are relaxed
     enforce_obo_format: (--enforce-obo-format) Only emit OBO-expressible relaxed superclasses (`<bool>`, default false): a named class, or `R some named`. Relaxed leaves that are not OBO-expressible are skipped
     exclude_named_classes: (--exclude-named-classes) Do not relax an EquivalentClasses axiom whose members are ALL named classes (`<bool>`, default false)
-    clean_self_genus: (--clean-self-genus) Suppress the degenerate self-subclass `C ⊑ C` that a self-referential genus `C ≡ C ⊓ X` otherwise relaxes to (`<bool>`, default false). The default emits the `C ⊑ C`, which `reduce` then collapses C's hierarchy to, because that is the shape released ontologies carry. Set true for the cleaner (and arguably more correct) output that keeps C's real parents
+    clean_self_genus: (--clean-self-genus) State nothing for the genus of a class defined by itself, `C ≡ C ⊓ X`, where it would be that `C` is below itself (`<bool>`, default true, and false in a build that emulates an ODK release)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -1091,7 +1091,7 @@ def materialize(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath
     term_file: (--term-file / -T) Load properties to materialize over from a file, one per line. Blank lines and `#` comments are ignored
     reasoner: (--reasoner / -r) Reasoner the ontology is checked and classified with: `elk`, `hermit`, `jfact`, `whelk`, `structural`, or `owlmake` (the built-in EL reasoner with union-elimination)
     annotate_inferred_axioms: (--annotate-inferred-axioms / -a) Any value. Changes nothing: what materialize asserts is never annotated
-    create_new_ontology: (--create-new-ontology / -n) `true` or `yes` in any case: put the materialized axioms in an ontology of their own, which is not written: what is written is the input as it was
+    create_new_ontology: (--create-new-ontology / -n) Output a NEW ontology containing only the materialized axioms (`true` or `yes` in any case)
     remove_redundant_subclass_axioms: (--remove-redundant-subclass-axioms / -s) Any value. Changes nothing: materialize removes no axiom
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -1140,7 +1140,7 @@ def _chain_materialize(self, *, input: Optional[StrOrPath] = None, output: Optio
     term_file: (--term-file / -T) Load properties to materialize over from a file, one per line. Blank lines and `#` comments are ignored
     reasoner: (--reasoner / -r) Reasoner the ontology is checked and classified with: `elk`, `hermit`, `jfact`, `whelk`, `structural`, or `owlmake` (the built-in EL reasoner with union-elimination)
     annotate_inferred_axioms: (--annotate-inferred-axioms / -a) Any value. Changes nothing: what materialize asserts is never annotated
-    create_new_ontology: (--create-new-ontology / -n) `true` or `yes` in any case: put the materialized axioms in an ontology of their own, which is not written: what is written is the input as it was
+    create_new_ontology: (--create-new-ontology / -n) Output a NEW ontology containing only the materialized axioms (`true` or `yes` in any case)
     remove_redundant_subclass_axioms: (--remove-redundant-subclass-axioms / -s) Any value. Changes nothing: materialize removes no axiom
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -1773,7 +1773,7 @@ def annotate(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] =
     version_iri: (--version-iri / -V) Set the version IRI
     annotation: (--annotation / --annotate / -a) Add an ontology annotation as `PROP VALUE` (literal value). May be repeated. (Also spelled `--annotate`.)
     link_annotation: (--link-annotation / -k) Add an ontology annotation as `PROP IRI` (IRI value). May be repeated
-    axiom_annotation: (--axiom-annotation / -x) Annotate the axioms with `PROP VALUE` (literal value). Each occurrence takes three values, and the values of every occurrence are read in `PROP VALUE` pairs. Each pair replaces the annotations of every `SubClassOf`; an ontology with an axiom of any other type is refused
+    axiom_annotation: (--axiom-annotation / -x) Annotate every axiom with `PROP VALUE` (literal value), beside the annotations it has. May be repeated: the values of all are read in pairs, so that one may be given the property of the next as a third
     language_annotation: (--language-annotation / -l) Add an ontology annotation with a language-tagged literal as `PROP VALUE LANG`. May be repeated
     typed_annotation: (--typed-annotation / -t) Add an ontology annotation with a typed literal as `PROP VALUE TYPE` (TYPE is a datatype CURIE/IRI). May be repeated
     annotation_file: (--annotation-file / -A) Merge the axioms and ontology annotations of an ontology file, but not its imports. May be repeated
@@ -1834,7 +1834,7 @@ def _chain_annotate(self, *, input: Optional[StrOrPath] = None, output: Optional
     version_iri: (--version-iri / -V) Set the version IRI
     annotation: (--annotation / --annotate / -a) Add an ontology annotation as `PROP VALUE` (literal value). May be repeated. (Also spelled `--annotate`.)
     link_annotation: (--link-annotation / -k) Add an ontology annotation as `PROP IRI` (IRI value). May be repeated
-    axiom_annotation: (--axiom-annotation / -x) Annotate the axioms with `PROP VALUE` (literal value). Each occurrence takes three values, and the values of every occurrence are read in `PROP VALUE` pairs. Each pair replaces the annotations of every `SubClassOf`; an ontology with an axiom of any other type is refused
+    axiom_annotation: (--axiom-annotation / -x) Annotate every axiom with `PROP VALUE` (literal value), beside the annotations it has. May be repeated: the values of all are read in pairs, so that one may be given the property of the next as a third
     language_annotation: (--language-annotation / -l) Add an ontology annotation with a language-tagged literal as `PROP VALUE LANG`. May be repeated
     typed_annotation: (--typed-annotation / -t) Add an ontology annotation with a typed literal as `PROP VALUE TYPE` (TYPE is a datatype CURIE/IRI). May be repeated
     annotation_file: (--annotation-file / -A) Merge the axioms and ontology annotations of an ontology file, but not its imports. May be repeated
@@ -3707,7 +3707,7 @@ def rename(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = N
     mappings: (--mappings / -m) A table of `old`, `new` and optional `label` columns under a header row: TSV for a `.tsv` or `.txt` file, CSV for a `.csv` one
     allow_missing_entities: (--allow-missing-entities / -M) Allow mappings for entities that do not appear in the ontology (default false). `<bool>`
     allow_duplicates: (--allow-duplicates / -d) Allow two or more rows of the `--mappings` table to give the same new IRI (default false). `<bool>`
-    prefix_mappings: (--prefix-mappings / -r) A table of `old base`, `new base` columns under a header row: every entity whose IRI starts with an old base gets the IRI with each occurrence of that base replaced by the new one
+    prefix_mappings: (--prefix-mappings / -r) A table of `old base`, `new base` columns under a header row: every entity whose IRI starts with an old base gets the IRI that starts with the new one in its place
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -3754,7 +3754,7 @@ def _chain_rename(self, *, input: Optional[StrOrPath] = None, output: Optional[S
     mappings: (--mappings / -m) A table of `old`, `new` and optional `label` columns under a header row: TSV for a `.tsv` or `.txt` file, CSV for a `.csv` one
     allow_missing_entities: (--allow-missing-entities / -M) Allow mappings for entities that do not appear in the ontology (default false). `<bool>`
     allow_duplicates: (--allow-duplicates / -d) Allow two or more rows of the `--mappings` table to give the same new IRI (default false). `<bool>`
-    prefix_mappings: (--prefix-mappings / -r) A table of `old base`, `new base` columns under a header row: every entity whose IRI starts with an old base gets the IRI with each occurrence of that base replaced by the new one
+    prefix_mappings: (--prefix-mappings / -r) A table of `old base`, `new base` columns under a header row: every entity whose IRI starts with an old base gets the IRI that starts with the new one in its place
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs

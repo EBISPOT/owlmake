@@ -1710,7 +1710,15 @@ impl OdkRepo {
             }
             built => built?,
         };
+        let held = |plan: &crate::plan::Plan| -> std::collections::BTreeSet<String> {
+            plan.parameters.iter().filter(|(_, parameter)| parameter.fixed).map(|(name, _)| name.clone()).collect()
+        };
+        let before = held(&plan);
         crate::spec::hold_folders_it_cannot_leave(&mut plan, &self.dir)?;
+        // One held to a default that is text is what a run that gives that text has.
+        for name in held(&plan).difference(&before).filter(|name| read.make.has_text_by_default(name)) {
+            plan.parameters.entry(name.clone()).or_default().computed = false;
+        }
         // The rules have been resolved with the file's targets, imports and
         // switches in them; what the file states beyond those is laid over the
         // result.

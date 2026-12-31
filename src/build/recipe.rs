@@ -1803,6 +1803,8 @@ pub(crate) const PROGRAMS: &[(&str, &str)] = &[
     ("dicer-cli", "dicer-cli"),
     ("fastobo-validator", "fastobo-validator"),
     ("runoak", "runoak"),
+    ("relation-graph", "relation-graph"),
+    ("j2", "j2"),
     ("check-rdfxml", "check-rdfxml"),
     ("simple_pattern_tester.py", "simple_pattern_tester.py"),
     ("simple-pattern-tester", "simple_pattern_tester.py"),
@@ -2146,7 +2148,7 @@ pub fn rewrite_tools(sub: &str, exe: &Path, robot_prefix: &str) -> String {
     out = replace_command_word(&out, "semsql", &format!("{exe} semsql"));
     // A recursive `make` builds from this repository's plan.
     out = replace_command_word(&out, "make", &format!("{exe} make"));
-    for tool in ["tsvalid", "context2csv", "odk-helper", "make-release-assets.py"] {
+    for tool in ["relation-graph", "j2", "tsvalid", "context2csv", "odk-helper", "make-release-assets.py"] {
         out = replace_command_word(&out, tool, &format!("{exe} {tool}"));
     }
     // A repository's `obo-grep.pl`, called bare or by path (`../scripts/obo-grep.pl`),

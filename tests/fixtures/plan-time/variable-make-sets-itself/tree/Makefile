@@ -1,2 +1,2 @@
 out.txt:
-	echo "goals=$(MAKECMDGOALS)" > $@
+	echo "variables=$(.VARIABLES)" > $@
