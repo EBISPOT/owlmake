@@ -4,6 +4,8 @@ use horned_owl::model::{ClassExpression as CE, Component};
 
 use owlmake::io::{self, Format};
 
+mod scratch;
+
 const SAMPLE: &str = r#"format-version: 1.2
 ontology: test
 
@@ -665,25 +667,20 @@ AnnotationAssertion(rdfs:comment obo:X_0000002 \"zzz\")
     assert!(!two.contains("comment: zzz"), "only one comment survives:\n{two}");
 }
 
-/// Whether OBO `[Instance]` frames are written and read is process-wide, so the
-/// tests that write or read individuals take turns: two of them switch it off.
-static INSTANCE_SWITCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-/// The OBO writer and reader as a build emulating ODK runs them, for as long as
-/// this lives.
-struct EmulatingOdk;
-
-impl EmulatingOdk {
-    fn start() -> EmulatingOdk {
-        owlmake::emulation::set(Some(owlmake::emulation::Emulation::of(Some((1, 7, 0)), None)));
-        EmulatingOdk
-    }
-}
-
-impl Drop for EmulatingOdk {
-    fn drop(&mut self) {
-        owlmake::emulation::set(None);
-    }
+/// What `om convert` writes of `text` to a file called `to`, in a build that emulates ODK
+/// 1.7; `from` has the ending of what `text` is in. It is a process of its own, since a
+/// release is emulated by all of a process and the tests of this file share one.
+fn converted_as_odk_1_7(text: &str, from: &str, to: &str) -> String {
+    let dir = scratch::dir().join(format!("obo-as-odk-1.7-{from}"));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(from), text).unwrap();
+    let run = std::process::Command::new(env!("CARGO_BIN_EXE_om"))
+        .args(["__emulate-robot-version=1.9.11", "__emulate-odk-version=1.7.0", "convert", "-i", from, "-o", to])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    std::fs::read_to_string(dir.join(to)).unwrap()
 }
 
 /// Named individuals — COHO models its cohorts as individuals of two classes —
@@ -729,7 +726,6 @@ DifferentIndividuals(coho:COHO_0000460 coho:COHO_0000990)
 /// `DifferentIndividuals` — go to `owl-axioms:`.
 #[test]
 fn obo_writer_writes_named_individuals_as_instance_frames() {
-    let _turn = INSTANCE_SWITCH.lock().unwrap_or_else(|e| e.into_inner());
     let obo = to_obo(INDIVIDUALS);
     assert_eq!(
         stanza(&obo, "coho:COHO_0000460"),
@@ -777,7 +773,6 @@ fn obo_writer_writes_named_individuals_as_instance_frames() {
 /// document's idspaces.
 #[test]
 fn obo_instances_round_trip_through_owl() {
-    let _turn = INSTANCE_SWITCH.lock().unwrap_or_else(|e| e.into_inner());
     let source = io::load_from(std::io::Cursor::new(INDIVIDUALS.as_bytes().to_vec()), Format::Functional)
         .unwrap();
     let mut obo = Vec::new();
@@ -793,15 +788,7 @@ fn obo_instances_round_trip_through_owl() {
 /// assertions left to `owl-axioms:`.
 #[test]
 fn obo_writer_omits_instance_frames_when_emulating_odk() {
-    let _turn = INSTANCE_SWITCH.lock().unwrap_or_else(|e| e.into_inner());
-    let model = io::load_from(std::io::Cursor::new(INDIVIDUALS.as_bytes().to_vec()), Format::Functional)
-        .unwrap();
-    let obo = {
-        let _odk = EmulatingOdk::start();
-        let mut out = Vec::new();
-        io::write_to_ref(&model, &mut out, Format::Obo).unwrap();
-        String::from_utf8(out).unwrap()
-    };
+    let obo = converted_as_odk_1_7(INDIVIDUALS, "individuals.ofn", "individuals.obo");
     assert!(!obo.contains("[Instance]"), "{obo}");
     assert!(!obo.contains("instance_of:"), "{obo}");
     let owl_axioms = obo.lines().find(|l| l.starts_with("owl-axioms: ")).unwrap_or_default();
@@ -822,7 +809,6 @@ fn obo_writer_omits_instance_frames_when_emulating_odk() {
 /// frame.
 #[test]
 fn obo_reader_stops_at_instance_frames_when_emulating_odk() {
-    let _turn = INSTANCE_SWITCH.lock().unwrap_or_else(|e| e.into_inner());
     const DOC: &str = "format-version: 1.2
 idspace: coho http://www.ebi.ac.uk/coho/ \n\
 ontology: t
@@ -855,10 +841,8 @@ name: after the instance
         entities.sort();
         entities
     };
-    let emulating = {
-        let _odk = EmulatingOdk::start();
-        load_obo(DOC)
-    };
+    let emulating = converted_as_odk_1_7(DOC, "instance.obo", "instance.ofn");
+    let emulating = io::load_from(std::io::Cursor::new(emulating.into_bytes()), Format::Functional).unwrap();
     assert_eq!(declared(&emulating), ["class http://www.ebi.ac.uk/coho/COHO_0000000"]);
     assert_eq!(
         declared(&load_obo(DOC)),
@@ -981,14 +965,10 @@ property_value: IAO:0000233 https://example.org/issue/1 {comment=\"why\"}
 /// twice.
 #[test]
 fn an_xref_list_ends_at_its_unescaped_bracket() {
-    let _turn = INSTANCE_SWITCH.lock().unwrap_or_else(|e| e.into_inner());
-    let _odk = EmulatingOdk::start();
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/obo-from-obo");
     let source = std::fs::read_to_string(dir.join("xref-lists.obo")).unwrap();
     let expected = std::fs::read_to_string(dir.join("xref-lists.robot.obo")).unwrap();
-    let mut written = Vec::new();
-    io::write_to(&mut load_obo(&source), &mut written, Format::Obo).unwrap();
-    assert_eq!(String::from_utf8(written).unwrap(), expected);
+    assert_eq!(converted_as_odk_1_7(&source, "xref-lists.obo", "written.obo"), expected);
 }
 
 /// The `{…}` qualifiers of a `[Typedef]`'s `is_a:`, `inverse_of:`,

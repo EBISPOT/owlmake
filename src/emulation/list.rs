@@ -84,7 +84,7 @@ behaviours! {
         "Writes it as it is, and a reader takes what follows it for a comment.";
         "Writes it as `\\!`.";
     OboLosesAnnotations("Annotations without a line of their own, in an OBO file"): Fault(Loses), Robot, EVERY;
-        "Leaves out those of anything but a class or a relation, those with an unnamed individual for their value, `owl:deprecated \"false\"`, and a date or an `oboInOwl:id` that is not what the line has. Writes one of a property with the name of a line, such as `oboInOwl:is_a`, as that line, which says an axiom or cannot be read.";
+        "Leaves out those of anything but a class or a relation, those with an unnamed individual for their value, `owl:deprecated \"false\"`, and a date or an `oboInOwl:id` that is not what the line has. Writes one of a property with the name of a line, such as `oboInOwl:is_a`, as that line, which says an axiom or cannot be read. Writes one whose value is an address as a `relationship`, which says an axiom, where the property is no metadata tag to a reader.";
         "Writes `is_obsolete: false`, such a date as a `property_value`, and the others in `owl-axioms`.";
     OboSimplifiesValues("Languages, addresses and annotated annotations, in an OBO file"): Fault(Loses), Robot, EVERY;
         "Writes a text without its language, a text where the line has an address and an address where it has a text, and nothing of what annotates an annotation.";

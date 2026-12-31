@@ -3378,8 +3378,13 @@ impl Ctx {
                         }
                     }
                 } else if aa.ann.ap.0.as_ref() == format!("{OIO}is_metadata_tag") {
+                    // A reader takes a property for one where its frame says `true`.
+                    let is_true = matches!(&aa.ann.av, AnnotationValue::Literal(l)
+                        if l.literal() == "true" || is_boolean_literal(l) && l.literal() == "1");
                     if let AnnotationSubject::IRI(subj) = &aa.subject {
-                        metadata_tags.insert(subj.as_ref().to_string());
+                        if is_true || Behaviour::OboLosesAnnotations.is_reproduced() {
+                            metadata_tags.insert(subj.as_ref().to_string());
+                        }
                     }
                 }
             }

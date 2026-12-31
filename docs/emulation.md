@@ -83,7 +83,7 @@ The list has 86 entries, 56 faults and 30 conventions.
 
 *fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
 
-- The tool: Leaves out those of anything but a class or a relation, those with an unnamed individual for their value, `owl:deprecated "false"`, and a date or an `oboInOwl:id` that is not what the line has. Writes one of a property with the name of a line, such as `oboInOwl:is_a`, as that line, which says an axiom or cannot be read.
+- The tool: Leaves out those of anything but a class or a relation, those with an unnamed individual for their value, `owl:deprecated "false"`, and a date or an `oboInOwl:id` that is not what the line has. Writes one of a property with the name of a line, such as `oboInOwl:is_a`, as that line, which says an axiom or cannot be read. Writes one whose value is an address as a `relationship`, which says an axiom, where the property is no metadata tag to a reader.
 - owlmake: Writes `is_obsolete: false`, such a date as a `property_value`, and the others in `owl-axioms`.
 
 ### Languages, addresses and annotated annotations, in an OBO file
