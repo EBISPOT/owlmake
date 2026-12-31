@@ -1,0 +1,218 @@
+<?xml version="1.0"?>
+<Ontology xmlns="http://www.w3.org/2002/07/owl#"
+     xml:base="http://example.org/root.owl"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     ontologyIRI="http://example.org/root.owl">
+    <Prefix name="ex" IRI="http://example.org/"/>
+    <Prefix name="owl" IRI="http://www.w3.org/2002/07/owl#"/>
+    <Prefix name="rdf" IRI="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/>
+    <Prefix name="xml" IRI="http://www.w3.org/XML/1998/namespace"/>
+    <Prefix name="xsd" IRI="http://www.w3.org/2001/XMLSchema#"/>
+    <Prefix name="rdfs" IRI="http://www.w3.org/2000/01/rdf-schema#"/>
+    <Import>http://example.org/imp.owl</Import>
+    <Declaration>
+        <Class abbreviatedIRI="ex:E"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual abbreviatedIRI="ex:i"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty abbreviatedIRI="ex:unknown"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual abbreviatedIRI="ex:j"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="ex:useddp"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty abbreviatedIRI="ex:usedop"/>
+    </Declaration>
+    <SubClassOf>
+        <Class abbreviatedIRI="ex:E"/>
+        <ObjectMaxCardinality cardinality="2">
+            <ObjectProperty abbreviatedIRI="ex:oq"/>
+        </ObjectMaxCardinality>
+    </SubClassOf>
+    <SubClassOf>
+        <Class abbreviatedIRI="ex:E"/>
+        <DataSomeValuesFrom>
+            <DataProperty abbreviatedIRI="ex:dp"/>
+            <Datatype abbreviatedIRI="ex:dt"/>
+        </DataSomeValuesFrom>
+    </SubClassOf>
+    <SubClassOf>
+        <Class abbreviatedIRI="ex:E"/>
+        <DataAllValuesFrom>
+            <DataProperty abbreviatedIRI="ex:dq"/>
+            <Datatype abbreviatedIRI="xsd:integer"/>
+        </DataAllValuesFrom>
+    </SubClassOf>
+    <SubClassOf>
+        <Class abbreviatedIRI="ex:E"/>
+        <DataHasValue>
+            <DataProperty abbreviatedIRI="ex:dq"/>
+            <Literal>v</Literal>
+        </DataHasValue>
+    </SubClassOf>
+    <SubClassOf>
+        <Class abbreviatedIRI="ex:E"/>
+        <DataMinCardinality cardinality="2">
+            <DataProperty abbreviatedIRI="ex:dq"/>
+        </DataMinCardinality>
+    </SubClassOf>
+    <ObjectPropertyAssertion>
+        <ObjectProperty abbreviatedIRI="ex:op"/>
+        <NamedIndividual abbreviatedIRI="ex:i"/>
+        <NamedIndividual abbreviatedIRI="ex:j"/>
+    </ObjectPropertyAssertion>
+    <ObjectPropertyAssertion>
+        <ObjectProperty abbreviatedIRI="ex:op"/>
+        <NamedIndividual abbreviatedIRI="ex:i"/>
+        <AnonymousIndividual nodeID="_:genid2147483659"/>
+    </ObjectPropertyAssertion>
+    <ObjectPropertyAssertion>
+        <ObjectProperty abbreviatedIRI="ex:pun"/>
+        <NamedIndividual abbreviatedIRI="ex:i"/>
+        <NamedIndividual abbreviatedIRI="ex:j"/>
+    </ObjectPropertyAssertion>
+    <ObjectPropertyAssertion>
+        <ObjectProperty abbreviatedIRI="ex:usedop"/>
+        <NamedIndividual abbreviatedIRI="ex:i"/>
+        <NamedIndividual abbreviatedIRI="ex:j"/>
+    </ObjectPropertyAssertion>
+    <ObjectPropertyAssertion>
+        <ObjectProperty abbreviatedIRI="ex:op"/>
+        <AnonymousIndividual nodeID="_:genid2147483659"/>
+        <NamedIndividual abbreviatedIRI="ex:i"/>
+    </ObjectPropertyAssertion>
+    <DataPropertyAssertion>
+        <DataProperty abbreviatedIRI="ex:deepdp"/>
+        <NamedIndividual abbreviatedIRI="ex:i"/>
+        <Literal>4</Literal>
+    </DataPropertyAssertion>
+    <DataPropertyAssertion>
+        <Annotation>
+            <AnnotationProperty abbreviatedIRI="rdfs:comment"/>
+            <Literal>why</Literal>
+        </Annotation>
+        <DataProperty abbreviatedIRI="ex:dp"/>
+        <NamedIndividual abbreviatedIRI="ex:i"/>
+        <Literal>3</Literal>
+    </DataPropertyAssertion>
+    <DataPropertyAssertion>
+        <DataProperty abbreviatedIRI="ex:useddp"/>
+        <NamedIndividual abbreviatedIRI="ex:i"/>
+        <Literal>5</Literal>
+    </DataPropertyAssertion>
+    <DataPropertyAssertion>
+        <DataProperty abbreviatedIRI="ex:dp"/>
+        <AnonymousIndividual nodeID="_:genid2147483659"/>
+        <Literal>anon</Literal>
+    </DataPropertyAssertion>
+    <SubObjectPropertyOf>
+        <ObjectProperty abbreviatedIRI="ex:op"/>
+        <ObjectProperty abbreviatedIRI="ex:oq"/>
+    </SubObjectPropertyOf>
+    <FunctionalObjectProperty>
+        <ObjectProperty abbreviatedIRI="ex:op"/>
+    </FunctionalObjectProperty>
+    <ObjectPropertyRange>
+        <ObjectProperty abbreviatedIRI="ex:op"/>
+        <Class abbreviatedIRI="ex:C"/>
+    </ObjectPropertyRange>
+    <DisjointObjectProperties>
+        <ObjectProperty abbreviatedIRI="ex:op"/>
+        <ObjectProperty abbreviatedIRI="ex:usedop"/>
+    </DisjointObjectProperties>
+    <EquivalentDataProperties>
+        <DataProperty abbreviatedIRI="ex:dp"/>
+        <DataProperty abbreviatedIRI="ex:dq"/>
+    </EquivalentDataProperties>
+    <SubDataPropertyOf>
+        <DataProperty abbreviatedIRI="ex:dp"/>
+        <DataProperty abbreviatedIRI="ex:dq"/>
+    </SubDataPropertyOf>
+    <FunctionalDataProperty>
+        <DataProperty abbreviatedIRI="ex:dp"/>
+    </FunctionalDataProperty>
+    <DataPropertyDomain>
+        <DataProperty abbreviatedIRI="ex:dp"/>
+        <Class abbreviatedIRI="ex:C"/>
+    </DataPropertyDomain>
+    <DataPropertyRange>
+        <DataProperty abbreviatedIRI="ex:dp"/>
+        <Datatype abbreviatedIRI="ex:dt"/>
+    </DataPropertyRange>
+    <AnnotationAssertion>
+        <AnnotationProperty abbreviatedIRI="ex:ap"/>
+        <AbbreviatedIRI>ex:i</AbbreviatedIRI>
+        <AbbreviatedIRI>ex:j</AbbreviatedIRI>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty abbreviatedIRI="ex:ap"/>
+        <AbbreviatedIRI>ex:i</AbbreviatedIRI>
+        <Literal>lit</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty abbreviatedIRI="ex:dp"/>
+        <AbbreviatedIRI>ex:i</AbbreviatedIRI>
+        <AbbreviatedIRI>ex:j</AbbreviatedIRI>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty abbreviatedIRI="ex:op"/>
+        <AbbreviatedIRI>ex:i</AbbreviatedIRI>
+        <Literal>lit</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty abbreviatedIRI="ex:pud"/>
+        <AbbreviatedIRI>ex:i</AbbreviatedIRI>
+        <Literal>7</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty abbreviatedIRI="ex:pun"/>
+        <AbbreviatedIRI>ex:i</AbbreviatedIRI>
+        <Literal>8</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty abbreviatedIRI="ex:unknown"/>
+        <AbbreviatedIRI>ex:i</AbbreviatedIRI>
+        <AbbreviatedIRI>ex:j</AbbreviatedIRI>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty abbreviatedIRI="ex:unknown"/>
+        <AbbreviatedIRI>ex:i</AbbreviatedIRI>
+        <Literal>6</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty abbreviatedIRI="ex:ap"/>
+        <AnonymousIndividual nodeID="_:genid2147483659"/>
+        <Literal>noted</Literal>
+    </AnnotationAssertion>
+    <SubAnnotationPropertyOf>
+        <AnnotationProperty abbreviatedIRI="ex:ap"/>
+        <AnnotationProperty abbreviatedIRI="ex:aq"/>
+    </SubAnnotationPropertyOf>
+    <AnnotationPropertyRange>
+        <AnnotationProperty abbreviatedIRI="ex:ap"/>
+        <AbbreviatedIRI>ex:C</AbbreviatedIRI>
+    </AnnotationPropertyRange>
+    <AnnotationPropertyDomain>
+        <AnnotationProperty abbreviatedIRI="ex:ap"/>
+        <AbbreviatedIRI>ex:C</AbbreviatedIRI>
+    </AnnotationPropertyDomain>
+    <DatatypeDefinition>
+        <Datatype abbreviatedIRI="ex:dt"/>
+        <DataOneOf>
+            <Literal>a</Literal>
+        </DataOneOf>
+    </DatatypeDefinition>
+</Ontology>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

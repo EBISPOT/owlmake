@@ -1,0 +1,1114 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/shared#"
+     xml:base="http://example.org/shared"
+     xmlns:s="http://example.org/shared#"
+     xmlns:s1="http://e.org/s#"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/shared"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotation properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://e.org/s#src -->
+
+    <owl:AnnotationProperty rdf:about="http://e.org/s#src"/>
+    
+
+
+    <!-- http://example.org/shared#src -->
+
+    <owl:AnnotationProperty rdf:about="http://example.org/shared#src"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/shared#domain-r -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/shared#domain-r">
+        <rdfs:domain rdf:nodeID="genid1"/>
+        <rdfs:range rdf:nodeID="genid1"/>
+    </owl:ObjectProperty>
+    <owl:Restriction rdf:nodeID="genid1">
+        <owl:onProperty rdf:resource="http://example.org/shared#p"/>
+        <owl:someValuesFrom rdf:resource="http://example.org/shared#F"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#domain-r"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#domain"/>
+        <owl:annotatedTarget rdf:nodeID="genid1"/>
+        <src>2</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#domain-t -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/shared#domain-t">
+        <rdfs:domain>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/shared#p"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/shared#F"/>
+            </owl:Restriction>
+        </rdfs:domain>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://example.org/shared#everything-r -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/shared#everything-r">
+        <rdfs:domain rdf:nodeID="genid3"/>
+    </owl:ObjectProperty>
+    <owl:Restriction rdf:nodeID="genid3">
+        <owl:onProperty rdf:resource="http://example.org/shared#p"/>
+        <owl:someValuesFrom rdf:resource="http://example.org/shared#F"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#everything-r"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#domain"/>
+        <owl:annotatedTarget rdf:nodeID="genid3"/>
+        <src>1</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#p -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/shared#p"/>
+    
+
+
+    <!-- http://example.org/shared#q -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/shared#q"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Data properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/shared#ddomain-u -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/shared#ddomain-u">
+        <rdfs:domain rdf:nodeID="genid5"/>
+    </owl:DatatypeProperty>
+    <owl:Restriction rdf:nodeID="genid5">
+        <owl:onProperty rdf:resource="http://example.org/shared#p"/>
+        <owl:someValuesFrom rdf:resource="http://example.org/shared#F"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#ddomain-u"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#domain"/>
+        <owl:annotatedTarget rdf:nodeID="genid5"/>
+        <src>2</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#ddomain-v -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/shared#ddomain-v">
+        <rdfs:domain rdf:nodeID="genid5"/>
+    </owl:DatatypeProperty>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#ddomain-v"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#domain"/>
+        <owl:annotatedTarget rdf:nodeID="genid5"/>
+        <src>3</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#everything-u -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/shared#everything-u">
+        <rdfs:domain rdf:nodeID="genid3"/>
+    </owl:DatatypeProperty>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#everything-u"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#domain"/>
+        <owl:annotatedTarget rdf:nodeID="genid3"/>
+        <src>2</src>
+    </owl:Axiom>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/shared#F -->
+
+    <owl:Class rdf:about="http://example.org/shared#F"/>
+    
+
+
+    <!-- http://example.org/shared#across-A -->
+
+    <owl:Class rdf:about="http://example.org/shared#across-A">
+        <rdfs:subClassOf rdf:nodeID="genid9"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid9">
+        <owl:onProperty rdf:resource="http://example.org/shared#p"/>
+        <owl:someValuesFrom rdf:resource="http://example.org/shared#F"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#across-A"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid9"/>
+        <src>1</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#across-A-too -->
+
+    <owl:Class rdf:about="http://example.org/shared#across-A-too">
+        <rdfs:subClassOf rdf:nodeID="genid9"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#across-A-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid9"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#across-B -->
+
+    <owl:Class rdf:about="http://example.org/shared#across-B">
+        <rdfs:subClassOf rdf:nodeID="genid9"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#across-B"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid9"/>
+        <src>2</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#across-B-too -->
+
+    <owl:Class rdf:about="http://example.org/shared#across-B-too">
+        <rdfs:subClassOf rdf:nodeID="genid9"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#across-B-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid9"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#across-C -->
+
+    <owl:Class rdf:about="http://example.org/shared#across-C">
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/shared#p"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/shared#F"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:Class>
+    
+
+
+    <!-- http://example.org/shared#across-C-too -->
+
+    <owl:Class rdf:about="http://example.org/shared#across-C-too">
+        <rdfs:subClassOf rdf:nodeID="genid9"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#across-C-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid9"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#bigcard-A -->
+
+    <owl:Class rdf:about="http://example.org/shared#bigcard-A">
+        <rdfs:subClassOf rdf:nodeID="genid15"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid15">
+        <owl:onProperty rdf:resource="http://example.org/shared#p"/>
+        <owl:maxCardinality rdf:datatype="http://www.w3.org/2001/XMLSchema#nonNegativeInteger">3</owl:maxCardinality>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#bigcard-A"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid15"/>
+        <src>1</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#bigcard-A-too -->
+
+    <owl:Class rdf:about="http://example.org/shared#bigcard-A-too">
+        <rdfs:subClassOf rdf:nodeID="genid15"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#bigcard-A-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid15"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#bigcard-B -->
+
+    <owl:Class rdf:about="http://example.org/shared#bigcard-B">
+        <rdfs:subClassOf rdf:nodeID="genid18"/>
+        <rdfs:subClassOf rdf:nodeID="genid15"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid18">
+        <owl:onProperty rdf:resource="http://example.org/shared#p"/>
+        <owl:qualifiedCardinality rdf:datatype="http://www.w3.org/2001/XMLSchema#nonNegativeInteger">1</owl:qualifiedCardinality>
+        <owl:onClass rdf:nodeID="genid15"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#bigcard-B"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid18"/>
+        <src>3</src>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#bigcard-B"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid15"/>
+        <src>2</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#bigcard-B-too -->
+
+    <owl:Class rdf:about="http://example.org/shared#bigcard-B-too">
+        <rdfs:subClassOf rdf:nodeID="genid18"/>
+        <rdfs:subClassOf rdf:nodeID="genid15"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#bigcard-B-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid18"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#bigcard-B-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid15"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#card-A -->
+
+    <owl:Class rdf:about="http://example.org/shared#card-A">
+        <owl:equivalentClass rdf:nodeID="genid23"/>
+        <rdfs:subClassOf rdf:nodeID="genid23"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid23">
+        <owl:onProperty rdf:resource="http://example.org/shared#p"/>
+        <owl:minQualifiedCardinality rdf:datatype="http://www.w3.org/2001/XMLSchema#nonNegativeInteger">2</owl:minQualifiedCardinality>
+        <owl:onClass rdf:resource="http://example.org/shared#F"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#card-A"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid23"/>
+        <src>1</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#card-A-too -->
+
+    <owl:Class rdf:about="http://example.org/shared#card-A-too">
+        <rdfs:subClassOf rdf:nodeID="genid23"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#card-A-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid23"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#card-B -->
+
+    <owl:Class rdf:about="http://example.org/shared#card-B">
+        <rdfs:subClassOf rdf:nodeID="genid23"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#card-B"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid23"/>
+        <src>2</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#card-B-too -->
+
+    <owl:Class rdf:about="http://example.org/shared#card-B-too">
+        <rdfs:subClassOf rdf:nodeID="genid23"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#card-B-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid23"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#ddomain-A -->
+
+    <owl:Class rdf:about="http://example.org/shared#ddomain-A">
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/shared#p"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/shared#F"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:Class>
+    
+
+
+    <!-- http://example.org/shared#ddomain-A-too -->
+
+    <owl:Class rdf:about="http://example.org/shared#ddomain-A-too">
+        <rdfs:subClassOf rdf:nodeID="genid5"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#ddomain-A-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid5"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#disjoint-A -->
+
+    <owl:Class rdf:about="http://example.org/shared#disjoint-A">
+        <owl:disjointWith rdf:nodeID="genid29"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid29">
+        <owl:onProperty rdf:resource="http://example.org/shared#p"/>
+        <owl:someValuesFrom rdf:resource="http://example.org/shared#F"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#disjoint-A"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#disjointWith"/>
+        <owl:annotatedTarget rdf:nodeID="genid29"/>
+        <src>2</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#disjoint-B -->
+
+    <owl:Class rdf:about="http://example.org/shared#disjoint-B">
+        <rdfs:subClassOf rdf:nodeID="genid29"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#disjoint-B"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid29"/>
+        <src>2</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#disjoint-B-too -->
+
+    <owl:Class rdf:about="http://example.org/shared#disjoint-B-too">
+        <rdfs:subClassOf rdf:nodeID="genid29"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#disjoint-B-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid29"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#domain-A -->
+
+    <owl:Class rdf:about="http://example.org/shared#domain-A">
+        <rdfs:subClassOf rdf:nodeID="genid1"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#domain-A"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid1"/>
+        <src>1</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#domain-A-too -->
+
+    <owl:Class rdf:about="http://example.org/shared#domain-A-too">
+        <rdfs:subClassOf rdf:nodeID="genid1"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#domain-A-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid1"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#everything-A -->
+
+    <owl:Class rdf:about="http://example.org/shared#everything-A">
+        <rdfs:subClassOf rdf:nodeID="genid3"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#everything-A"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid3"/>
+        <src>4</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#everything-A-too -->
+
+    <owl:Class rdf:about="http://example.org/shared#everything-A-too">
+        <rdfs:subClassOf rdf:nodeID="genid3"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#everything-A-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid3"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#everything-B -->
+
+    <owl:Class rdf:about="http://example.org/shared#everything-B">
+        <owl:equivalentClass rdf:nodeID="genid3"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#everything-B"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:nodeID="genid3"/>
+        <src>5</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#nested-A -->
+
+    <owl:Class rdf:about="http://example.org/shared#nested-A">
+        <rdfs:subClassOf rdf:nodeID="genid38"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid38">
+        <owl:onProperty rdf:resource="http://example.org/shared#p"/>
+        <owl:someValuesFrom>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/shared#p"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/shared#F"/>
+            </owl:Restriction>
+        </owl:someValuesFrom>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#nested-A"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid38"/>
+        <src>1</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#nested-A-too -->
+
+    <owl:Class rdf:about="http://example.org/shared#nested-A-too">
+        <rdfs:subClassOf rdf:nodeID="genid38"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#nested-A-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid38"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#nested-B -->
+
+    <owl:Class rdf:about="http://example.org/shared#nested-B">
+        <rdfs:subClassOf rdf:nodeID="genid42"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid42">
+        <owl:onProperty rdf:resource="http://example.org/shared#q"/>
+        <owl:someValuesFrom>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/shared#p"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/shared#F"/>
+            </owl:Restriction>
+        </owl:someValuesFrom>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#nested-B"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid42"/>
+        <src>2</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#nested-B-too -->
+
+    <owl:Class rdf:about="http://example.org/shared#nested-B-too">
+        <rdfs:subClassOf rdf:nodeID="genid42"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#nested-B-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid42"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#oneof-A -->
+
+    <owl:Class rdf:about="http://example.org/shared#oneof-A">
+        <rdfs:subClassOf rdf:nodeID="genid45"/>
+    </owl:Class>
+    <owl:Class rdf:nodeID="genid45">
+        <owl:oneOf rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://example.org/shared#oneof-i"/>
+            <rdf:Description rdf:about="http://example.org/shared#oneof-j"/>
+        </owl:oneOf>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#oneof-A"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid45"/>
+        <src>1</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#oneof-A-too -->
+
+    <owl:Class rdf:about="http://example.org/shared#oneof-A-too">
+        <rdfs:subClassOf rdf:nodeID="genid45"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#oneof-A-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid45"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#oneof-B -->
+
+    <owl:Class rdf:about="http://example.org/shared#oneof-B">
+        <rdfs:subClassOf rdf:nodeID="genid45"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#oneof-B"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid45"/>
+        <src>2</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#oneof-B-too -->
+
+    <owl:Class rdf:about="http://example.org/shared#oneof-B-too">
+        <rdfs:subClassOf rdf:nodeID="genid45"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#oneof-B-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid45"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#operand-A -->
+
+    <owl:Class rdf:about="http://example.org/shared#operand-A">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/shared#operand-G"/>
+                    <rdf:Description rdf:nodeID="genid60"/>
+                </owl:intersectionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+        <rdfs:subClassOf rdf:nodeID="genid60"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid60">
+        <owl:onProperty rdf:resource="http://example.org/shared#p"/>
+        <owl:someValuesFrom rdf:resource="http://example.org/shared#F"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#operand-A"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid60"/>
+        <src>1</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#operand-A-too -->
+
+    <owl:Class rdf:about="http://example.org/shared#operand-A-too">
+        <rdfs:subClassOf rdf:nodeID="genid60"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#operand-A-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid60"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#operand-B -->
+
+    <owl:Class rdf:about="http://example.org/shared#operand-B">
+        <rdfs:subClassOf rdf:nodeID="genid60"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#operand-B"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid60"/>
+        <src>2</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#operand-B-too -->
+
+    <owl:Class rdf:about="http://example.org/shared#operand-B-too">
+        <rdfs:subClassOf rdf:nodeID="genid60"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#operand-B-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid60"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#operand-G -->
+
+    <owl:Class rdf:about="http://example.org/shared#operand-G"/>
+    
+
+
+    <!-- http://example.org/shared#self-A -->
+
+    <owl:Class rdf:about="http://example.org/shared#self-A">
+        <rdfs:subClassOf rdf:nodeID="genid66"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid66">
+        <owl:onProperty rdf:resource="http://example.org/shared#p"/>
+        <owl:hasSelf rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</owl:hasSelf>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#self-A"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid66"/>
+        <src>1</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#self-A-too -->
+
+    <owl:Class rdf:about="http://example.org/shared#self-A-too">
+        <rdfs:subClassOf rdf:nodeID="genid66"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#self-A-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid66"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#self-B -->
+
+    <owl:Class rdf:about="http://example.org/shared#self-B">
+        <rdfs:subClassOf rdf:nodeID="genid66"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#self-B"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid66"/>
+        <src>2</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#self-B-too -->
+
+    <owl:Class rdf:about="http://example.org/shared#self-B-too">
+        <rdfs:subClassOf rdf:nodeID="genid66"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#self-B-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid66"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#types-A -->
+
+    <owl:Class rdf:about="http://example.org/shared#types-A">
+        <rdfs:subClassOf rdf:nodeID="genid71"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid71">
+        <owl:onProperty rdf:resource="http://example.org/shared#p"/>
+        <owl:someValuesFrom rdf:resource="http://example.org/shared#F"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#types-A"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid71"/>
+        <src>1</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#types-A-too -->
+
+    <owl:Class rdf:about="http://example.org/shared#types-A-too">
+        <rdfs:subClassOf rdf:nodeID="genid71"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#types-A-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid71"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#union-A -->
+
+    <owl:Class rdf:about="http://example.org/shared#union-A">
+        <rdfs:subClassOf rdf:nodeID="genid74"/>
+    </owl:Class>
+    <owl:Class rdf:nodeID="genid74">
+        <owl:unionOf rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://example.org/shared#F"/>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/shared#p"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/shared#F"/>
+            </owl:Restriction>
+        </owl:unionOf>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#union-A"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid74"/>
+        <src>1</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#union-A-too -->
+
+    <owl:Class rdf:about="http://example.org/shared#union-A-too">
+        <rdfs:subClassOf rdf:nodeID="genid74"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#union-A-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid74"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#union-B -->
+
+    <owl:Class rdf:about="http://example.org/shared#union-B">
+        <rdfs:subClassOf rdf:nodeID="genid74"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#union-B"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid74"/>
+        <src>2</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#union-B-too -->
+
+    <owl:Class rdf:about="http://example.org/shared#union-B-too">
+        <rdfs:subClassOf rdf:nodeID="genid74"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#union-B-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid74"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#value-A -->
+
+    <owl:Class rdf:about="http://example.org/shared#value-A">
+        <rdfs:subClassOf rdf:nodeID="genid88"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid88">
+        <owl:onProperty rdf:resource="http://example.org/shared#p"/>
+        <owl:hasValue rdf:resource="http://example.org/shared#value-i"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#value-A"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid88"/>
+        <src>1</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#value-A-too -->
+
+    <owl:Class rdf:about="http://example.org/shared#value-A-too">
+        <rdfs:subClassOf rdf:nodeID="genid88"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#value-A-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid88"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#value-B -->
+
+    <owl:Class rdf:about="http://example.org/shared#value-B">
+        <rdfs:subClassOf rdf:nodeID="genid88"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#value-B"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid88"/>
+        <src>2</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#value-B-too -->
+
+    <owl:Class rdf:about="http://example.org/shared#value-B-too">
+        <rdfs:subClassOf rdf:nodeID="genid88"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#value-B-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid88"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#within-A -->
+
+    <owl:Class rdf:about="http://example.org/shared#within-A">
+        <owl:equivalentClass rdf:nodeID="genid93"/>
+        <rdfs:subClassOf rdf:nodeID="genid93"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid93">
+        <owl:onProperty rdf:resource="http://example.org/shared#p"/>
+        <owl:someValuesFrom rdf:resource="http://example.org/shared#F"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#within-A"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid93"/>
+        <src>1</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#within-A-too -->
+
+    <owl:Class rdf:about="http://example.org/shared#within-A-too">
+        <rdfs:subClassOf rdf:nodeID="genid93"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#within-A-too"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid93"/>
+        <s1:src>new</s1:src>
+        <src>new</src>
+    </owl:Axiom>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Individuals
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/shared#everything-i -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/shared#everything-i">
+        <rdf:type rdf:nodeID="genid3"/>
+    </owl:NamedIndividual>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#everything-i"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:nodeID="genid3"/>
+        <src>3</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#oneof-i -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/shared#oneof-i"/>
+    
+
+
+    <!-- http://example.org/shared#oneof-j -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/shared#oneof-j"/>
+    
+
+
+    <!-- http://example.org/shared#types-i -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/shared#types-i">
+        <rdf:type rdf:nodeID="genid71"/>
+    </owl:NamedIndividual>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared#types-i"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:nodeID="genid71"/>
+        <src>2</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared#types-j -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/shared#types-j">
+        <rdf:type>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/shared#p"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/shared#F"/>
+            </owl:Restriction>
+        </rdf:type>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://example.org/shared#value-i -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/shared#value-i"/>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

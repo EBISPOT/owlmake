@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/unread#"
+     xml:base="http://example.org/unread"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/unread"/>
+    <owl:Class rdf:about="http://example.org/unread#A"><rdfs:label>a</rdfs:label></owl:Class>
+    <owl:Annotation>
+        <owl:annotatedSource rdf:nodeID="lost"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <owl:annotatedTarget xml:lang="en">a</owl:annotatedTarget>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#string">about nothing</rdfs:comment>
+        <rdfs:comment>plain</rdfs:comment>
+        <rdfs:seeAlso rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">5</rdfs:seeAlso>
+    </owl:Annotation>
+    <rdf:Statement>
+        <rdf:subject rdf:resource="http://example.org/unread#A"/>
+        <rdf:predicate rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <rdf:object>a</rdf:object>
+        <note>undeclared</note>
+        <other rdf:resource="http://example.org/unread#A"/>
+    </rdf:Statement>
+</rdf:RDF>

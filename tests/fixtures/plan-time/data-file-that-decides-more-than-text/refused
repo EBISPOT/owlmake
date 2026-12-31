@@ -1,0 +1,4 @@
+the conditional on `$(shell cat mode.txt)` tests it
+what `$(word 2,$(shell cat words.txt))` makes of a listing: which word that is depends on how many names there are
+what `$(sort $(shell cat words.txt))` makes of a listing: a file gives its words in an order of its own
+what `$(notdir $(shell cat words.txt))` makes of a listing: a word of a file may name a folder too

@@ -1,0 +1,6 @@
+)
+AnnotationAssertion(rdfs:label :Aa "a")
+Declaration(Class(:Aa))
+Ontology(<http://example.org/a.owl>
+Prefix(:=<http://example.org/a#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)

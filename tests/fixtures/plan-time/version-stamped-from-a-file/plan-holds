@@ -1,0 +1,2 @@
+version_file: version.txt
+releases/v{version}/x.owl

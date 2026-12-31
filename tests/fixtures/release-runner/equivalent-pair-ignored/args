@@ -1,0 +1,8 @@
+--reasoner
+elk
+--no-subsets
+--ignore-selected-equivalent-pairs
+TINY:0000003
+TINY:0000004
+//
+tiny-edit.obo

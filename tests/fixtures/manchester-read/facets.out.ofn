@@ -1,0 +1,217 @@
+Prefix(:=<http://e.org/facets#>)
+Prefix(e:=<http://e.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/facets>
+
+Declaration(Class(e:C01))
+Declaration(Class(e:C02))
+Declaration(Class(e:C03))
+Declaration(Class(e:C04))
+Declaration(Class(e:C05))
+Declaration(Class(e:C06))
+Declaration(Class(e:C07))
+Declaration(Class(e:C08))
+Declaration(Class(e:C09))
+Declaration(Class(e:C10))
+Declaration(Class(e:C11))
+Declaration(Class(e:C12))
+Declaration(Class(e:C13))
+Declaration(Class(e:C14))
+Declaration(Class(e:C15))
+Declaration(Class(e:C16))
+Declaration(Class(e:C17))
+Declaration(Class(e:C18))
+Declaration(Class(e:C19))
+Declaration(Class(e:C20))
+Declaration(Class(e:C21))
+Declaration(Class(e:C22))
+Declaration(Class(e:C23))
+Declaration(Class(e:C24))
+Declaration(Class(e:C25))
+Declaration(Class(e:C26))
+Declaration(Class(e:C27))
+Declaration(Class(e:C28))
+Declaration(Class(e:C29))
+Declaration(Class(e:C30))
+Declaration(Class(e:C31))
+Declaration(Class(e:C32))
+Declaration(Class(e:C33))
+Declaration(Class(e:C34))
+Declaration(Class(e:C35))
+Declaration(Class(e:C36))
+Declaration(Class(e:C37))
+Declaration(Class(e:C38))
+Declaration(Class(e:C39))
+Declaration(DataProperty(e:d))
+Declaration(Datatype(e:dt))
+Declaration(Datatype(xsd:date))
+
+
+############################
+#   Classes
+############################
+
+# Class: e:C01 (e:C01)
+
+SubClassOf(e:C01 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:long xsd:minInclusive "5"^^xsd:long)))
+
+# Class: e:C02 (e:C02)
+
+SubClassOf(e:C02 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:integer xsd:minInclusive "05"^^xsd:integer)))
+
+# Class: e:C03 (e:C03)
+
+SubClassOf(e:C03 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:double xsd:maxExclusive "1.5"^^xsd:double)))
+
+# Class: e:C04 (e:C04)
+
+SubClassOf(e:C04 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:float xsd:maxExclusive "1.5"^^xsd:float)))
+
+# Class: e:C05 (e:C05)
+
+SubClassOf(e:C05 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:float xsd:maxExclusive "1.5"^^xsd:float)))
+
+# Class: e:C06 (e:C06)
+
+SubClassOf(e:C06 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:decimal xsd:minInclusive "5"^^xsd:decimal)))
+
+# Class: e:C07 (e:C07)
+
+SubClassOf(e:C07 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:string xsd:length "5")))
+
+# Class: e:C08 (e:C08)
+
+SubClassOf(e:C08 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:string xsd:pattern "abc")))
+
+# Class: e:C09 (e:C09)
+
+SubClassOf(e:C09 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:boolean xsd:minInclusive "true"^^xsd:boolean)))
+
+# Class: e:C10 (e:C10)
+
+SubClassOf(e:C10 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:double xsd:minInclusive "5.0"^^xsd:double)))
+
+# Class: e:C11 (e:C11)
+
+SubClassOf(e:C11 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:dateTime xsd:minInclusive "2000-01-01T00:00:00"^^xsd:dateTime)))
+
+# Class: e:C12 (e:C12)
+
+SubClassOf(e:C12 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:long xsd:minInclusive "5")))
+
+# Class: e:C13 (e:C13)
+
+SubClassOf(e:C13 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:long xsd:minInclusive "5"^^xsd:long xsd:maxExclusive "10"^^xsd:long)))
+
+# Class: e:C14 (e:C14)
+
+SubClassOf(e:C14 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:long xsd:minExclusive "5"^^xsd:long)))
+
+# Class: e:C15 (e:C15)
+
+SubClassOf(e:C15 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:long xsd:minInclusive "-5"^^xsd:long)))
+
+# Class: e:C16 (e:C16)
+
+SubClassOf(e:C16 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:long xsd:minInclusive "+5"^^xsd:long)))
+
+# Class: e:C17 (e:C17)
+
+SubClassOf(e:C17 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:long xsd:minInclusive "5.0"^^xsd:long)))
+
+# Class: e:C18 (e:C18)
+
+SubClassOf(e:C18 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:long xsd:minInclusive "5"^^xsd:long)))
+
+# Class: e:C19 (e:C19)
+
+SubClassOf(e:C19 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:long xsd:minInclusive "5"^^xsd:long xsd:maxInclusive "7"^^xsd:long)))
+
+# Class: e:C20 (e:C20)
+
+SubClassOf(e:C20 DataSomeValuesFrom(e:d DataUnionOf(DatatypeRestriction(xsd:byte xsd:minInclusive "5"^^xsd:byte) DatatypeRestriction(xsd:short xsd:minInclusive "6"^^xsd:short))))
+
+# Class: e:C21 (e:C21)
+
+SubClassOf(e:C21 DataSomeValuesFrom(e:d DataComplementOf(DatatypeRestriction(xsd:long xsd:minInclusive "5"^^xsd:long))))
+
+# Class: e:C22 (e:C22)
+
+SubClassOf(e:C22 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:string rdf:langRange "en")))
+
+# Class: e:C23 (e:C23)
+
+SubClassOf(e:C23 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:string xsd:minLength "1" xsd:maxLength "3")))
+
+# Class: e:C24 (e:C24)
+
+SubClassOf(e:C24 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:long xsd:totalDigits "3"^^xsd:long)))
+
+# Class: e:C25 (e:C25)
+
+SubClassOf(e:C25 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:decimal xsd:fractionDigits "2"^^xsd:decimal)))
+
+# Class: e:C26 (e:C26)
+
+SubClassOf(e:C26 DataSomeValuesFrom(e:d DatatypeRestriction(e:dt xsd:minInclusive "5"^^e:dt)))
+
+# Class: e:C27 (e:C27)
+
+SubClassOf(e:C27 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:integer xsd:minInclusive "99999999999"^^xsd:integer)))
+
+# Class: e:C28 (e:C28)
+
+SubClassOf(e:C28 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:long xsd:minInclusive "1e5"^^xsd:long)))
+
+# Class: e:C29 (e:C29)
+
+SubClassOf(e:C29 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:date xsd:minInclusive "2000-01-01"^^xsd:date)))
+
+# Class: e:C30 (e:C30)
+
+SubClassOf(e:C30 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:long xsd:minInclusive "5f"^^xsd:long)))
+
+# Class: e:C31 (e:C31)
+
+SubClassOf(e:C31 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:string xsd:pattern "a b"@en)))
+
+# Class: e:C32 (e:C32)
+
+SubClassOf(e:C32 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:double xsd:minInclusive "INF"^^xsd:double)))
+
+# Class: e:C33 (e:C33)
+
+SubClassOf(e:C33 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:float xsd:minInclusive "5.0"^^xsd:float)))
+
+# Class: e:C34 (e:C34)
+
+SubClassOf(e:C34 DataSomeValuesFrom(e:d DataOneOf("x" "true"^^xsd:boolean "6.5"^^xsd:decimal "2.5"^^xsd:float "5"^^xsd:integer)))
+
+# Class: e:C35 (e:C35)
+
+SubClassOf(e:C35 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:nonNegativeInteger xsd:minInclusive "007"^^xsd:nonNegativeInteger)))
+
+# Class: e:C36 (e:C36)
+
+SubClassOf(e:C36 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:long xsd:maxExclusive "1.50"^^xsd:long)))
+
+# Class: e:C37 (e:C37)
+
+SubClassOf(e:C37 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:decimal xsd:maxExclusive "1.50"^^xsd:decimal)))
+
+# Class: e:C38 (e:C38)
+
+SubClassOf(e:C38 DataSomeValuesFrom(e:d DatatypeRestriction(xsd:integer xsd:maxExclusive "05"^^xsd:integer)))
+
+# Class: e:C39 (e:C39)
+
+SubClassOf(e:C39 DataSomeValuesFrom(e:d DatatypeRestriction(rdfs:Literal xsd:minInclusive "5"^^rdfs:Literal)))
+
+
+)

@@ -1,0 +1,3 @@
+exit 0
+echo parts/a.txt parts/b.txt parts/c.txt > out.txt
+echo "[parts/a.txt parts/b.txt parts/c.txt]" >> out.txt

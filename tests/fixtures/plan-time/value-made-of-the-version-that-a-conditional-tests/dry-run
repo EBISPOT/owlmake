@@ -1,0 +1,4 @@
+exit 0
+make sub.txt F=v4
+echo two > sub.txt
+cp sub.txt again.txt

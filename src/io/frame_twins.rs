@@ -17,9 +17,15 @@
 //! comes first depends on the tree's shape and the sort's merge path. A twin
 //! compared equal to the other on its way into the tree does not enter it, and
 //! is not written at all.
+//!
+//! An OBO graph takes all of an ontology's axioms in one such sort, of their hash
+//! set, and has of a definition stated twice the one it comes to last
+//! ([`in_sorted_order`]).
 
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
+
+use rustc_hash::FxHashSet;
 
 use horned_owl::model::{
     Annotation, AnnotatedComponent, AnnotationSubject, AnnotationValue, ClassExpression as CE, Component,
@@ -27,8 +33,9 @@ use horned_owl::model::{
 };
 
 use crate::io::owlfunc::{cmp_annotation_value, cmp_ce, cmp_component};
+use crate::io::natural_order::NaturalOrder;
 use crate::model::Model;
-use crate::owlapi_hash::{annotation_assertion_hash, axiom_hash, hashset_order_of, iri_cmp, subject_assertion_order};
+use crate::owlapi_hash::{annotation_assertion_hash, any_axiom_hash, axiom_hash, hashset_order_of, iri_cmp, subject_assertion_order};
 use crate::tree_sort::{run_merge_sort, tree_set_order};
 
 const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
@@ -39,27 +46,52 @@ fn twin_value(c: &Component<RcStr>) -> Option<(&str, &str, &str, bool)> {
     let Component::AnnotationAssertion(aa) = c else { return None };
     let AnnotationSubject::IRI(s) = &aa.subject else { return None };
     let AnnotationValue::Literal(lit) = &aa.ann.av else { return None };
-    let (text, typed) = match lit {
-        Literal::Simple { literal } => (literal.as_str(), false),
-        Literal::Datatype { literal, datatype_iri } if datatype_iri.as_ref() == XSD_STRING => {
-            (literal.as_str(), true)
-        }
-        _ => return None,
-    };
+    let (text, typed) = string_value(lit)?;
     Some((s.as_ref(), aa.ann.ap.0.as_ref(), text, typed))
 }
 
+/// The text of a string, and whether it is typed `xsd:string`.
+fn string_value(l: &Literal<RcStr>) -> Option<(&str, bool)> {
+    match l {
+        Literal::Simple { literal } => Some((literal.as_str(), false)),
+        Literal::Datatype { literal, datatype_iri } if datatype_iri.as_ref() == XSD_STRING => {
+            Some((literal.as_str(), true))
+        }
+        _ => None,
+    }
+}
+
+/// How two axioms compare that are twins, and nothing of any others.
+fn cmp_twins(x: &AnnotatedComponent<RcStr>, y: &AnnotatedComponent<RcStr>, values: CmpValue) -> Option<Ordering> {
+    let (sx, px, tx, x_typed) = twin_value(&x.component)?;
+    let (sy, py, ty, y_typed) = twin_value(&y.component)?;
+    if sx != sy || px != py || tx != ty || x_typed == y_typed {
+        return None;
+    }
+    Some(match x_typed {
+        true => Ordering::Greater,
+        false => cmp_annotation_lists(&x.ann, &y.ann, values),
+    })
+}
+
+/// How two annotation values compare.
+type CmpValue<'a> = &'a dyn Fn(&AnnotationValue<RcStr>, &AnnotationValue<RcStr>) -> Ordering;
+
 /// Two axiom annotation sets in the order their sorted lists compare: element by
-/// element (property, then value), the shorter list first on a tie.
-fn cmp_annotation_lists(a: &BTreeSet<Annotation<RcStr>>, b: &BTreeSet<Annotation<RcStr>>) -> Ordering {
-    fn sorted(s: &BTreeSet<Annotation<RcStr>>) -> Vec<&Annotation<RcStr>> {
+/// element, the shorter list first on a tie.
+fn cmp_annotation_lists(
+    a: &BTreeSet<Annotation<RcStr>>,
+    b: &BTreeSet<Annotation<RcStr>>,
+    values: CmpValue,
+) -> Ordering {
+    fn sorted<'a>(s: &'a BTreeSet<Annotation<RcStr>>, values: CmpValue) -> Vec<&'a Annotation<RcStr>> {
         let mut v: Vec<&Annotation<RcStr>> = s.iter().collect();
-        v.sort_by(|x, y| cmp_annotation(x, y));
+        v.sort_by(|x, y| cmp_annotation(x, y, values));
         v
     }
-    let (x, y) = (sorted(a), sorted(b));
+    let (x, y) = (sorted(a, values), sorted(b, values));
     for (p, q) in x.iter().zip(&y) {
-        let o = cmp_annotation(p, q);
+        let o = cmp_annotation(p, q, values);
         if o != Ordering::Equal {
             return o;
         }
@@ -67,8 +99,19 @@ fn cmp_annotation_lists(a: &BTreeSet<Annotation<RcStr>>, b: &BTreeSet<Annotation
     x.len().cmp(&y.len())
 }
 
-fn cmp_annotation(a: &Annotation<RcStr>, b: &Annotation<RcStr>) -> Ordering {
-    iri_cmp(a.ap.0.as_ref(), b.ap.0.as_ref()).then_with(|| cmp_annotation_value(&a.av, &b.av))
+/// Property, then value. A plain literal and an `xsd:string` one of one text are
+/// the value of one annotation, and neither precedes the other.
+fn cmp_annotation(a: &Annotation<RcStr>, b: &Annotation<RcStr>, values: CmpValue) -> Ordering {
+    fn text(av: &AnnotationValue<RcStr>) -> Option<&str> {
+        match av {
+            AnnotationValue::Literal(l) => string_value(l).map(|(text, _)| text),
+            _ => None,
+        }
+    }
+    iri_cmp(a.ap.0.as_ref(), b.ap.0.as_ref()).then_with(|| match (text(&a.av), text(&b.av)) {
+        (Some(x), Some(y)) if x == y => Ordering::Equal,
+        _ => values(&a.av, &b.av),
+    })
 }
 
 /// The frame's comparison of two of its axioms.
@@ -76,20 +119,37 @@ fn cmp_axioms(x: &AnnotatedComponent<RcStr>, y: &AnnotatedComponent<RcStr>) -> O
     if std::ptr::eq(x, y) {
         return Ordering::Equal;
     }
-    if let (Some((sx, px, tx, x_typed)), Some((sy, py, ty, y_typed))) =
-        (twin_value(&x.component), twin_value(&y.component))
-    {
-        if sx == sy && px == py && tx == ty && x_typed != y_typed {
-            return if x_typed {
-                Ordering::Greater
-            } else {
-                cmp_annotation_lists(&x.ann, &y.ann)
-            };
-        }
+    if let Some(twins) = cmp_twins(x, y, &cmp_annotation_value) {
+        return twins;
     }
     cmp_component(&x.component, &y.component)
-        .then_with(|| cmp_annotation_lists(&x.ann, &y.ann))
+        .then_with(|| cmp_annotation_lists(&x.ann, &y.ann, &cmp_annotation_value))
         .then_with(|| x.cmp(y))
+}
+
+/// `axioms`, which are all of an ontology's, as a sort of the hash set of them
+/// leaves them. `order` is the ontology's.
+pub(crate) fn in_sorted_order(
+    axioms: Vec<&AnnotatedComponent<RcStr>>,
+    order: NaturalOrder,
+) -> Vec<&AnnotatedComponent<RcStr>> {
+    let values = |a: &AnnotationValue<RcStr>, b: &AnnotationValue<RcStr>| order.annotation_value(a, b);
+    let hashes: Vec<i32> = axioms.iter().map(|ac| any_axiom_hash(ac, order)).collect();
+    let mut listing = hashset_order_of(&hashes, hashes.len());
+    let sorted = run_merge_sort(&mut listing, |a: usize, b: usize| {
+        let (x, y) = (axioms[a], axioms[b]);
+        cmp_twins(x, y, &values).unwrap_or_else(|| {
+            order
+                .component(&x.component, &y.component)
+                .then_with(|| cmp_annotation_lists(&x.ann, &y.ann, &values))
+        })
+    });
+    // A merge that finds the comparison inconsistent orders nothing; the axioms
+    // then take the order the consistent comparison gives.
+    if sorted.is_err() {
+        listing.sort_by(|&a, &b| order.axiom(axioms[a], axioms[b]));
+    }
+    listing.into_iter().map(|i| axioms[i]).collect()
 }
 
 /// The members of an n-ary class axiom in their sorted order.
@@ -115,23 +175,31 @@ struct Frame<'a> {
 /// annotation assertions in the order the frame writes them.
 pub(crate) fn assertion_orders(model: &Model) -> HashMap<String, Vec<&AnnotatedComponent<RcStr>>> {
     let order = model.natural_order();
-    let mut seen: HashMap<(&str, &str, &str), (bool, bool)> = HashMap::new();
+    // A twin takes one value of each spelling, and most documents hold only one
+    // of the two or few of one; those of the rarer are looked for among the
+    // other.
     let mut assertions_total = 0usize;
+    let mut spelled = [0usize; 2];
     for ac in model.ont.iter() {
         if matches!(ac.component, Component::AnnotationAssertion(_)) {
             assertions_total += 1;
         }
-        if let Some((s, p, t, typed)) = twin_value(&ac.component) {
-            let e = seen.entry((s, p, t)).or_default();
-            if typed {
-                e.1 = true;
-            } else {
-                e.0 = true;
-            }
+        if let Some((_, _, _, typed)) = twin_value(&ac.component) {
+            spelled[usize::from(typed)] += 1;
         }
     }
-    let twins: HashSet<&str> =
-        seen.iter().filter(|(_, (plain, typed))| *plain && *typed).map(|((s, _, _), _)| *s).collect();
+    if spelled.contains(&0) {
+        return HashMap::new();
+    }
+    let rarer_is_typed = spelled[1] < spelled[0];
+    let of = |wanted: bool| {
+        model.ont.iter().filter_map(move |ac| match twin_value(&ac.component) {
+            Some((s, p, t, typed)) if typed == wanted => Some((s, p, t)),
+            _ => None,
+        })
+    };
+    let rarer: FxHashSet<(&str, &str, &str)> = of(rarer_is_typed).collect();
+    let twins: HashSet<&str> = of(!rarer_is_typed).filter(|value| rarer.contains(value)).map(|(s, _, _)| s).collect();
     if twins.is_empty() {
         return HashMap::new();
     }

@@ -1,0 +1,13 @@
+Makefile
+beside.txt
+imports/.gitkeep
+imports/b_import.owl
+imports/c_import.owl
+mirror/a.owl
+mirror/b.owl
+mirror/c.owl
+needs-c.owl
+needs-none.owl
+out.txt
+src.txt
+two-jobs.sh

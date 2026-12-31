@@ -1,0 +1,5 @@
+$ make -n public_release GHVERSION=v2026-12-19   # ODK, dry run
+test v2026-12-19
+ls -alt chebi_slim.owl chebi_slim.obo
+gh auth login
+gh release create v2026-12-19 --title "2026-12-19" --draft chebi_slim.owl chebi_slim.obo --generate-notes

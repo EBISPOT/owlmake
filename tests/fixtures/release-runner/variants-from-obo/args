@@ -1,0 +1,7 @@
+--reasoner
+elk
+tiny-edit.obo
+--no-subsets
+--asserted
+--relaxed
+--simple

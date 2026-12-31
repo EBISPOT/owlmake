@@ -1,0 +1,7 @@
+Makefile
+a.in
+a.txt
+b.in
+b.txt
+out.txt
+release.sh

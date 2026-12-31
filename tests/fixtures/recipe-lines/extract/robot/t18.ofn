@@ -1,0 +1,34 @@
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://purl.obolibrary.org/obo/AA_1>))
+Declaration(Class(<http://purl.obolibrary.org/obo/AA_2>))
+Declaration(Class(<http://purl.obolibrary.org/obo/BB_4>))
+Declaration(AnnotationProperty(rdfs:isDefinedBy))
+Declaration(AnnotationProperty(rdfs:label))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/AA_1> (one)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/AA_1> "one")
+SubClassOf(<http://purl.obolibrary.org/obo/AA_1> <http://purl.obolibrary.org/obo/AA_2>)
+
+# Class: <http://purl.obolibrary.org/obo/AA_2> (<http://purl.obolibrary.org/obo/AA_2>)
+
+AnnotationAssertion(rdfs:isDefinedBy <http://purl.obolibrary.org/obo/AA_2> <http://e.org/already>)
+
+# Class: <http://purl.obolibrary.org/obo/BB_4> (<http://purl.obolibrary.org/obo/BB_4>)
+
+SubClassOf(<http://purl.obolibrary.org/obo/BB_4> <http://purl.obolibrary.org/obo/AA_1>)
+
+
+)

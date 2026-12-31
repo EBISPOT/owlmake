@@ -1,0 +1,4 @@
+exit 0
+robot merge -i edit.ofn -o edit.owl
+grep -o 'X_[0-9]*' edit.owl | sort -u > edit-classes.txt
+rm edit.owl

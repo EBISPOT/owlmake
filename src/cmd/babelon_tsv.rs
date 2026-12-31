@@ -11,15 +11,20 @@
 //!    is empty for every row of that input. Column ORDER is first-seen: the first
 //!    file's header, then any new column in the order a later file introduces it.
 //!  * The babelon sort is by `subject_id`, `predicate_id`, `source_value` and is
-//!    STABLE, so rows that tie on all three keep their concatenation order.
-//!  * Duplicate elimination keeps the FIRST of a set of identical rows.
+//!    STABLE, so rows that tie on all three keep their concatenation order. A row
+//!    with none of one of them is after those that have it.
+//!  * A merged table has each row once: the FIRST of a set of identical rows, over
+//!    the columns that are written. A build that follows ODK 1.6 has them all.
 //!  * `--sort-tables` defaults to TRUE, `--drop-unknown-columns` to FALSE. HPO's
 //!    `merge` passes neither, so its output IS sorted.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
+use unicode_width::UnicodeWidthStr;
+
+use crate::emulation::Behaviour;
 
 /// The columns a babelon translation defines, in declaration order.
 /// `--drop-unknown-columns` is a membership test against this list, not a
@@ -56,9 +61,11 @@ pub struct Table {
 
 impl Table {
     /// Read a TSV. A parsed row holds only the cells that carry a value: a short
-    /// row supplies no cell at all, and an empty cell is one of the `NA_VALUES`
-    /// spellings, so neither reaches the row map. An absent cell and an empty one
-    /// are indistinguishable afterwards, and both are written back as empty.
+    /// row supplies no cell at all, and an empty cell is none, so neither reaches
+    /// the row map. An absent cell and an empty one are indistinguishable
+    /// afterwards, and both are written back as empty. One of the [`NULL_WORDS`] is
+    /// no value where its column holds no free text, and as the translation of a
+    /// row that says it is not translated. Elsewhere it is the text of its cell.
     pub fn read(path: &Path) -> Result<Table> {
         let text = std::fs::read_to_string(path)
             .with_context(|| format!("reading babelon TSV {}", path.display()))?;
@@ -82,14 +89,17 @@ impl Table {
         for cells in records {
             let mut row = BTreeMap::new();
             for (i, c) in columns.iter().enumerate() {
-                if let Some(v) = cells.get(i) {
-                    // A recognised NA sentinel is a missing value, not text.
-                    if NA_VALUES.contains(&v.as_str()) {
-                        continue;
-                    }
+                if let Some(v) = cells.get(i).filter(|v| !v.is_empty()) {
                     row.insert(c.clone(), v.clone());
                 }
             }
+            let not_translated = row.get("translation_status").is_some_and(|status| status == "NOT_TRANSLATED");
+            row.retain(|column, cell| {
+                let may_be_null = Behaviour::NullWordsAreNoTranslation.is_reproduced()
+                    || NO_FREE_TEXT.contains(&column.as_str())
+                    || (column == "translation_value" && not_translated);
+                !(may_be_null && NULL_WORDS.contains(&cell.as_str()))
+            });
             rows.push(row);
         }
         Table { columns, rows }
@@ -105,16 +115,34 @@ impl Table {
         self.rows.extend(other.rows.iter().cloned());
     }
 
-    /// The babelon sort order: stable, by subject_id, predicate_id, source_value.
+    /// The babelon sort order: stable, by subject_id, predicate_id, source_value,
+    /// a missing value after every other.
     pub fn sort(&mut self) {
         let key = |r: &BTreeMap<String, String>| {
-            (
-                r.get("subject_id").cloned().unwrap_or_default(),
-                r.get("predicate_id").cloned().unwrap_or_default(),
-                r.get("source_value").cloned().unwrap_or_default(),
-            )
+            ["subject_id", "predicate_id", "source_value"].map(|c| {
+                let value = r.get(c).cloned();
+                (value.is_none(), value)
+            })
         };
-        self.rows.sort_by_key(key);
+        self.rows.sort_by_cached_key(key);
+    }
+
+    /// Keep the first of each set of identical rows. Two rows are identical where they
+    /// are written alike: a missing cell is an empty one, and `1` is `1.0` in a column
+    /// of floats. A column stays one of floats though the row that made it one goes.
+    pub fn drop_duplicates(&mut self) {
+        let floats = self.float_columns();
+        let mut written = std::collections::HashSet::new();
+        let mut rows = std::mem::take(&mut self.rows);
+        rows.retain_mut(|row| {
+            for (column, _) in self.columns.iter().zip(&floats).filter(|(_, float)| **float) {
+                if let Some(cell) = row.get_mut(column) {
+                    *cell = float_cell(cell);
+                }
+            }
+            written.insert(self.line(row, &floats))
+        });
+        self.rows = rows;
     }
 
     /// Keep only babelon's own fields, in this table's own column order.
@@ -125,34 +153,36 @@ impl Table {
     /// Serialise: a header line, then a line per row, missing values written as
     /// the empty string, and a trailing newline.
     pub fn to_tsv(&self) -> String {
-        // A column is typed by its contents and written back in that type's
-        // spelling. The case that shows is a numeric column holding a blank: the
-        // blank makes it a float column, so a cell that arrived as `1` leaves as
-        // `1.0` — HPO's Japanese `translation_confidence` is 17k rows of exactly
-        // that, and any other spelling rewrites every line of the table.
-        let floats: Vec<bool> = self.columns.iter().map(|c| self.is_float_column(c)).collect();
+        let floats = self.float_columns();
         let mut out = String::new();
         out.push_str(&self.columns.iter().map(|c| quote_field(c)).collect::<Vec<_>>().join("\t"));
         out.push('\n');
         for r in &self.rows {
-            let cells: Vec<String> = self
-                .columns
-                .iter()
-                .enumerate()
-                .map(|(i, c)| {
-                    let v = r.get(c).map(String::as_str).unwrap_or("");
-                    if floats[i] {
-                        if let Ok(f) = v.trim().parse::<f64>() {
-                            return format_float(f);
-                        }
-                    }
-                    quote_field(v)
-                })
-                .collect();
-            out.push_str(&cells.join("\t"));
+            out.push_str(&self.line(r, &floats));
             out.push('\n');
         }
         out
+    }
+
+    /// A row as it is written, where `floats` says of each column whether it is one of
+    /// floats.
+    fn line(&self, row: &BTreeMap<String, String>, floats: &[bool]) -> String {
+        let cell = |(c, float): (&String, &bool)| {
+            let v = row.get(c).map(String::as_str).unwrap_or("");
+            if *float { float_cell(v) } else { quote_field(v) }
+        };
+        self.columns.iter().zip(floats).map(cell).collect::<Vec<_>>().join("\t")
+    }
+
+    /// Which columns are float columns.
+    ///
+    /// A column is typed by its contents and written back in that type's
+    /// spelling. The case that shows is a numeric column holding a blank: the
+    /// blank makes it a float column, so a cell that arrived as `1` leaves as
+    /// `1.0` — HPO's Japanese `translation_confidence` is 17k rows of exactly
+    /// that, and any other spelling rewrites every line of the table.
+    fn float_columns(&self) -> Vec<bool> {
+        self.columns.iter().map(|c| self.is_float_column(c)).collect()
     }
 
     /// Whether this column is a float column: every present value is numeric, and
@@ -189,20 +219,36 @@ impl Table {
 }
 
 
-/// The spellings a TSV cell may use for "no value". A cell holding one of these
-/// is read as missing, so it is written back EMPTY — HPO's Japanese table stores
-/// untranslated values as the literal `NA`, and carrying that spelling through
-/// would put `NA` into the released table where it must be blank.
-const NA_VALUES: [&str; 19] = [
+/// The words a table may have for "no value". HPO's Japanese table has `NA` for the
+/// translation of each value that is not translated. `None` and `NA` are translations of a
+/// value too, and `nan` is the code of a language.
+const NULL_WORDS: [&str; 18] = [
     "-1.#IND", "1.#QNAN", "1.#IND", "-1.#QNAN", "#N/A N/A", "#N/A", "N/A", "n/a", "NA", "<NA>",
-    "#NA", "NULL", "null", "NaN", "-NaN", "nan", "-nan", "", "None",
+    "#NA", "NULL", "null", "NaN", "-NaN", "nan", "-nan", "None",
 ];
 
-/// The float spelling these tables carry: an integral value keeps a single
-/// trailing zero (`1` → `1.0`), anything else takes the shortest round-tripping
-/// form.
+/// The columns that hold a number, a date or one of a few words.
+const NO_FREE_TEXT: [&str; 6] = [
+    "translation_type", "translator_expertise", "translation_date", "translation_confidence", "translation_precision",
+    "translation_status",
+];
+
+/// A cell of a float column as it is written, a blank one among them.
+fn float_cell(cell: &str) -> String {
+    cell.trim().parse().map_or_else(|_| quote_field(cell), format_float)
+}
+
+/// The float spelling these tables carry: an integral value keeps a single trailing zero
+/// (`1` → `1.0`), one that is very small or very large has an exponent (`1e-05`), and
+/// anything else takes the shortest form that reads back as it.
 pub(crate) fn format_float(x: f64) -> String {
-    if x.fract() == 0.0 && x.abs() < 1e16 {
+    if x != 0.0 && x.is_finite() && !(1e-4..1e16).contains(&x.abs()) {
+        let short = format!("{x:e}");
+        let (digits, exponent) = short.split_once('e').unwrap_or((&short, "0"));
+        let (sign, exponent) = exponent.strip_prefix('-').map_or(('+', exponent), |exponent| ('-', exponent));
+        return format!("{digits}e{sign}{exponent:0>2}");
+    }
+    if x.fract() == 0.0 {
         format!("{x:.1}")
     } else {
         format!("{x}")
@@ -221,11 +267,11 @@ pub(crate) fn quote_field(s: &str) -> String {
     }
 }
 
-/// Merge babelon tables: concatenate the inputs and (by default) sort.
+/// Merge babelon tables: concatenate the inputs, (by default) sort, and keep the
+/// first of each set of identical rows.
 ///
-/// Identical rows are KEPT. A translation table may legitimately carry the same
-/// row twice — HPO's French table has 230 such rows across the thirteen inputs —
-/// and the merged table is a concatenation, not a set.
+/// Rows are compared last, so two that differ only in a column `--drop-unknown-columns`
+/// leaves out are one.
 ///
 /// `--update-translations` replaces the older row for a
 /// (source_language, translation_language, subject_id, predicate_id) key with the
@@ -244,13 +290,8 @@ pub fn merge(
         let next = Table::read(path)?;
         if update_translations {
             let keys = ["source_language", "translation_language", "subject_id", "predicate_id"];
-            let temp = |r: &BTreeMap<String, String>| -> String {
-                keys.iter()
-                    .map(|k| r.get(*k).cloned().unwrap_or_else(|| "nan".to_string()))
-                    .collect::<Vec<_>>()
-                    .join("_")
-            };
-            let incoming: std::collections::HashSet<String> =
+            let temp = |r: &BTreeMap<String, String>| keys.map(|k| r.get(k).cloned());
+            let incoming: std::collections::HashSet<_> =
                 next.rows.iter().map(temp).collect();
             df.rows.retain(|r| !incoming.contains(&temp(r)));
         }
@@ -262,7 +303,109 @@ pub fn merge(
     if drop_unknown {
         df.drop_unknown_columns();
     }
+    if !Behaviour::IdenticalRowsStay.is_reproduced() {
+        df.drop_duplicates();
+    }
     Ok(df)
+}
+
+// ---------------------------------------------------------------------------
+// statistics
+// ---------------------------------------------------------------------------
+
+/// How many translations `table` has, as `babelon statistics` prints it: of each pair of
+/// languages, then of each predicate between them, then of each status.
+pub fn statistics(table: &Table) -> Result<String> {
+    let languages = ["source_language", "translation_language"];
+    let counted = [
+        ("Source Language; Target Language", None),
+        ("Source Language; Target Language; Predicate ID", Some("predicate_id")),
+        ("Source Language; Target Language; Translation Status", Some("translation_status")),
+    ];
+    let mut out = String::new();
+    for (title, third) in counted {
+        let columns: Vec<&str> = languages.into_iter().chain(third).collect();
+        if let Some(missing) = columns.iter().find(|&&c| !table.columns.iter().any(|column| column == c)) {
+            bail!("babelon statistics: the table has no column `{missing}`");
+        }
+        // A row with none of one of them is in no group.
+        let mut groups: BTreeMap<Vec<&str>, usize> = BTreeMap::new();
+        for row in &table.rows {
+            let key: Option<Vec<&str>> = columns.iter().map(|&c| row.get(c).map(String::as_str)).collect();
+            if let Some(key) = key {
+                *groups.entry(key).or_default() += 1;
+            }
+        }
+        let rule = "-".repeat(80);
+        out += &format!("{rule}\nNumber of translations by: {title}\n{rule}\n{}", grid(&columns, &groups));
+    }
+    Ok(out)
+}
+
+/// The groups as a table in a frame, a line between two of them, with the count of each at
+/// the right.
+fn grid(columns: &[&str], groups: &BTreeMap<Vec<&str>, usize>) -> String {
+    let mut rows: Vec<Vec<String>> = vec![columns.iter().map(|c| c.to_string()).chain(["count".to_string()]).collect()];
+    for (key, count) in groups {
+        rows.push(key.iter().map(|cell| cell.trim().to_string()).chain([count.to_string()]).collect());
+    }
+    // A column has two places more than its name takes, or what its widest cell takes.
+    let width = |column: usize| {
+        let cells = rows[1..].iter().map(|row| row[column].width());
+        cells.chain([rows[0][column].width() + 2]).max().unwrap_or_default()
+    };
+    let widths: Vec<usize> = (0..=columns.len()).map(width).collect();
+    let line = |row: &[String]| {
+        let cells = row.iter().zip(&widths).enumerate().map(|(column, (cell, width))| {
+            let space = " ".repeat(width - cell.width());
+            match column == columns.len() && !groups.is_empty() {
+                true => format!(" {space}{cell} "),
+                false => format!(" {cell}{space} "),
+            }
+        });
+        format!("│{}│\n", cells.collect::<Vec<_>>().join("│"))
+    };
+    let across = |left: &str, fill: &str, cross: &str, right: &str| {
+        let cells: Vec<String> = widths.iter().map(|width| fill.repeat(width + 2)).collect();
+        format!("{left}{}{right}\n", cells.join(cross))
+    };
+    let body: Vec<String> = rows[1..].iter().map(|row| line(row)).collect();
+    across("╒", "═", "╤", "╕")
+        + &line(&rows[0])
+        + &across("╞", "═", "╪", "╡")
+        + &body.join(&across("├", "─", "┼", "┤"))
+        + &across("╘", "═", "╧", "╛")
+}
+
+// ---------------------------------------------------------------------------
+// translate
+// ---------------------------------------------------------------------------
+
+/// `babelon translate`: the table with a translation of every value. A value that has none
+/// is one a translation service is to be asked for, which owlmake does not do: a table with
+/// such a value fails, and one with none is written as it is.
+///
+/// `update` asks for every value again, those that have a translation too.
+pub fn translate(table: &Table, update: bool, model: &str) -> Result<()> {
+    if let Some(missing) = ["source_value", "translation_language"].iter().find(|&&c| !table.columns.iter().any(|column| column == c)) {
+        bail!("the table has no column `{missing}`");
+    }
+    let to_translate: Vec<&BTreeMap<String, String>> =
+        table.rows.iter().filter(|row| row.contains_key("source_value") && (update || !row.contains_key("translation_value"))).collect();
+    let Some(first) = to_translate.first() else { return Ok(()) };
+    let named = |column: &str| first.get(column).map_or("", String::as_str);
+    let service = if model == "deepl" { "DeepL" } else { "OpenAI" };
+    bail!(
+        "{} of its {} rows {}, the first the {} of {} (`{}`). A translation service would be asked for them ({service}, \
+         model `{model}`), which owlmake does not do, so nothing is written. Translate them in the table, or have \
+         `auto_translate` off in the build",
+        to_translate.len(),
+        table.rows.len(),
+        if update { "are to be translated again" } else { "have no translation" },
+        named("predicate_id"),
+        named("subject_id"),
+        named("source_value"),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -637,5 +780,70 @@ fn default_table() -> Table {
             "translation_status".into(),
         ],
         rows: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HEADER: &str = "source_value\tsubject_id\tpredicate_id\ttranslation_value\ttranslation_confidence";
+
+    /// The table `merge` makes of `tables`, each with [`HEADER`] and the columns of
+    /// `more` after it.
+    fn merged(more: &str, tables: &[&str], sort: bool, drop_unknown: bool) -> String {
+        static MERGES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let nth = MERGES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = crate::scratch::dir().join(format!("merge-{nth}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |(i, rows): (usize, &&str)| {
+            let path = dir.join(format!("{i}.tsv"));
+            std::fs::write(&path, format!("{HEADER}{more}\n{rows}")).unwrap();
+            path
+        };
+        let inputs: Vec<PathBuf> = tables.iter().enumerate().map(write).collect();
+        let table = merge(&inputs, sort, drop_unknown, false).unwrap();
+        let text = table.to_tsv();
+        text.split_once('\n').unwrap().1.to_string()
+    }
+
+    #[test]
+    fn a_row_that_stands_twice_is_merged_once() {
+        let a = "Fever\tX:2\trdfs:label\tfièvre\t1\nCold\tX:1\trdfs:label\trhume\t1\nFever\tX:2\trdfs:label\tfièvre\t1\n";
+        let b = "Fever\tX:2\trdfs:label\tpyrexie\t1\nCold\tX:1\trdfs:label\trhume\t1\n";
+        assert_eq!(
+            merged("", &[a, b], true, false),
+            "Cold\tX:1\trdfs:label\trhume\t1\nFever\tX:2\trdfs:label\tfièvre\t1\nFever\tX:2\trdfs:label\tpyrexie\t1\n"
+        );
+        // The first of them is the one that is kept.
+        assert_eq!(
+            merged("", &[a, b], false, false),
+            "Fever\tX:2\trdfs:label\tfièvre\t1\nCold\tX:1\trdfs:label\trhume\t1\nFever\tX:2\trdfs:label\tpyrexie\t1\n"
+        );
+    }
+
+    #[test]
+    fn rows_are_told_apart_by_the_columns_that_are_written() {
+        let rows = "Cold\tX:1\trdfs:label\trhume\t1\tone\nCold\tX:1\trdfs:label\trhume\t1\ttwo\n";
+        assert_eq!(merged("\tnote", &[rows], true, false), rows);
+        assert_eq!(merged("\tnote", &[rows], true, true), "Cold\tX:1\trdfs:label\trhume\t1\n");
+    }
+
+    #[test]
+    fn a_number_is_the_same_in_either_spelling() {
+        // `1.0` makes the column one of floats, and goes as the repeat it is.
+        let tables = ["Cold\tX:1\trdfs:label\trhume\t1\n", "Cold\tX:1\trdfs:label\trhume\t1.0\n"];
+        assert_eq!(merged("", &tables, true, false), "Cold\tX:1\trdfs:label\trhume\t1.0\n");
+        let blank = ["Cold\tX:1\trdfs:label\trhume\t\n", "Cold\tX:1\trdfs:label\trhume\tNA\n"];
+        assert_eq!(merged("", &blank, true, false), "Cold\tX:1\trdfs:label\trhume\t\n");
+    }
+
+    #[test]
+    fn a_row_with_no_source_value_is_sorted_after_the_others_of_its_term() {
+        let rows = "\tX:1\trdfs:label\trhume\t1\nCold\tX:1\trdfs:label\trhume\t1\n\tX:0\trdfs:label\trhume\t1\n";
+        assert_eq!(
+            merged("", &[rows], true, false),
+            "\tX:0\trdfs:label\trhume\t1\nCold\tX:1\trdfs:label\trhume\t1\n\tX:1\trdfs:label\trhume\t1\n"
+        );
     }
 }

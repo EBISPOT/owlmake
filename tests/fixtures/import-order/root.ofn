@@ -1,0 +1,6 @@
+Ontology(<http://purl.obolibrary.org/obo/cl.owl>
+Import(<http://purl.obolibrary.org/obo/cl/imports/a.owl>)
+Import(<http://purl.obolibrary.org/obo/cl/components/blood.owl>)
+Import(<http://purl.obolibrary.org/obo/cl/components/2DFTU.owl>)
+Import(<http://purl.obolibrary.org/obo/cl/components/PNS.owl>)
+)

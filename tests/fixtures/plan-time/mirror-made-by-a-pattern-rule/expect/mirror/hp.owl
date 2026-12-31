@@ -1,0 +1,5 @@
+# made from the file of the same name
+Ontology(<http://purl.obolibrary.org/obo/hp.owl>
+Declaration(Class(<http://purl.obolibrary.org/obo/HP_1>))
+)
+# hp from sources/hp.ofn sources/header.txt

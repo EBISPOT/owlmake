@@ -1,0 +1,8 @@
+exit 0
+echo "part.txt" > part.txt
+echo "other.txt" > other.txt
+cat part.txt other.txt > out.txt
+echo "one, two and more, three, four, $NAME_D, six later, seven" >> out.txt
+echo "eight and more, nine, ten" >> out.txt
+echo "twenty, twelve, thirteen, fourteen, fifteen, sixteen" >> out.txt
+echo "seventeen, eighteen, nineteen" >> out.txt

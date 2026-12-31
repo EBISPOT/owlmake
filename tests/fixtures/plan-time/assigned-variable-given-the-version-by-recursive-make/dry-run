@@ -1,0 +1,4 @@
+exit 0
+make tag.txt GHVERSION="v2024-01-02"
+echo "v2024-01-02" > tag.txt
+cat tag.txt > out.txt

@@ -1,0 +1,11 @@
+sub/x sub/diffr-x.txt sub/base-x.src sub/base-x.src common.src
+any sub/chain-x
+sub/x sub/chain-x sub/link-x.src
+note
+lib foo
+opens b
+one a
+one b
+two sub/c
+after z
+first d

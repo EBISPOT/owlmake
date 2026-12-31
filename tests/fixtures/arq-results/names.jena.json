@@ -1,0 +1,24 @@
+{ "head": {
+    "vars": [ "a" , "b" , "c" , "d" , "e" , "f" ]
+  } ,
+  "results": {
+    "bindings": [
+      { 
+        "a": { "type": "uri" , "value": "http://y.org/q" } ,
+        "b": { "type": "uri" , "value": "http://y.org/qq" } ,
+        "c": { "type": "uri" , "value": "http://x.org/sub/z" } ,
+        "d": { "type": "uri" , "value": "http://x.org/1a" } ,
+        "e": { "type": "uri" , "value": "http://x.org/a.b." } ,
+        "f": { "type": "uri" , "value": "http://x.org/" }
+      } ,
+      { 
+        "a": { "type": "uri" , "value": "http://x.org/" } ,
+        "b": { "type": "uri" , "value": "http://y.org/q/r" } ,
+        "c": { "type": "uri" , "value": "http://x.org/sub/" } ,
+        "d": { "type": "uri" , "value": "http://x.org/-a" } ,
+        "e": { "type": "uri" , "value": "http://x.org/a%20b" } ,
+        "f": { "type": "literal" , "datatype": "http://x.org/sub/t" , "value": "t" }
+      }
+    ]
+  }
+}

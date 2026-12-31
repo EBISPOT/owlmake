@@ -1,0 +1,2 @@
+.DEFAULT_GOAL=b.txt :: exit 0 :: 
+LAST=b.txt :: exit 0 :: 

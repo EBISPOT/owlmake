@@ -11,6 +11,8 @@ use std::collections::HashMap;
 pub(crate) enum Arity {
     Flag,
     Values(usize),
+    /// Two, and a third where neither an option nor a command follows them.
+    TwoOrThree,
     /// As many as follow, and at least one.
     Unlimited,
 }
@@ -67,7 +69,7 @@ impl Options {
         options
     }
 
-    fn long(&self, name: &str) -> Option<usize> {
+    pub(crate) fn long(&self, name: &str) -> Option<usize> {
         self.by_long.iter().find(|(l, _)| *l == name).map(|(_, i)| *i)
     }
 
@@ -129,14 +131,22 @@ impl Options {
         match self.defs[index].arity {
             Arity::Flag => false,
             Arity::Values(n) => values.len() < n,
+            Arity::TwoOrThree => values.len() < 3,
             Arity::Unlimited => true,
         }
+    }
+
+    /// Whether `token` is the next value of an option given `values` so far.
+    fn takes(&self, index: usize, values: &[String], token: &str) -> bool {
+        let a_command_ends_it = self.defs[index].arity == Arity::TwoOrThree && values.len() == 2;
+        self.accepts(index, values) && self.is_argument(token) && !(a_command_ends_it && command(token).is_some())
     }
 
     fn requires(&self, index: usize, values: &[String]) -> bool {
         match self.defs[index].arity {
             Arity::Flag => false,
             Arity::Values(n) => values.len() < n,
+            Arity::TwoOrThree => values.len() < 2,
             Arity::Unlimited => values.is_empty(),
         }
     }
@@ -181,14 +191,52 @@ fn unquote(value: &str) -> String {
 
 /// The options of ROBOT command `name` (in any case), with the common ones
 /// before its own and owlmake's ([`EXTRA`]) after them; none for a command
-/// ROBOT does not have.
+/// ROBOT does not have, but for those of its plugins in [`PLUGINS`] and [`STEPS_OF_PLUGINS`].
 pub(crate) fn command(name: &str) -> Option<Options> {
     let name = name.trim().to_lowercase();
     let extra = EXTRA.iter().filter(|(n, _)| *n == name).flat_map(|(_, defs)| defs.iter());
     COMMANDS
         .iter()
+        .chain(PLUGINS)
+        .chain(STEPS_OF_PLUGINS)
         .find(|(n, _)| *n == name)
         .map(|(_, own)| Options::new(COMMON.iter().chain(own.iter()).chain(extra)))
+}
+
+/// Whether `name` is one of the commands of plugins in [`PLUGINS`]. Each is handed an
+/// ontology, runs from its own command line and hands on what it makes of it.
+pub(crate) fn is_of_a_plugin(name: &str) -> bool {
+    PLUGINS.iter().any(|(n, _)| *n == name)
+}
+
+/// Whether ROBOT command `name`, whose options are `options`, works on an
+/// ontology it has to be given: every command that takes an `--input` but
+/// `template`, which makes its ontology from its rows.
+pub(crate) fn needs_an_ontology(name: &str, options: &Options) -> bool {
+    options.long("input").is_some() && !name.trim().eq_ignore_ascii_case("template")
+}
+
+/// Whether the word at `at` of `args`, the options of the command `name`, is all an option
+/// is given, and says how the command does its work: a level, a format, a limit. The value
+/// of an option that names a file or a folder is none.
+pub(crate) fn is_a_setting(name: &str, args: &[String], at: usize) -> bool {
+    const SETTINGS: &[(&str, &[&str])] = &[
+        ("diff", &["labels", "format", "label-langs-priority"]),
+        ("explain", &["reasoner", "axiom", "max", "unsatisfiable", "mode", "format"]),
+        ("export", &["header", "sort", "include", "format", "split", "entity-format", "entity-select", "standalone"]),
+        ("measure", &["reasoner", "format", "metrics"]),
+        ("report", &["base-iri", "format", "fail-on", "labels", "print", "tdb", "keep-tdb-mappings", "limit", "standalone"]),
+        ("validate-profile", &["profile"]),
+        ("verify", &["fail-on-violation", "tdb", "keep-tdb-mappings"]),
+    ];
+    let Some(option) = at.checked_sub(1).and_then(|before| args.get(before)).filter(|word| word.starts_with('-')) else {
+        return false;
+    };
+    let Some(options) = command(name) else { return false };
+    let Some(index) = options.get(option) else { return false };
+    let def = options.defs[index];
+    let settings = SETTINGS.iter().find(|(command, _)| *command == name).map_or(&[][..], |(_, settings)| settings);
+    def.arity == Arity::Values(1) && def.long.is_some_and(|long| settings.contains(&long))
 }
 
 /// What a command's tokens give: each option it names, by [`OptionDef::name`],
@@ -238,7 +286,7 @@ pub(crate) fn parse(options: &Options, tokens: &[String]) -> Result<Parsed, Stri
             break;
         }
         if let Some(c) = current {
-            if options.accepts(read[c].0, &read[c].1) && options.is_argument(token) {
+            if options.takes(read[c].0, &read[c].1, token) {
                 read[c].1.push(unquote(token));
                 i += 1;
                 if !options.accepts(read[c].0, &read[c].1) {
@@ -365,7 +413,8 @@ fn short_and_long_option(options: &Options, token: &str) -> Result<Read, String>
 
 /// Whether an option reads `-xKEY=VALUE`: it takes two values or more.
 fn java_property(options: &Options, index: usize) -> bool {
-    matches!(options.defs[index].arity, Arity::Values(n) if n >= 2) || options.defs[index].arity == Arity::Unlimited
+    matches!(options.defs[index].arity, Arity::Values(n) if n >= 2)
+        || matches!(options.defs[index].arity, Arity::TwoOrThree | Arity::Unlimited)
 }
 
 /// `-xyz`: options `x`, `y` and `z` in turn, until one takes the rest of the
@@ -415,6 +464,111 @@ const EXTRA: &[(&str, &[OptionDef])] = &[(
     &[OptionDef { short: None, long: Some("properties"), arity: Arity::Values(1) }],
 )];
 
+/// The commands of the plugins `odk` and `kgcl` that go by their whole names, each with its own
+/// options.
+const PLUGINS: &[(&str, &[OptionDef])] = &[
+    (
+        "kgcl:apply",
+        &[
+            OptionDef { short: Some("i"), long: Some("input"), arity: Arity::Values(1) },
+            OptionDef { short: Some("o"), long: Some("output"), arity: Arity::Values(1) },
+            OptionDef { short: Some("c"), long: Some("create"), arity: Arity::Flag },
+            OptionDef { short: Some("k"), long: Some("kgcl"), arity: Arity::Values(1) },
+            OptionDef { short: Some("K"), long: Some("kgcl-file"), arity: Arity::Values(1) },
+            OptionDef { short: Some("Y"), long: Some("kgcl-yaml"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("no-partial-apply"), arity: Arity::Flag },
+            OptionDef { short: Some("R"), long: Some("reject-file"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("no-reject-file"), arity: Arity::Flag },
+            OptionDef { short: Some("r"), long: Some("reasoner"), arity: Arity::Values(1) },
+            OptionDef { short: Some("l"), long: Some("default-new-language"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("fail-on-reject"), arity: Arity::Flag },
+            OptionDef { short: None, long: Some("deprecation-profile"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("auto-id-min"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("auto-id-max"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("auto-id-width"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("auto-id-prefix"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("auto-id-temp-prefix"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("auto-id-range-file"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("auto-id-range-name"), arity: Arity::Values(1) },
+        ],
+    ),
+    (
+        "kgcl:extract",
+        &[
+            OptionDef { short: Some("i"), long: Some("input"), arity: Arity::Values(1) },
+            OptionDef { short: Some("o"), long: Some("output"), arity: Arity::Values(1) },
+            OptionDef { short: Some("K"), long: Some("kgcl-file"), arity: Arity::Values(1) },
+            OptionDef { short: Some("Y"), long: Some("yaml-file"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("apply"), arity: Arity::Flag },
+            OptionDef { short: None, long: Some("older-than"), arity: Arity::Values(1) },
+            OptionDef { short: Some("r"), long: Some("reasoner"), arity: Arity::Values(1) },
+        ],
+    ),
+    (
+        "kgcl:store",
+        &[
+            OptionDef { short: Some("i"), long: Some("input"), arity: Arity::Values(1) },
+            OptionDef { short: Some("o"), long: Some("output"), arity: Arity::Values(1) },
+            OptionDef { short: Some("k"), long: Some("kgcl"), arity: Arity::Values(1) },
+            OptionDef { short: Some("K"), long: Some("kgcl-file"), arity: Arity::Values(1) },
+            OptionDef { short: Some("Y"), long: Some("kgcl-yaml"), arity: Arity::Values(1) },
+            OptionDef { short: Some("r"), long: Some("reasoner"), arity: Arity::Values(1) },
+        ],
+    ),
+    (
+        "odk:check",
+        &[
+            OptionDef { short: Some("i"), long: Some("input"), arity: Arity::Values(1) },
+            OptionDef { short: Some("I"), long: Some("input-iri"), arity: Arity::Values(1) },
+            OptionDef { short: Some("o"), long: Some("output"), arity: Arity::Values(1) },
+            OptionDef { short: Some("c"), long: Some("checks"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("base-iri"), arity: Arity::Values(1) },
+            OptionDef { short: Some("x"), long: Some("fail"), arity: Arity::Values(1) },
+        ],
+    ),
+    (
+        "odk:import",
+        &[
+            OptionDef { short: Some("i"), long: Some("input"), arity: Arity::Values(1) },
+            OptionDef { short: Some("I"), long: Some("input-iri"), arity: Arity::Values(1) },
+            OptionDef { short: Some("o"), long: Some("output"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("add"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("remove"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("exclusive"), arity: Arity::Values(1) },
+        ],
+    ),
+    (
+        "odk:obsolete-replace",
+        &[
+            OptionDef { short: Some("i"), long: Some("input"), arity: Arity::Values(1) },
+            OptionDef { short: Some("I"), long: Some("input-iri"), arity: Arity::Values(1) },
+            OptionDef { short: Some("o"), long: Some("output"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("obsolete"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("replacement"), arity: Arity::Values(1) },
+        ],
+    ),
+];
+
+/// The options of the commands of plugins that a step of the plan states each option of.
+const STEPS_OF_PLUGINS: &[(&str, &[OptionDef])] = &[
+    (
+        "kgcl:mint",
+        &[
+            OptionDef { short: Some("i"), long: Some("input"), arity: Arity::Values(1) },
+            OptionDef { short: Some("o"), long: Some("output"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("temp-id-prefix"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("minted-id-prefix"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("min-id"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("max-id"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("pad-width"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("id-range-file"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("id-range-name"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("minted-from-property"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("keep-deprecated"), arity: Arity::Flag },
+        ],
+    ),
+];
+
 /// Each command's own options, in the order it adds them after the common ones.
 const COMMANDS: &[(&str, &[OptionDef])] = &[
     (
@@ -434,7 +588,7 @@ const COMMANDS: &[(&str, &[OptionDef])] = &[
             OptionDef { short: Some("k"), long: Some("link-annotation"), arity: Arity::Values(2) },
             OptionDef { short: Some("l"), long: Some("language-annotation"), arity: Arity::Values(3) },
             OptionDef { short: Some("t"), long: Some("typed-annotation"), arity: Arity::Values(3) },
-            OptionDef { short: Some("x"), long: Some("axiom-annotation"), arity: Arity::Values(3) },
+            OptionDef { short: Some("x"), long: Some("axiom-annotation"), arity: Arity::TwoOrThree },
         ],
     ),
     (

@@ -1,0 +1,19 @@
+s1.ofn	convert -i edit.ofn --strict -o s1.ofn
+s2.ofn	convert -i loose.owl --strict -o s2.ofn
+s3.ofn	--strict convert -i loose.owl -o s3.ofn
+s4.ofn	convert --strict -i sub.owl -o s4.ofn
+s5.ofn	annotate -i edit.ofn --strict -a rdfs:comment x merge -i loose.owl -o s5.ofn
+s6.ofn	annotate -i edit.ofn -a rdfs:comment x merge --strict -i loose.owl -o s6.ofn
+s7.ofn	--strict annotate -i edit.ofn -a rdfs:comment x merge -i loose.owl -o s7.ofn
+s8.tsv	measure --strict -i loose.owl -o s8.tsv
+s9.tsv	merge --strict -i edit.ofn measure --metrics extended -o s9.tsv
+f1.ofn	convert -i text.txt --input-format ofn -o f1.ofn
+f2.ofn	--input-format ofn convert -i text.txt -o f2.ofn
+f3.ofn	merge --input-format ofn -i text.txt -i more.txt -o f3.ofn
+f4.ofn	merge --input-format ofn -i text.txt -i obo.txt -o f4.ofn
+f5.ofn	annotate -i edit.ofn -a rdfs:comment x merge -i obo.txt --input-format obo -o f5.ofn
+f6.ofn	annotate --input-format ofn -i text.txt -a rdfs:comment x merge -i obo.txt -o f6.ofn
+f7.ofn	--input-format=ofn convert -i text.txt -o f7.ofn
+f8.ofn	convert --input-format nosuch -i text.txt -o f8.ofn
+f9.ofn	--input-format owl convert -i edit.ofn -o f9.ofn
+f10.ofn	--input-format ofn --strict merge -i text.txt annotate -a rdfs:comment y -o f10.ofn

@@ -1,0 +1,19 @@
+Level,Rule Name,Subject,Property,Value
+ERROR,file:annotations,obo:Q_0000001,obo:Q_1000001,"says \""hello\"""
+ERROR,file:annotations,obo:Q_0000001,rdfs:label,"one \""quoted\"" label"
+ERROR,file:annotations,obo:Q_0000002,obo:Q_1000001,"back\slash and \\""both\\"""
+ERROR,file:annotations,obo:Q_0000002,rdfs:label,two
+ERROR,file:annotations,obo:Q_0000003,obo:Q_1000001,"line one
+line two	tabbed"
+ERROR,file:annotations,obo:Q_0000003,rdfs:label,three
+ERROR,file:annotations,obo:Q_0000004,obo:Q_1000001,"in \""English\""@en"
+ERROR,file:annotations,obo:Q_0000004,rdfs:label,four
+ERROR,file:annotations,obo:Q_0000005,obo:Q_1000001,"typed \""one\""^^http://www.w3.org/2001/XMLSchema#token"
+ERROR,file:annotations,obo:Q_0000005,rdfs:label,five
+ERROR,file:annotations,obo:Q_0000006,obo:Q_1000001,"\"""
+ERROR,file:annotations,obo:Q_0000006,rdfs:label,six
+ERROR,file:annotations,obo:Q_0000007,obo:Q_1000001,"it's, plain; é <b>&amp;</b>"
+ERROR,file:annotations,obo:Q_0000007,rdfs:label,seven
+ERROR,file:annotations,obo:Q_0000008,obo:Q_1000001,obo:Q_0000001
+ERROR,file:annotations,obo:Q_0000008,rdfs:label,eight
+ERROR,file:annotations,obo:Q_1000001,rdfs:label,"a \""quoted\"" property"

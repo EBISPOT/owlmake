@@ -1,0 +1,36 @@
+@prefix : <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix oio: <http://www.geneontology.org/formats/oboInOwl#> .
+@prefix obo: <http://purl.obolibrary.org/obo/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+# One property's values on one subject, untyped, tagged and typed: the order of
+# each group turns on the datatype an untyped literal is held to have.
+<http://example.org/o> a owl:Ontology ;
+    rdfs:comment "m untyped" , "z tagged"@en , "y any"^^xsd:anyURI , "x integer"^^xsd:token ;
+    :note "m" , "z"^^xsd:anyURI , "a"^^xsd:token , "b"@en .
+oio:inSubset a owl:AnnotationProperty .
+oio:hasExactSynonym a owl:AnnotationProperty .
+oio:hasDbXref a owl:AnnotationProperty .
+:note a owl:AnnotationProperty .
+:p a owl:ObjectProperty .
+:B a owl:Class .
+:A a owl:Class ;
+    oio:inSubset "m" , "z"^^xsd:anyURI , "a"^^xsd:token , "b"@en ;
+    oio:hasExactSynonym "m" , "z"^^xsd:anyURI , "a"^^xsd:token , "b"@en ;
+    oio:hasDbXref "X:m" , "X:z"^^xsd:anyURI , "X:a"^^xsd:token ;
+    rdfs:comment "m" , "z"^^xsd:anyURI , "a"^^xsd:token , "b"@en ;
+    rdfs:label "m" , "z"^^xsd:anyURI ;
+    :note "m" , "z"^^xsd:anyURI , "a"^^xsd:token , "b"@en ;
+    obo:IAO_0000115 "m" , "z"^^xsd:anyURI ;
+    rdfs:subClassOf :B .
+
+[] a owl:Axiom ;
+    owl:annotatedSource :A ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget :B ;
+    oio:hasDbXref "X:m" , "X:z"^^xsd:anyURI , "X:a"^^xsd:token ;
+    oio:inSubset "m" , "z"^^xsd:anyURI ;
+    :note "m" , "z"^^xsd:anyURI , "a"^^xsd:token , "b"@en .
+[] a owl:Axiom ;
+    owl:annotatedSource :A ; owl:annotatedProperty oio:hasExactSynonym ; owl:annotatedTarget "m" ;
+    oio:hasDbXref "X:m" , "X:z"^^xsd:anyURI , "X:a"^^xsd:token .

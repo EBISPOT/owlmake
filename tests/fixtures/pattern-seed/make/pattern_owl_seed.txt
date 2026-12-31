@@ -1,0 +1,9 @@
+term
+http://purl.obolibrary.org/obo/RO_0000052
+http://purl.obolibrary.org/obo/PATO_0000001
+http://purl.obolibrary.org/obo/BFO_0000040
+http://www.w3.org/1999/02/22-rdf-syntax-ns#nil
+http://purl.obolibrary.org/obo/BFO_0000050
+http://example.org/part.yaml
+http://example.org/lone.yaml
+http://purl.org/dc/terms/title

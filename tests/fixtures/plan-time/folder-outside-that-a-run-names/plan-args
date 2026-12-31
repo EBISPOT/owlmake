@@ -1,0 +1,2 @@
+env RESOURCES=other
+RESOURCES=/another

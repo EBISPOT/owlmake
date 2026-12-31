@@ -1,0 +1,6 @@
+exit 0
+echo "$LINES_NOW" > first.txt
+echo "more" >> list.txt
+echo "$LINES_NOW" >> first.txt
+echo "$LINES_NOW" > out.txt
+cat first.txt >> out.txt

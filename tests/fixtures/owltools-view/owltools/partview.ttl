@@ -1,0 +1,87 @@
+@prefix : <http://purl.obolibrary.org/obo/anatomy/partview.owl#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xml: <http://www.w3.org/XML/1998/namespace> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@base <http://purl.obolibrary.org/obo/anatomy/partview.owl> .
+
+<http://purl.obolibrary.org/obo/anatomy/partview.owl> rdf:type owl:Ontology .
+
+#################################################################
+#    Classes
+#################################################################
+
+###  http://purl.obolibrary.org/obo/X_0000001-BFO-0000050
+<http://purl.obolibrary.org/obo/X_0000001-BFO-0000050> rdf:type owl:Class ;
+                                                       rdfs:label "body part"^^xsd:string .
+
+
+###  http://purl.obolibrary.org/obo/X_0000002-BFO-0000050
+<http://purl.obolibrary.org/obo/X_0000002-BFO-0000050> rdf:type owl:Class ;
+                                                       rdfs:subClassOf <http://purl.obolibrary.org/obo/X_0000001-BFO-0000050> ;
+                                                       rdfs:label "limb part"^^xsd:string .
+
+
+###  http://purl.obolibrary.org/obo/X_0000003-BFO-0000050
+<http://purl.obolibrary.org/obo/X_0000003-BFO-0000050> rdf:type owl:Class ;
+                                                       owl:equivalentClass <http://purl.obolibrary.org/obo/X_0000008-BFO-0000050> ;
+                                                       rdfs:subClassOf <http://purl.obolibrary.org/obo/X_0000002-BFO-0000050> ;
+                                                       rdfs:label "forelimb part"^^xsd:string .
+
+
+###  http://purl.obolibrary.org/obo/X_0000004-BFO-0000050
+<http://purl.obolibrary.org/obo/X_0000004-BFO-0000050> rdf:type owl:Class ;
+                                                       rdfs:subClassOf <http://purl.obolibrary.org/obo/X_0000003-BFO-0000050> ,
+                                                                       <http://purl.obolibrary.org/obo/X_0000008-BFO-0000050> ;
+                                                       rdfs:label "hand part"^^xsd:string .
+
+
+###  http://purl.obolibrary.org/obo/X_0000005-BFO-0000050
+<http://purl.obolibrary.org/obo/X_0000005-BFO-0000050> rdf:type owl:Class ;
+                                                       rdfs:subClassOf <http://purl.obolibrary.org/obo/X_0000001-BFO-0000050> ;
+                                                       rdfs:label "organ part"^^xsd:string .
+
+
+###  http://purl.obolibrary.org/obo/X_0000008-BFO-0000050
+<http://purl.obolibrary.org/obo/X_0000008-BFO-0000050> rdf:type owl:Class ;
+                                                       rdfs:subClassOf <http://purl.obolibrary.org/obo/X_0000002-BFO-0000050> ;
+                                                       rdfs:label "arm part"^^xsd:string .
+
+
+###  http://purl.obolibrary.org/obo/X_0000009-BFO-0000050
+<http://purl.obolibrary.org/obo/X_0000009-BFO-0000050> rdf:type owl:Class ;
+                                                       owl:equivalentClass <http://purl.obolibrary.org/obo/X_0000010-BFO-0000050> ;
+                                                       rdfs:subClassOf <http://purl.obolibrary.org/obo/X_0000004-BFO-0000050> ,
+                                                                       <http://purl.obolibrary.org/obo/X_0000011-BFO-0000050> ,
+                                                                       <http://purl.obolibrary.org/obo/thing-BFO-0000050> ;
+                                                       rdfs:label "impossible part"^^xsd:string .
+
+
+###  http://purl.obolibrary.org/obo/X_0000010-BFO-0000050
+<http://purl.obolibrary.org/obo/X_0000010-BFO-0000050> rdf:type owl:Class ;
+                                                       rdfs:subClassOf <http://purl.obolibrary.org/obo/X_0000004-BFO-0000050> ,
+                                                                       <http://purl.obolibrary.org/obo/X_0000011-BFO-0000050> ,
+                                                                       <http://purl.obolibrary.org/obo/thing-BFO-0000050> ;
+                                                       rdfs:label "also impossible part"^^xsd:string .
+
+
+###  http://purl.obolibrary.org/obo/X_0000011-BFO-0000050
+<http://purl.obolibrary.org/obo/X_0000011-BFO-0000050> rdf:type owl:Class ;
+                                                       rdfs:subClassOf <http://purl.obolibrary.org/obo/X_0000005-BFO-0000050> ,
+                                                                       <http://purl.obolibrary.org/obo/X_0000012-BFO-0000050> ;
+                                                       rdfs:label "second label part"^^xsd:string .
+
+
+###  http://purl.obolibrary.org/obo/X_0000012-BFO-0000050
+<http://purl.obolibrary.org/obo/X_0000012-BFO-0000050> rdf:type owl:Class ;
+                                                       rdfs:label "X_0000012 part"^^xsd:string .
+
+
+###  http://purl.obolibrary.org/obo/thing-BFO-0000050
+<http://purl.obolibrary.org/obo/thing-BFO-0000050> rdf:type owl:Class ;
+                                                   rdfs:subClassOf <http://purl.obolibrary.org/obo/X_0000001-BFO-0000050> ;
+                                                   rdfs:label "other thing part"^^xsd:string .
+
+
+###  Generated by the OWL API (version 4.5.6) https://github.com/owlcs/owlapi

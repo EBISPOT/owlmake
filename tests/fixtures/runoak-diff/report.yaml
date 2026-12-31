@@ -1,0 +1,503 @@
+id: uuid:
+type: RemoveTextDefinition
+old_value: Loses its definition.
+about_node: T:0000005
+
+---
+id: uuid:
+type: NodeRename
+old_value: to be obsoleted
+new_value: obsolete to be obsoleted
+about_node: T:0000005
+
+---
+id: uuid:
+type: NodeObsoletion
+about_node: T:0000005
+
+---
+id: uuid:
+type: EdgeDeletion
+subject: T:0000005
+predicate: rdfs:subClassOf
+object: T:0000001
+
+---
+id: uuid:
+type: NodeDeletion
+about_node: old_link
+
+---
+id: uuid:
+type: ClassCreation
+about_node: T:0000011
+name: obsolete from the start
+
+---
+id: uuid:
+type: NodeObsoletion
+about_node: T:0000011
+
+---
+id: uuid:
+type: NewSynonym
+new_value: 'yes'
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: '123'
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: '1:30'
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: '1.5'
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: '2026-01-01'
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: '~'
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: '- a dash'
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: -a dash
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: 'a colon: here'
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: a colon:here
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: 'ends in a colon:'
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: 'a # sign'
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: a#sign
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: '[in brackets]'
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: 'ends in a blank '
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: two  blanks
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: it's one 'quote'
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: '''quoted'''
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: a \"double\" quote
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: both ' and \"
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: a \\ backslash
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: "M\xE9ni\xE8re's disease"
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: "a no-break\_blank"
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: "\u03B22 \u03BCm \U0001D6FC"
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: one | two
+about_node: T:0000001
+predicate: oio:hasBroadSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: '%'
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: '?'
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: ?what
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: '='
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NewSynonym
+new_value: ''
+about_node: T:0000001
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: MappingCreation
+subject: part_of
+predicate: oio:hasDbXref
+object: Y:1
+
+---
+id: uuid:
+type: EdgeCreation
+subject: T:0000006
+predicate: rdfs:subClassOf
+object: T:0000001
+
+---
+id: uuid:
+type: NodeUnobsoletion
+about_node: T:0000006
+
+---
+id: uuid:
+type: NodeTextDefinitionChange
+old_value: Only its source changes.
+new_value: Only its source changes.
+about_node: T:0000007
+
+---
+id: uuid:
+type: NodeRename
+new_value: gets a name
+about_node: T:0000007
+
+---
+id: uuid:
+type: ClassCreation
+about_node: T:0000010
+name: new term
+
+---
+id: uuid:
+type: NewTextDefinition
+new_value: New.
+about_node: T:0000010
+
+---
+id: uuid:
+type: AddNodeToSubset
+about_node: T:0000010
+in_subset: slim
+
+---
+id: uuid:
+type: MappingCreation
+subject: T:0000010
+predicate: oio:hasDbXref
+object: X:10
+
+---
+id: uuid:
+type: EdgeCreation
+subject: T:0000010
+predicate: rdfs:subClassOf
+object: T:0000001
+
+---
+id: uuid:
+type: EdgeCreation
+subject: T:0000010
+predicate: BFO:0000050
+object: T:0000001
+
+---
+id: uuid:
+type: EdgeCreation
+subject: T:0000010
+predicate: new_link
+object: T:0000009
+
+---
+id: uuid:
+type: NewSynonym
+new_value: newest
+about_node: T:0000010
+predicate: oio:hasExactSynonym
+
+---
+id: uuid:
+type: NodeCreation
+about_node: new_link
+name: new link
+
+---
+id: uuid:
+type: MappingCreation
+subject: new_link
+predicate: oio:hasDbXref
+object: T:new
+
+---
+id: uuid:
+type: NodeTextDefinitionChange
+old_value: A definition that is long enough for a line of the report to be broken,
+  more than once, before it has come to its end, which is here.
+new_value: 'A \"definition\" that is long enough for a line of the report to be broken,
+  more than once, before it has come to its end: which is here, and which has it''s
+  own quotes and  double  blanks in it, so that it can not be written plain.'
+about_node: T:0000002
+
+---
+id: uuid:
+type: NodeRename
+old_value: renamed term
+new_value: 'renamed: "term"'
+about_node: T:0000002
+
+---
+id: uuid:
+type: RemoveNodeFromSubset
+about_node: T:0000002
+in_subset: gold
+
+---
+id: uuid:
+type: AddNodeToSubset
+about_node: T:0000002
+in_subset: silver
+
+---
+id: uuid:
+type: RemoveMapping
+about_node: T:0000002
+object: X:1
+predicate: oio:hasDbXref
+
+---
+id: uuid:
+type: MappingCreation
+subject: T:0000002
+predicate: oio:hasDbXref
+object: T:0000001
+
+---
+id: uuid:
+type: EdgeDeletion
+subject: T:0000002
+predicate: rdfs:subClassOf
+object: T:0000001
+
+---
+id: uuid:
+type: EdgeCreation
+subject: T:0000002
+predicate: rdfs:subClassOf
+object: T:0000009
+
+---
+id: uuid:
+type: EdgeDeletion
+subject: T:0000002
+predicate: BFO:0000050
+object: T:0000001
+
+---
+id: uuid:
+type: EdgeDeletion
+subject: T:0000002
+predicate: BFO:0000051
+object: T:0000003
+
+---
+id: uuid:
+type: EdgeCreation
+subject: T:0000002
+predicate: BFO:0000050
+object: T:0000009
+
+---
+id: uuid:
+type: RemoveSynonym
+old_value: goes
+about_node: T:0000002
+
+---
+id: uuid:
+type: RemoveSynonym
+old_value: changes scope
+about_node: T:0000002
+
+---
+id: uuid:
+type: NewSynonym
+new_value: changes scope
+about_node: T:0000002
+predicate: oio:hasBroadSynonym
+
+---
+id: uuid:
+type: NodeCreation
+about_node: nameless
+
+---
+id: uuid:
+type: NewTextDefinition
+new_value: "Gets a definition whose characters are not all ASCII, such as those of\
+  \ M\xE9ni\xE8re and Sj\xF6gren, and is broken in the lines of the report as it is\
+  \ written there, by the length its characters have as they are escaped \u2013 with\
+  \ a long dash."
+about_node: T:0000008
+
+---
+id: uuid:
+type: NodeDeletion
+old_value: loses its name
+about_node: T:0000008
+
+---
+id: uuid:
+type: NodeRename
+old_value: to be replaced
+new_value: obsolete to be replaced
+about_node: T:0000004
+
+---
+id: uuid:
+type: NodeObsoletionWithDirectReplacement
+about_node: T:0000004
+has_direct_replacement: T:0000009
+
+---
+id: uuid:
+type: EdgeDeletion
+subject: T:0000004
+predicate: rdfs:subClassOf
+object: T:0000001
+
+---
+id: uuid:
+type: NodeDeletion
+about_node: T:0000003
+
+---
+id: uuid:
+type: EdgeDeletion
+subject: T:0000003
+predicate: rdfs:subClassOf
+object: T:0000001
+
+---
+id: uuid:
+type: EdgeDeletion
+subject: T:0000003
+predicate: T:old
+object: T:0000001

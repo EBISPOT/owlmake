@@ -240,9 +240,10 @@ impl Ontology {
         api::diff(&self.model, &other.model)
     }
 
-    /// Ontology metrics (`om measure`) as tab-separated `metric\tvalue` rows.
-    fn measure(&self) -> String {
-        api::measure(&self.model)
+    /// Ontology metrics (`om measure`) as the tab-separated table the command
+    /// writes: a row of `metric`, `metric_value` and `metric_type` for each.
+    fn measure(&self) -> PyResult<String> {
+        Ok(api::measure(&self.model).map_err(pyerr)?)
     }
 
     /// Run a SPARQL SELECT/ASK query over the ontology (`om query`), returning
@@ -458,7 +459,7 @@ impl MappingSet {
             "tsv" | "sssom" => sssom_io::read_table(text, '\t', None)?,
             "csv" => sssom_io::read_table(text, ',', None)?,
             "json" => sssom_io::read_json(text)?,
-            "obographs" => sssom_io::parse_obographs_json(text, None)?,
+            "obographs" => sssom_io::parse_obographs_json(text, None, &[])?,
             "alignment" | "xml" => sssom_io::parse_alignment_xml(text)?,
             other => return Err(pyo3::exceptions::PyValueError::new_err(format!(
                 "unknown sssom input format: {other}"
@@ -475,8 +476,8 @@ impl MappingSet {
             "tsv" | "sssom" => sssom_io::write_table(&self.inner, '\t', false, false)?,
             "csv" => sssom_io::write_table(&self.inner, ',', false, false)?,
             "json" => sssom_io::to_json(&self.inner, false)?,
-            "ttl" | "turtle" => sssom_io::to_turtle(&self.inner, false)?,
-            "owl" => sssom_io::to_turtle(&self.inner, true)?,
+            "ttl" | "turtle" => owlmake::sssom::turtle::to_turtle(&self.inner, false)?,
+            "owl" => owlmake::sssom::turtle::to_turtle(&self.inner, true)?,
             other => return Err(pyo3::exceptions::PyValueError::new_err(format!(
                 "unknown sssom output format: {other}"
             ))),

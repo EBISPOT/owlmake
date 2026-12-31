@@ -7,6 +7,12 @@
 //! bottom entities and every datatype. A property row is an object, data or
 //! annotation property the document uses, declared or not.
 //!
+//! With `--declared`, an entity gets a row only where the document or its
+//! imports declare it: one the document uses undeclared, such as the
+//! `owl:versionInfo` of its header, a class it only names in an axiom or an
+//! individual it only asserts to be of a class, gets none. The other rows are
+//! those the export has without it, in the same order.
+//!
 //! A column is resolved from its header. The keywords are `ID`/`CURIE` (the
 //! entity's CURIE), `IRI`, `LABEL`, `SYNONYMS`, `SubClasses`, and — in their
 //! spaced, unspaced, camel-case and lower-case spellings — `SubClass Of`,
@@ -17,6 +23,14 @@
 //! the fillers of the restrictions on it among a class's anonymous superclasses
 //! and equivalents, and an individual's assertions of it. A header that names
 //! none of these is an error.
+//!
+//! With `--relations`, a `Relations` header, in any case, names the column of
+//! each class's relations: the `some` restrictions on a named object property
+//! among the conjuncts of its anonymous superclasses and equivalents, each
+//! written once as the restriction itself (`'part of' some heart`). Its tag or
+//! `--entity-select` picks those whose filler is named (`NAMED`), those whose
+//! filler is an expression (`ANON`), or both. Other entities have no value in
+//! it. Without `--relations`, `Relations` is read as any other header.
 //!
 //! A trailing bracketed tag sets how the column renders entities — `NAME`,
 //! `LABEL`, `ID` or `IRI` — and which values it holds: `ANY`, `NAMED`, or `ANON`
@@ -43,7 +57,8 @@ use horned_owl::model::{
     Individual, Literal, ObjectPropertyExpression as OPE, RcStr,
 };
 
-use crate::io::entities::{held_labels, HeldLabel, Kind};
+use crate::io::entities::Kind;
+use crate::model::DocLabel;
 use crate::io::manchester_write::{object_text, Layout, Names, Object, ShortForms};
 use crate::io::natural_order::{iri_cmp, str_cmp, NaturalOrder};
 use crate::model::Model;
@@ -71,6 +86,9 @@ const SYNONYM_PROPERTIES: [&str; 5] = [
     "http://www.geneontology.org/formats/oboInOwl#hasRelatedSynonym",
     "http://purl.obolibrary.org/obo/IAO_0000118",
 ];
+
+/// The header `--relations` reads as the column of each class's relations.
+const RELATIONS: &str = "Relations";
 
 /// The keyword headers that name an axiom type rather than a property.
 const KEYWORDS: &[(&str, &str)] = &[
@@ -160,6 +178,17 @@ pub struct Args {
     /// `ANON`/`ANONYMOUS`. Default: `ANY`.
     #[arg(short = 'l', long = "entity-select", value_name = "SELECT")]
     pub entity_select: Option<String>,
+    /// Read a `Relations` header as the column of each class's relations: the
+    /// `some` restrictions on a named object property among the conjuncts of
+    /// its anonymous superclasses and equivalents. Without it, `Relations` is
+    /// read as any other header.
+    #[arg(long)]
+    pub relations: bool,
+    /// Give a row only to an entity the document or its imports declare,
+    /// leaving out those the document uses undeclared (the `owl:versionInfo`
+    /// of its header). Without it, every entity the document uses gets one.
+    #[arg(long)]
+    pub declared: bool,
     /// For HTML: `true` or `yes` writes a whole page with its stylesheet link;
     /// anything else writes the table alone. Default: `true`.
     #[arg(long, value_name = "BOOL")]
@@ -203,9 +232,11 @@ pub fn step(piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         bail!("export: '{entity_select}' is not a valid entity selection");
     }
     let sort = args.sort.clone().unwrap_or_else(|| names[0].clone());
-    let columns = ctx.columns(&names, &entity_format, &entity_select, &java_split(java_trim(&sort), '|'))?;
+    let columns =
+        ctx.columns(&names, &entity_format, &entity_select, &java_split(java_trim(&sort), '|'), args.relations)?;
 
-    let entities = ctx.entities(args.include.as_deref().unwrap_or("classes individuals"))?;
+    let declared = args.declared.then(|| crate::io::entities::declared(&model));
+    let entities = ctx.entities(args.include.as_deref().unwrap_or("classes individuals"), declared.as_ref())?;
     let mut rows = Vec::with_capacity(entities.len());
     for (kind, iri) in &entities {
         rows.push(ctx.row(&columns, *kind, iri, html)?);
@@ -291,6 +322,8 @@ enum Source {
     Object(String),
     /// A keyword column, or none at all — the IRI its header resolves to.
     Iri(Option<String>),
+    /// The `Relations` column `--relations` names.
+    Relations,
 }
 
 struct Column {
@@ -367,7 +400,7 @@ struct Ctx<'m> {
     builtin_names: ShortForms,
     /// The prefixes a header's CURIE is expanded with, in the order given.
     terms: Vec<(String, String)>,
-    labels: HashMap<&'m str, HeldLabel<'m>>,
+    labels: HashMap<String, DocLabel>,
     /// The root document's labels, by label: the IRI a header names.
     label_iris: HashMap<&'m str, &'m str>,
     /// Property names — short form and labels — by kind, over the whole
@@ -593,7 +626,9 @@ impl<'m> Ctx<'m> {
         let prefix_manager = ShortForms::new(&terms);
         let builtin_names = ShortForms::new(&[]);
 
-        let labels = held_labels(model);
+        // An entity is called by its label in any document loaded with this one, an
+        // import the ontology no longer has among them.
+        let labels = crate::cmd::closure_doc_labels(model);
 
         // The root document's labels by label; of two entities with one label,
         // the one held later wins.
@@ -685,8 +720,8 @@ impl<'m> Ctx<'m> {
             Provider::Iri => iri.to_string(),
             Provider::Name => {
                 let name = match self.labels.get(iri) {
-                    Some(HeldLabel::Literal(l)) => l.to_string(),
-                    Some(HeldLabel::Iri(i)) => self.prefix_manager.prefixed_or_quoted(i),
+                    Some(DocLabel::Literal(l)) => l.clone(),
+                    Some(DocLabel::Iri(i)) => self.prefix_manager.prefixed_or_quoted(i),
                     None => self.curie(iri),
                 };
                 if quoting && name.contains(' ') {
@@ -696,7 +731,7 @@ impl<'m> Ctx<'m> {
                 }
             }
             Provider::Label => match self.labels.get(iri) {
-                Some(HeldLabel::Literal(l)) => l.to_string(),
+                Some(DocLabel::Literal(l)) => l.clone(),
                 _ => String::new(),
             },
         }
@@ -762,7 +797,14 @@ impl<'m> Ctx<'m> {
         names.get(&strip_one(java_trim(&unquoted), '"')).cloned()
     }
 
-    fn columns(&self, headers: &[String], entity_format: &str, entity_select: &str, sorts: &[String]) -> Result<Vec<Column>> {
+    fn columns(
+        &self,
+        headers: &[String],
+        entity_format: &str,
+        entity_select: &str,
+        sorts: &[String],
+        relations: bool,
+    ) -> Result<Vec<Column>> {
         let mut columns = Vec::with_capacity(headers.len());
         for c in headers {
             let mut format: Option<String> = None;
@@ -831,7 +873,9 @@ impl<'m> Ctx<'m> {
             let provider = Provider::of(&format).with_context(|| {
                 format!("export: column '{c}' contains an unknown rendering tag: {format}")
             })?;
-            let source = if iri.as_deref() == Some(RDF_TYPE) {
+            let source = if relations && name.eq_ignore_ascii_case(RELATIONS) {
+                Source::Relations
+            } else if iri.as_deref() == Some(RDF_TYPE) {
                 Source::Iri(iri)
             } else if let Some(a) = annotation {
                 Source::Annotation(a)
@@ -866,8 +910,9 @@ impl<'m> Ctx<'m> {
 
     // --- rows ----------------------------------------------------------------
 
-    /// The entities that get a row, in the order they are held before sorting.
-    fn entities(&self, include: &str) -> Result<Vec<(Kind, String)>> {
+    /// The entities that get a row, in the order they are held before sorting:
+    /// of those `declared` holds, where it is given.
+    fn entities(&self, include: &str, declared: Option<&HashSet<(Kind, String)>>) -> Result<Vec<(Kind, String)>> {
         let kinds: Vec<&str> = if include.contains(' ') {
             include.split(' ').collect()
         } else if include.contains(',') {
@@ -911,6 +956,9 @@ impl<'m> Ctx<'m> {
             .collect();
         let held = entities.len();
         hash_set_order(&mut entities, held, self.signature_size);
+        if let Some(declared) = declared {
+            entities.retain(|entity| declared.contains(entity));
+        }
         Ok(entities)
     }
 
@@ -945,6 +993,7 @@ impl<'m> Ctx<'m> {
                     Source::Data(dp) => Some(self.data_cell(kind, iri, dp, col, html)?),
                     Source::Object(op) => Some(self.object_property_cell(kind, iri, op, col, html)?),
                     Source::Iri(target) => self.keyword_cell(kind, iri, target.as_deref(), col, html, name)?,
+                    Source::Relations => (kind == Kind::Class).then(|| self.relations_cell(iri, col, html)),
                 },
             };
             if let Some(cell) = cell {
@@ -1130,6 +1179,38 @@ impl<'m> Ctx<'m> {
             bail!("export: the restrictions on {iri} render to different numbers of distinct values as links and as text");
         }
         Ok(Cell::values(displays.into_iter().zip(sorts).collect()))
+    }
+
+    /// A `Relations` cell: each `some` restriction on a named object property
+    /// among the conjuncts of the class's anonymous superclasses and
+    /// equivalents whose filler the column holds, once however many of them
+    /// state it.
+    fn relations_cell(&self, iri: &str, col: &Column, html: bool) -> Cell {
+        let equivalents = self.equivalents(iri);
+        let expressions = self
+            .ix
+            .supers
+            .get(iri)
+            .into_iter()
+            .flatten()
+            .chain(equivalents.iter())
+            .filter(|ce| !matches!(ce, CE::Class(_)));
+        let mut seen = HashSet::new();
+        let mut pairs = Vec::new();
+        for ce in expressions {
+            for conjunct in conjuncts(ce, self.order) {
+                let CE::ObjectSomeValuesFrom { ope: OPE::ObjectProperty(_), bce } = conjunct else { continue };
+                let anonymous = !matches!(bce.as_ref(), CE::Class(_));
+                if !((anonymous && col.anonymous) || (!anonymous && col.named)) {
+                    continue;
+                }
+                let (display, sort) = self.rendered(Object::Ce(conjunct), true, col.provider, html);
+                if seen.insert(sort.clone()) {
+                    pairs.push((display, sort));
+                }
+            }
+        }
+        Cell::values(pairs)
     }
 
     /// The class's equivalents: every member of an equivalence it is in, itself
@@ -1641,7 +1722,7 @@ fn json(columns: &[Column], rows: &[Row]) -> String {
 /// A JSON string: quotes and backslashes escaped, the short escapes for
 /// `\b \f \n \r \t`, `\uXXXX` for the other control characters and for the line
 /// and paragraph separators.
-fn json_string(s: &str) -> String {
+pub(crate) fn json_string(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     for c in s.chars() {

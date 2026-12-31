@@ -1,0 +1,4 @@
+exit 0
+echo "[one] [two] [3] [4] [5]" > out.txt
+echo "hello you, two" >> out.txt
+echo "hello one, two" >> out.txt

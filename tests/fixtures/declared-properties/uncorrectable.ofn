@@ -1,0 +1,6 @@
+Prefix(x:=<http://example.org/x#>)
+Ontology(<http://example.org/uncorrectable.owl>
+Import(<http://example.org/imp.owl>)
+Declaration(NamedIndividual(x:i))
+AnnotationAssertion(x:impo x:i "a literal under an object property")
+)

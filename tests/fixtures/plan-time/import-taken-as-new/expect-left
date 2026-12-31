@@ -1,0 +1,15 @@
+Makefile
+imports/.gitkeep
+imports/a_terms.txt
+imports/b_import.owl
+imports/b_terms.txt
+mirror/README.md
+mirror/a.owl
+out.txt
+runs.txt
+terms/a.txt
+terms/b.txt
+tmp/mirror-a.owl
+tmp/mirror-b.owl
+upstream/a.ofn
+upstream/b.ofn

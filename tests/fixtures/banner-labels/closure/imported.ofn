@@ -1,0 +1,6 @@
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(:=<http://e.org/t#>)
+Ontology(<http://e.org/b.owl>
+Declaration(Class(:D))
+AnnotationAssertion(rdfs:label :D "D of what an import imports")
+)

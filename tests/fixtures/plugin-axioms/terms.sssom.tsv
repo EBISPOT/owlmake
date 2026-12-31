@@ -1,0 +1,11 @@
+#curie_map:
+#  EX: http://x.org/EX_
+#  XA: http://x.org/XA_
+#  ORCID: https://orcid.org/
+#mapping_set_id: http://x.org/set
+#license: http://x.org/license
+#mapping_tool: a tool
+#mapping_provider: http://x.org/provider
+#mapping_date: 2024-01-02
+subject_id	subject_label	predicate_id	object_id	mapping_justification	author_id	author_label	confidence	comment	see_also	subject_type	object_type	object_source
+EX:1	organ	skos:exactMatch	XA:1	semapv:ManualMappingCuration	ORCID:0000|ORCID:0001	Ann|Bob	0.95	say "yes"	http://x.org/a|http://x.org/b	owl class	owl class	XA:source

@@ -1,0 +1,5 @@
+exit 0
+robot merge -i a.ofn --inputs "parts/p*.ofn" -o all.ofn
+mkdir -p made
+cp a.ofn made/q1.ofn
+robot merge --inputs "made/*.ofn" annotate --ontology-iri http://example.org/only.owl -o only.ofn

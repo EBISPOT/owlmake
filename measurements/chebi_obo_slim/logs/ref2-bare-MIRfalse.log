@@ -1,0 +1,1 @@
+robot convert -i mirror/chebi.owl.gz -o mirror/chebi.owl

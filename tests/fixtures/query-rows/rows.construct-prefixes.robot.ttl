@@ -1,0 +1,20 @@
+@prefix :      <http://example.org/r#> .
+@prefix note:  <http://example.org/r#note> .
+@prefix owl:   <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix c1:    <http://example.org/r#C1> .
+
+:C6     :C1     :C3 ;
+        :note   1 .
+
+:C21    :C1     :C10 ;
+        :note   0 .
+
+:C26    :C1     :C13 ;
+        :note   1 .
+
+:C11    :C1     :C21 , :C5 ;
+        :note   2 .
+
+:C16    :C1     :C8 ;
+        :note   3 .

@@ -1,0 +1,6 @@
+is-b
+is-a
+bc 1
+b dc 2
+handed on: 2 a
+back with 2

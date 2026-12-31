@@ -1,0 +1,8 @@
+format-version: 1.2
+ontology: yy
+import: http://e.org/deep.owl
+
+[Term]
+id: YY:1
+name: why
+def: "d" []

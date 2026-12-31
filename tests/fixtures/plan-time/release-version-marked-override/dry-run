@@ -1,0 +1,5 @@
+exit 0
+mkdir -p rel/1.0
+echo "notes of 1.0" > rel/1.0/notes.txt
+cat rel/1.0/notes.txt > out.txt
+echo "release-1.0 1.0 [$VERSION]" >> out.txt

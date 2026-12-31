@@ -58,13 +58,20 @@ pub(crate) fn term_line(line: &str) -> Option<&str> {
 }
 
 /// Gather the seed term set from `--term` values and `--term-file` files, each
-/// read as [`iri`] reads it. A term that names no IRI is no term at all.
+/// read as [`iri`] reads it. A term that names no IRI is no term at all, and is
+/// named on stderr.
 pub fn collect_terms(
     model: &Model,
     terms: &[String],
     term_files: &[PathBuf],
 ) -> Result<HashSet<String>> {
-    gather(terms, term_files, |t| iri(model, t))
+    gather(terms, term_files, |t| {
+        let named = iri(model, t);
+        if named.is_none() {
+            status!("term `{t}` is left out: it names no IRI, so its prefix may not be declared");
+        }
+        named
+    })
 }
 
 /// [`collect_terms`] for a command that reads its terms as the document reads
@@ -193,34 +200,49 @@ pub fn signature_entities(model: &Model) -> Entities {
     };
     use horned_owl::visitor::immutable::{Visit, Walk};
 
+    use crate::sig::Met;
+
+    /// The entities met, each kind with what it has met of it.
     #[derive(Default)]
     struct TypedSig {
         e: Entities,
+        classes: Met,
+        object_properties: Met,
+        data_properties: Met,
+        annotation_properties: Met,
+        individuals: Met,
+        datatypes: Met,
+        literal_datatypes: Met,
+    }
+    fn note(met: &mut Met, of_kind: &mut HashSet<String>, iri: &str) {
+        if met.first(iri) {
+            of_kind.insert(iri.to_string());
+        }
     }
     impl Visit<RcStr> for TypedSig {
         fn visit_class(&mut self, c: &Class<RcStr>) {
-            self.e.classes.insert(c.0.as_ref().to_string());
+            note(&mut self.classes, &mut self.e.classes, c.0.as_ref());
         }
         fn visit_object_property(&mut self, p: &ObjectProperty<RcStr>) {
-            self.e.object_properties.insert(p.0.as_ref().to_string());
+            note(&mut self.object_properties, &mut self.e.object_properties, p.0.as_ref());
         }
         fn visit_data_property(&mut self, p: &DataProperty<RcStr>) {
-            self.e.data_properties.insert(p.0.as_ref().to_string());
+            note(&mut self.data_properties, &mut self.e.data_properties, p.0.as_ref());
         }
         fn visit_annotation_property(&mut self, p: &AnnotationProperty<RcStr>) {
-            self.e.annotation_properties.insert(p.0.as_ref().to_string());
+            note(&mut self.annotation_properties, &mut self.e.annotation_properties, p.0.as_ref());
         }
         fn visit_named_individual(&mut self, i: &NamedIndividual<RcStr>) {
-            self.e.individuals.insert(i.0.as_ref().to_string());
+            note(&mut self.individuals, &mut self.e.individuals, i.0.as_ref());
         }
         fn visit_datatype(&mut self, d: &Datatype<RcStr>) {
-            self.e.datatypes.insert(d.0.as_ref().to_string());
+            note(&mut self.datatypes, &mut self.e.datatypes, d.0.as_ref());
         }
         // A typed literal's datatype is reached as a bare IRI, not as a datatype
         // entity, so it is collected here.
         fn visit_literal(&mut self, l: &Literal<RcStr>) {
             if let Literal::Datatype { datatype_iri, .. } = l {
-                self.e.literal_datatypes.insert(datatype_iri.as_ref().to_string());
+                note(&mut self.literal_datatypes, &mut self.e.literal_datatypes, datatype_iri.as_ref());
             }
         }
     }
@@ -680,7 +702,7 @@ where
     // state a preceding `query --update` established, for instance, un-types the
     // literals again and reorders every subject that mixes a plain and a typed
     // literal.
-    let mut out = Model::from_parts(ont, crate::model::clone_prefixes(&model.prefixes));
+    let mut out = Model::of_axioms(ont, &model);
     out.carry_meta_from(&model);
     out
 }

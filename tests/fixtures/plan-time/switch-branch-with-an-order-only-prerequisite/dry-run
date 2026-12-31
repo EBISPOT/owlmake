@@ -1,0 +1,5 @@
+exit 0
+echo kept.txt > kept.txt
+mkdir -p cache
+echo made > cache/note.txt
+echo "kept from kept.txt" > out.txt

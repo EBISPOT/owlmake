@@ -1,0 +1,8 @@
+?c	?p	?k
+<http://example.org/E>	<http://example.org/D>	"category 0"
+<http://example.org/X13>	<http://example.org/E>	"category 0"
+<http://example.org/X21>	<http://example.org/X01>	"category 0"
+<http://example.org/X09>	<http://example.org/B>	"category 10"
+<http://example.org/X00>	<http://example.org/A>	"category 12"
+<http://example.org/X03>	<http://example.org/B>	"category 12"
+<http://example.org/X05>	<http://example.org/X02>	"category 12"

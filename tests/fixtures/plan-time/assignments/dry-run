@@ -1,0 +1,4 @@
+exit 0
+echo changed > v.txt
+touch a.txt
+echo later "<later>" later > out.txt

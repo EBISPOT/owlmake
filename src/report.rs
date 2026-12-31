@@ -20,11 +20,13 @@
 //! one there skips the rule (or the row) as defence, degrading the report instead
 //! of aborting a build.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 use anyhow::{bail, Context, Result};
 
+use crate::emulation::{Behaviour, Emulation};
 use crate::model::Model;
 use crate::sparql::Queryable;
 
@@ -92,38 +94,34 @@ const QUERIES: &[(&str, &str)] = &[
 ];
 
 /// The default `report_profile.txt`, embedded at compile time.
-const PROFILE: &str = include_str!("report_queries/report_profile.txt");
+pub(crate) const PROFILE: &str = include_str!("report_queries/report_profile.txt");
 
 /// The built-in prefix map, `obo_context.jsonld`, in each of its versions: the
-/// one of the 1.9.8 release, the one 1.9.9 and 1.9.10 carry, and the one of 1.9.11
+/// one of the 1.9.5 release, the one 1.9.6 and 1.9.7 carry, which adds `AfPO`,
+/// `GALLONT`, `OCCO` and `SLSO`, the one of 1.9.8, which adds `BMONT`, the one
+/// 1.9.9 and 1.9.10 carry, and the one of 1.9.11
 /// onward, which moves `CHEMINF`, `FMA`, `MAMO` and `SWO` off the OBO PURL space
 /// and adds `EMRO`, `PAIN`, `PBPKO` and `PREFER`. Report CURIEs are shortened with
 /// this map, not with the input document's — so an entity reports under the same
 /// CURIE whatever prefixes the file it came from happens to declare. Re-vendor a
 /// version by copying the file out of that release unchanged.
-const OBO_CONTEXTS: [&str; 3] = [
+const OBO_CONTEXTS: [&str; 5] = [
+    include_str!("report_queries/obo_context-1.9.5.jsonld"),
+    include_str!("report_queries/obo_context-1.9.6.jsonld"),
     include_str!("report_queries/obo_context-1.9.8.jsonld"),
     include_str!("report_queries/obo_context-1.9.9.jsonld"),
     include_str!("report_queries/obo_context-1.9.11.jsonld"),
 ];
 
-/// Which of [`OBO_CONTEXTS`] is in hand: the newest unless a plan's
-/// `emulate_robot_version` says otherwise ([`set_obo_context`]).
-static OBO_CONTEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(2);
-
-/// Select the built-in prefix map of the release `robot` names, or the newest
-/// when no release is named. Set by `build::set_emulation`, with the other
-/// version-dependent behaviours.
-pub fn set_obo_context(robot: Option<(u32, u32, u32)>) {
-    OBO_CONTEXT.store(obo_context_index(robot), std::sync::atomic::Ordering::Relaxed);
-}
-
-/// The index into [`OBO_CONTEXTS`] of the map release `robot` carries.
-fn obo_context_index(robot: Option<(u32, u32, u32)>) -> usize {
-    match robot {
-        Some(v) if v < (1, 9, 9) => 0,
-        Some(v) if v < (1, 9, 11) => 1,
-        _ => 2,
+/// The index into [`OBO_CONTEXTS`] of the map of the release `emulated` writes as: the
+/// newest for a run that emulates none.
+fn obo_context_index(emulated: Emulation) -> usize {
+    match () {
+        () if emulated.reproduces(Behaviour::OboContextOf1_5) => 0,
+        () if emulated.reproduces(Behaviour::OboContextOf1_5_1) => 1,
+        () if emulated.reproduces(Behaviour::OboContextOf1_6) => 2,
+        () if emulated.reproduces(Behaviour::OboContextOf1_6_1) => 3,
+        () => 4,
     }
 }
 
@@ -275,17 +273,17 @@ pub fn default_profile() -> Vec<ReportRule> {
 /// `"prefix": {"@id": "…", "@prefix": true}` ones — while the empty key and the
 /// `@`-keywords are skipped.
 pub fn obo_context_prefixes() -> &'static [(String, String)] {
-    static PARSED: [std::sync::OnceLock<Vec<(String, String)>>; 3] =
-        [std::sync::OnceLock::new(), std::sync::OnceLock::new(), std::sync::OnceLock::new()];
-    let i = OBO_CONTEXT.load(std::sync::atomic::Ordering::Relaxed);
+    static PARSED: [std::sync::OnceLock<Vec<(String, String)>>; OBO_CONTEXTS.len()] =
+        [const { std::sync::OnceLock::new() }; OBO_CONTEXTS.len()];
+    let i = obo_context_index(Emulation::current());
     PARSED[i].get_or_init(|| parse_context(OBO_CONTEXTS[i]))
 }
 
 /// The namespace each prefix of [`obo_context_prefixes`] binds, by prefix.
 pub fn obo_context_map() -> &'static BTreeMap<String, String> {
-    static MAPS: [std::sync::OnceLock<BTreeMap<String, String>>; 3] =
-        [std::sync::OnceLock::new(), std::sync::OnceLock::new(), std::sync::OnceLock::new()];
-    let i = OBO_CONTEXT.load(std::sync::atomic::Ordering::Relaxed);
+    static MAPS: [std::sync::OnceLock<BTreeMap<String, String>>; OBO_CONTEXTS.len()] =
+        [const { std::sync::OnceLock::new() }; OBO_CONTEXTS.len()];
+    let i = obo_context_index(Emulation::current());
     MAPS[i].get_or_init(|| obo_context_prefixes().iter().cloned().collect())
 }
 
@@ -310,6 +308,7 @@ fn parse_context(text: &str) -> Vec<(String, String)> {
     out
 }
 
+/// A violation as its rule's query found it.
 pub struct ReportRow {
     pub level: Severity,
     pub rule: String,
@@ -322,117 +321,325 @@ pub struct ReportRow {
     /// it out, and YAML and JSON give its subject alone.
     pub property: Option<String>,
     pub value: String,
+    /// Whether `value` is the text of a literal.
+    pub literal: bool,
 }
 
 pub struct ReportResult {
     pub rows: Vec<ReportRow>,
+    /// The levels the profile has a rule at, whatever the rules found.
+    pub levels: Vec<Severity>,
+}
+
+/// What a report calls a thing: its text, and the IRI of the entity the text
+/// names, where it names one.
+pub struct Named {
+    pub text: String,
+    pub iri: Option<String>,
+}
+
+impl Named {
+    fn text(text: impl Into<String>) -> Named {
+        Named { text: text.into(), iri: None }
+    }
+
+    /// The text as a table of `html` or of plain text holds it: an entity in HTML
+    /// is a link to its IRI, and any other text stands as it is.
+    fn cell(&self, html: bool) -> Cow<'_, str> {
+        match &self.iri {
+            Some(iri) if html => {
+                let text = self.text.replace('&', "&amp;").replace('<', "&lt;");
+                Cow::Owned(format!("<a href=\"{}\">{text}</a>", on_one_line(iri)))
+            }
+            _ => Cow::Borrowed(&self.text),
+        }
+    }
+}
+
+/// An entity's name as a report writes it: on one line, a run of spaces as one.
+fn on_one_line(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for c in name.chars().filter(|c| *c != '\n') {
+        if c != ' ' || !out.ends_with(' ') {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The names a report gives what its rules found.
+///
+/// A term a query binds — an IRI, a literal, a blank node — is an entity when its
+/// text names an IRI in the command's context ([`crate::context::Context::iri`]), whatever kind of
+/// term it is: the literals `"GO:0008150"` and `"https://example.org/x"` are, and
+/// so is `"MF"` where that is a prefix. An entity is called by its CURIE, over the
+/// same context and not the document's own prefixes: the report says `dc:title`
+/// where the document's map would give `terms:title`. With `--labels` a label
+/// takes the CURIE's place, in every column, and the CURIE is for an entity that
+/// has none.
+pub struct Names {
+    context: crate::context::Context,
+    /// The context's prefixes, the longest namespace first, so that the first
+    /// match is the most specific one.
+    prefixes: Vec<(String, String)>,
+    labels: HashMap<String, String>,
+    ontology_iri: Option<String>,
+}
+
+/// What `--labels` calls each entity that has a label: the text of one, or an IRI
+/// that is one, by its prefix.
+fn names_by_label(model: &Model) -> HashMap<String, String> {
+    let short_forms = crate::io::manchester_write::ShortForms::new(&model.context.entries());
+    let name = |label| match label {
+        crate::model::DocLabel::Literal(text) => text,
+        crate::model::DocLabel::Iri(iri) => short_forms.prefixed_or_quoted(&iri),
+    };
+    crate::cmd::closure_doc_labels(model).into_iter().map(|(entity, label)| (entity, name(label))).collect()
+}
+
+impl Names {
+    pub fn new(model: &Model, labels: bool) -> Names {
+        let mut prefixes = model.context.entries();
+        prefixes.retain(|(prefix, _)| !prefix.is_empty());
+        prefixes.sort_by_key(|(_, namespace)| std::cmp::Reverse(namespace.len()));
+        Names {
+            context: model.context.clone(),
+            prefixes,
+            labels: if labels { names_by_label(model) } else { HashMap::new() },
+            ontology_iri: crate::build::model_ontology_id(model).0,
+        }
+    }
+
+    fn entity(&self, iri: String) -> Named {
+        let curie = || {
+            let found = self.prefixes.iter().find(|(_, namespace)| iri.starts_with(namespace.as_str()));
+            // A substitution, not a prefix strip: every occurrence of the
+            // namespace in the IRI becomes `prefix:`.
+            found.map_or_else(|| iri.clone(), |(prefix, namespace)| iri.replace(namespace.as_str(), &format!("{prefix}:")))
+        };
+        let name = self.labels.get(&iri).cloned().unwrap_or_else(curie);
+        Named { text: on_one_line(&name), iri: Some(iri) }
+    }
+
+    /// What the text of a term names, or `None` where it names no entity.
+    fn term(&self, text: &str) -> Option<Named> {
+        self.context.iri(text).map(|iri| self.entity(iri))
+    }
+}
+
+/// One violation of a [`Report`].
+pub struct Violation {
+    pub level: Severity,
+    pub rule: String,
+    pub rule_url: Option<String>,
+    /// The entity the violation is about. A subject that names none — a blank
+    /// node, a literal — is called "blank node".
+    pub subject: Named,
+    /// Whether the subject is the ontology, which a table calls by its whole IRI.
+    pub of_the_ontology: bool,
+    pub property: Option<Named>,
+    /// The value: an entity, or the text of a literal, in which a quote stands
+    /// behind a backslash.
+    pub value: Named,
+}
+
+/// A report, everything in it named.
+pub struct Report {
+    pub violations: Vec<Violation>,
+    levels: Vec<Severity>,
 }
 
 impl ReportResult {
+    /// The report of what the rules found, each thing called as `names` calls it.
+    pub fn named(self, names: &Names) -> Report {
+        let violations = self.rows.into_iter().map(|row| {
+            let value = match row.literal && row.value.contains('"') {
+                true => row.value.replace('"', "\\\""),
+                false => row.value,
+            };
+            Violation {
+                of_the_ontology: names.ontology_iri.as_ref() == Some(&row.subject),
+                subject: names.term(&row.subject).unwrap_or_else(|| Named::text("blank node")),
+                property: row.property.map(|p| names.term(&p).unwrap_or_else(|| Named::text(p))),
+                value: names.term(&value).unwrap_or_else(|| Named::text(value)),
+                level: row.level,
+                rule: row.rule,
+                rule_url: row.rule_url,
+            }
+        });
+        Report { violations: violations.collect(), levels: self.levels }
+    }
+}
+
+/// The page style of an HTML report.
+const BOOTSTRAP_CSS: &str = "https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css";
+
+const HEADINGS: [&str; 5] = ["Level", "Rule Name", "Subject", "Property", "Value"];
+
+impl Report {
     pub fn count_at_least(&self, sev: Severity) -> usize {
-        self.rows.iter().filter(|r| r.level <= sev).count()
+        self.violations.iter().filter(|v| v.level <= sev).count()
     }
 
     /// Violations at exactly this level — the summary block prints one line per
     /// level.
     pub fn count_at(&self, sev: Severity) -> usize {
-        self.rows.iter().filter(|r| r.level == sev).count()
+        self.violations.iter().filter(|v| v.level == sev).count()
     }
 
-    /// The violations that list a statement, each as its table row: Level /
-    /// Rule Name / Subject / Property / Value.
-    pub fn table_rows(&self) -> impl Iterator<Item = [&str; 5]> {
-        self.rows.iter().filter_map(|r| {
-            let property = r.property.as_deref()?;
-            Some([r.level.label(), &r.rule, &r.subject, property, &r.value])
+    /// The violations that list a statement, each with its cells: Level / Rule
+    /// Name / Subject / Property / Value. An entity of an HTML table is a link.
+    fn table(&self, html: bool) -> impl Iterator<Item = (&Violation, [Cow<'_, str>; 5])> {
+        self.violations.iter().filter_map(move |v| {
+            let subject = match (&v.subject.iri, v.of_the_ontology) {
+                (Some(iri), true) => Cow::Borrowed(iri.as_str()),
+                _ => v.subject.cell(html),
+            };
+            let property = v.property.as_ref()?.cell(html);
+            Some((v, [v.level.label().into(), v.rule.as_str().into(), subject, property, v.value.cell(html)]))
         })
     }
 
-    /// The report as TSV: Level / Rule Name / Subject / Property / Value.
-    pub fn to_tsv(&self) -> String {
-        let mut out = crate::table::record(&["Level", "Rule Name", "Subject", "Property", "Value"], '\t');
-        for row in self.table_rows() {
-            out.push_str(&crate::table::record(&row, '\t'));
+    /// The table's rows, as the console prints them for a report in HTML or in
+    /// any other format.
+    pub fn table_rows(&self, html: bool) -> Vec<[Cow<'_, str>; 5]> {
+        self.table(html).map(|(_, cells)| cells).collect()
+    }
+
+    fn delimited(&self, delimiter: char) -> String {
+        let mut out = crate::table::record(&HEADINGS, delimiter);
+        for (_, cells) in self.table(false) {
+            out.push_str(&crate::table::record(&cells, delimiter));
         }
         out
+    }
+
+    /// The report as TSV.
+    pub fn to_tsv(&self) -> String {
+        self.delimited('\t')
     }
 
     /// The same table as CSV, with RFC-4180 quoting.
     pub fn to_csv(&self) -> String {
-        let mut out = crate::table::record(&["Level", "Rule Name", "Subject", "Property", "Value"], ',');
-        for row in self.table_rows() {
-            out.push_str(&crate::table::record(&row, ','));
-        }
-        out
+        self.delimited(',')
     }
 
-    /// The report as YAML: one block per level that has violations, each listing
-    /// its rules and their violations.
-    pub fn to_yaml(&self) -> String {
+    /// The report as HTML: a Bootstrap-styled table, one `tr` class per violation
+    /// level, the rule name linked to its published documentation page (a `file:`
+    /// rule has no page, so no link), and each entity linked to its IRI.
+    /// `standalone` adds the `head`/`body` wrapper.
+    pub fn to_html(&self, standalone: bool) -> String {
         let mut out = String::new();
-        for level in [Severity::Error, Severity::Warn, Severity::Info] {
-            let rows: Vec<&ReportRow> = self.rows.iter().filter(|r| r.level == level).collect();
-            if rows.is_empty() {
-                continue;
+        if standalone {
+            out.push_str("<head>\n  <link rel=\"stylesheet\" href=\"");
+            out.push_str(BOOTSTRAP_CSS);
+            out.push_str("\">\n</head>\n<body>\n");
+        }
+        out.push_str("<table class=\"table table-bordered table-striped\">\n");
+        out.push_str("<thead class=\"bg-dark text-white header-row\">\n<tr>\n");
+        for heading in HEADINGS {
+            out.push_str(&format!("  <th>{heading}</th>\n"));
+        }
+        out.push_str("</tr>\n</thead>\n");
+        for (violation, mut cells) in self.table(true) {
+            let class = match violation.level {
+                Severity::Error => "table-danger",
+                Severity::Warn => "table-warning",
+                Severity::Info => "table-info",
+            };
+            if let Some(page) = &violation.rule_url {
+                cells[1] = format!("<a href=\"{page}\">{}</a>", violation.rule).into();
             }
+            out.push_str(&format!("\t<tr class=\"{class}\">\n"));
+            for cell in cells {
+                out.push_str(&format!("\t\t<td>{cell}</td>\n"));
+            }
+            out.push_str("\t</tr>\n");
+        }
+        out.push_str("</table>\n");
+        if standalone {
+            out.push_str("</body>\n");
+        }
+        out
+    }
+
+    /// The levels the profile has a rule at, each with its violations rule by
+    /// rule.
+    fn by_rule(&self) -> impl Iterator<Item = (Severity, Vec<&[Violation]>)> {
+        [Severity::Error, Severity::Warn, Severity::Info].into_iter().filter(|level| self.levels.contains(level)).map(
+            |level| {
+                let same = |a: &Violation, b: &Violation| a.level == b.level && a.rule == b.rule;
+                (level, self.violations.chunk_by(same).filter(|rule| rule[0].level == level).collect())
+            },
+        )
+    }
+
+    /// The report as YAML: one block for each level the profile has a rule at,
+    /// listing the rules that found a violation and their violations. A statement
+    /// is given when its value is an entity; a violation over a literal value, or
+    /// over none, gives its subject alone.
+    pub fn to_yaml(&self) -> String {
+        let quoted = |named: &Named| format!("\"{}\"", named.text.replace('\\', "\\\\").replace('"', "\\\""));
+        let mut out = String::new();
+        for (level, rules) in self.by_rule() {
             out.push_str(&format!("- level: '{}'\n  violations:\n", level.label()));
-            let mut rule = "";
-            for (i, r) in rows.iter().enumerate() {
-                if i == 0 || r.rule != rule {
-                    rule = &r.rule;
-                    out.push_str(&format!("  - {rule}:\n"));
-                }
-                out.push_str(&format!("    - subject: \"{}\"\n", r.subject));
-                // Property and value are emitted for every violation that lists a
-                // statement, including one whose value is a literal rather than an
-                // entity.
-                if let Some(property) = &r.property {
-                    out.push_str(&format!("      property: \"{property}\"\n"));
-                    out.push_str(&format!("      values:\n        - \"{}\"\n", r.value));
+            for violations in rules {
+                out.push_str(&format!("  - {}:\n", violations[0].rule));
+                for v in violations {
+                    out.push_str(&format!("    - subject: {}\n", quoted(&v.subject)));
+                    if let Some((property, value)) = v.statement() {
+                        out.push_str(&format!("      property: {}\n", quoted(property)));
+                        out.push_str(&format!("      values:\n        - {}\n", quoted(value)));
+                    }
                 }
             }
         }
         out
     }
 
-    /// The report as JSON: the same level / rule / violation structure as the
-    /// YAML above, pretty-printed.
+    /// The report as JSON: the structure of the YAML, a level that found nothing
+    /// with no `violations` at all.
     pub fn to_json(&self) -> String {
-        let mut levels = Vec::new();
-        for level in [Severity::Error, Severity::Warn, Severity::Info] {
-            let rows: Vec<&ReportRow> = self.rows.iter().filter(|r| r.level == level).collect();
-            if rows.is_empty() {
-                continue;
+        use serde_json::{json, Map, Value};
+        let violation = |v: &Violation| match v.statement() {
+            Some((property, value)) => {
+                json!({ "subject": v.subject.text, "property": property.text, "values": [value.text] })
             }
-            let mut by_rule: Vec<(String, Vec<serde_json::Value>)> = Vec::new();
-            for r in rows {
-                let violation = match &r.property {
-                    Some(property) => serde_json::json!({
-                        "subject": r.subject,
-                        "property": property,
-                        "values": [r.value],
-                    }),
-                    None => serde_json::json!({ "subject": r.subject }),
-                };
-                match by_rule.last_mut() {
-                    Some((name, vs)) if *name == r.rule => vs.push(violation),
-                    _ => by_rule.push((r.rule.clone(), vec![violation])),
+            None => json!({ "subject": v.subject.text }),
+        };
+        let levels: Vec<Value> = self
+            .by_rule()
+            .map(|(level, rules)| {
+                let mut out = Map::new();
+                out.insert("level".into(), level.label().into());
+                if !rules.is_empty() {
+                    let rules = rules.into_iter().map(|violations| {
+                        let listed: Vec<Value> = violations.iter().map(violation).collect();
+                        Value::Object(Map::from_iter([(violations[0].rule.clone(), listed.into())]))
+                    });
+                    out.insert("violations".into(), rules.collect::<Vec<_>>().into());
                 }
+                Value::Object(out)
+            })
+            .collect();
+        // The characters HTML gives a meaning are written as escapes. None of
+        // them is part of JSON's own syntax, so each stands in a string.
+        let mut out = String::new();
+        for c in serde_json::to_string_pretty(&levels).unwrap_or_else(|_| "[]".to_string()).chars() {
+            match c {
+                '<' | '>' | '&' | '=' | '\'' | '\u{2028}' | '\u{2029}' => out.push_str(&format!("\\u{:04x}", c as u32)),
+                c => out.push(c),
             }
-            let violations: Vec<serde_json::Value> = by_rule
-                .into_iter()
-                .map(|(name, vs)| {
-                    let mut m = serde_json::Map::new();
-                    m.insert(name, serde_json::Value::Array(vs));
-                    serde_json::Value::Object(m)
-                })
-                .collect();
-            levels.push(serde_json::json!({
-                "level": level.label(),
-                "violations": violations,
-            }));
         }
-        serde_json::to_string_pretty(&levels).unwrap_or_else(|_| "[]".to_string())
+        out
+    }
+}
+
+impl Violation {
+    /// The statement YAML and JSON give of the violation.
+    fn statement(&self) -> Option<(&Named, &Named)> {
+        let property = self.property.as_ref()?;
+        self.value.iri.is_some().then_some((property, &self.value))
     }
 }
 
@@ -461,25 +668,23 @@ fn unbound(plain: &str, tsv: Option<&str>) -> bool {
 /// then `@lang` for a language-tagged literal, or `^^<datatype>` for a typed one
 /// that is not `xsd:string`. An IRI or blank node renders as itself.
 ///
-/// `plain` is the lexical form (oxigraph's `term_to_string`), `tsv` the same term
-/// in SPARQL-TSV form (`"lex"@en`, `"lex"^^<dt>`, `<iri>`), which is where the
-/// tag and datatype survive.
+/// `plain` is the term as a table writes it, `tsv` the same term in SPARQL-TSV form
+/// (`"lex"@en`, `"lex"^^<dt>`, `<iri>`), which is where the tag and datatype
+/// survive.
 fn term_display(plain: &str, tsv: Option<&str>) -> String {
-    let Some(tsv) = tsv else { return plain.to_string() };
-    if !tsv.starts_with('"') {
-        return plain.to_string();
+    let Some(tsv) = tsv.filter(|tsv| is_literal(tsv)) else { return plain.to_string() };
+    match crate::cmd::query::literal_parts(tsv) {
+        (_, Some(language), _) => format!("{plain}@{language}"),
+        (_, None, datatype) if datatype == "http://www.w3.org/2001/XMLSchema#string" => plain.to_string(),
+        // The datatype IRI is written bare, without angle brackets.
+        (_, None, datatype) => format!("{plain}^^{datatype}"),
     }
-    let Some(close) = tsv.rfind('"') else { return plain.to_string() };
-    let suffix = &tsv[close + 1..];
-    if let Some(lang) = suffix.strip_prefix('@') {
-        return format!("{plain}@{lang}");
-    }
-    if let Some(dt) = suffix.strip_prefix("^^<").and_then(|d| d.strip_suffix('>')) {
-        // The datatype IRI is written bare, without angle brackets, and is
-        // omitted entirely for xsd:string (which the TSV form already does).
-        return format!("{plain}^^{dt}");
-    }
-    plain.to_string()
+}
+
+/// Whether a term in SPARQL-TSV form is a literal. A number or a boolean stands
+/// there without quotes.
+fn is_literal(tsv: &str) -> bool {
+    !tsv.is_empty() && !tsv.starts_with('<') && !tsv.starts_with("_:")
 }
 
 /// Run the report over a model, using the default rule set.
@@ -493,9 +698,7 @@ pub fn run_report(model: &Model) -> Result<ReportResult> {
 pub fn run_report_with_profile(model: &Model, rules: &[ReportRule]) -> Result<ReportResult> {
     let q = Queryable::from_model(model)?;
     // One bucket per rule, each holding that rule's violations in query order.
-    // Each bucket also records whether its query ordered by `?entity`, which
-    // decides how the rows it left tied are settled.
-    let mut buckets: Vec<(&ReportRule, bool, Vec<ReportRow>)> = Vec::new();
+    let mut buckets: Vec<(&ReportRule, Vec<ReportRow>)> = Vec::new();
 
     for rule in rules {
         let query = match &rule.source {
@@ -507,10 +710,12 @@ pub fn run_report_with_profile(model: &Model, rules: &[ReportRule]) -> Result<Re
         // A query that cannot be run stops the report. Skipping the rule with a
         // warning would be invisible in both the report and the exit code, which
         // is the whole failure mode for a repo's custom rules.
-        let table = q
-            .query_table(&query)
+        let table = crate::cmd::query::ordered_table(&q, &query)
             .with_context(|| format!("report: rule '{}' could not be run", rule.name))?;
 
+        if !table.select {
+            bail!("report: MISSING ENTITY BINDING query '{}' must include an '?entity'", rule.name);
+        }
         let entity_idx = table.columns.iter().position(|c| c == "entity");
         let prop_idx = table.columns.iter().position(|c| c == "property");
         let value_idx = table.columns.iter().position(|c| c == "value");
@@ -531,13 +736,10 @@ pub fn run_report_with_profile(model: &Model, rules: &[ReportRule]) -> Result<Re
         }
 
         let mut rows = Vec::new();
-        for (i, row) in table.rows.iter().enumerate() {
-            let tsv = table.tsv_rows.get(i);
+        for at in 0..table.len() {
+            let row: Vec<(&str, &str)> = table.row(at).collect();
             let cell = |idx: usize| -> (&str, Option<&str>) {
-                (
-                    row.get(idx).map(String::as_str).unwrap_or(""),
-                    tsv.and_then(|t| t.get(idx)).map(String::as_str),
-                )
+                row.get(idx).map_or(("", None), |(plain, tsv)| (plain, Some(tsv)))
             };
 
             // A row with no `?entity` names nothing to report, and stops the
@@ -558,6 +760,7 @@ pub fn run_report_with_profile(model: &Model, rules: &[ReportRule]) -> Result<Re
             };
             let property = binding(prop_idx);
             let value = binding(value_idx).unwrap_or_default();
+            let literal = value_idx.and_then(|idx| cell(idx).1).is_some_and(is_literal);
 
             rows.push(ReportRow {
                 level: rule.severity,
@@ -566,13 +769,10 @@ pub fn run_report_with_profile(model: &Model, rules: &[ReportRule]) -> Result<Re
                 subject,
                 property,
                 value,
+                literal,
             });
         }
-        let by_entity = crate::sparql::solution_modifiers(&query)
-            .order_by
-            .and_then(|keys| keys.into_iter().next())
-            .is_some_and(|key| !key.descending && key.variable.as_deref() == Some("entity"));
-        buckets.push((rule, by_entity, rows));
+        buckets.push((rule, rows));
     }
 
     // The ERROR rules come first, then WARN, then INFO, with only the RULE NAMES
@@ -582,53 +782,8 @@ pub fn run_report_with_profile(model: &Model, rules: &[ReportRule]) -> Result<Re
     // re-sorting every row by subject would rewrite blocks like CL's
     // `duplicate_exact_synonym` into an order its released report does not have.
     buckets.sort_by(|a, b| a.0.severity.cmp(&b.0.severity).then_with(|| a.0.name.cmp(&b.0.name)));
-    for (_, by_entity, rows) in buckets.iter_mut() {
-        break_order_ties(rows, *by_entity);
-    }
-    let rows: Vec<ReportRow> = buckets.into_iter().flat_map(|(_, _, rows)| rows).collect();
-    Ok(ReportResult { rows })
-}
-
-
-/// Order the rows a rule's `ORDER BY` leaves TIED.
-///
-/// A query that orders by `?value` alone leaves every row sharing a value tied,
-/// and one that orders by `?entity` leaves every row sharing a subject tied.
-/// Either way the tie is settled by the columns the ORDER BY did not name, in
-/// the order the report prints them: subject for a value-ordered query, and
-/// property then value for an entity-ordered one — so UBERON's `UBERON:0035925`
-/// lists its six `hasExactSynonym` duplicates before its six `hasRelatedSynonym`
-/// ones, each block by value.
-fn break_order_ties(rows: &mut [ReportRow], by_entity: bool) {
-    let mut i = 0;
-    while i < rows.len() {
-        let mut j = i + 1;
-        while j < rows.len()
-            && if by_entity {
-                rows[j].subject == rows[i].subject
-            } else {
-                rows[j].property == rows[i].property
-                    && rows[j].value.to_uppercase() == rows[i].value.to_uppercase()
-            }
-        {
-            j += 1;
-        }
-        if j - i > 1 {
-            if by_entity {
-                rows[i..j].sort_by(|a, b| {
-                    a.property.cmp(&b.property).then_with(|| a.value.cmp(&b.value))
-                });
-            } else {
-                // Equal subjects break the tie on the value, case-sensitively:
-                // two spellings that fold to one duplicate ("MGA1"/"Mga1")
-                // order uppercase first.
-                rows[i..j].sort_by(|a, b| {
-                    a.subject.cmp(&b.subject).then_with(|| a.value.cmp(&b.value))
-                });
-            }
-        }
-        i = j;
-    }
+    let rows: Vec<ReportRow> = buckets.into_iter().flat_map(|(_, rows)| rows).collect();
+    Ok(ReportResult { rows, levels: rules.iter().map(|rule| rule.severity).collect() })
 }
 
 #[cfg(test)]
@@ -639,7 +794,7 @@ mod tests {
     /// `café.sparql`.
     #[test]
     fn a_file_url_decodes_to_the_file_it_names() {
-        let dir = std::env::temp_dir().join(format!("om-report-url-{}", std::process::id()));
+        let dir = crate::scratch::dir().join("report-url");
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("café.sparql");
         std::fs::write(&file, "SELECT * WHERE { ?s ?p ?o }").unwrap();
@@ -668,7 +823,7 @@ mod tests {
     fn profile_splits_on_tab_only() {
         // A `file:` path may contain spaces, so a line splits on TAB alone;
         // splitting on any whitespace would truncate the path and lose the rule.
-        let dir = std::env::temp_dir().join("om_report_profile_tab");
+        let dir = crate::scratch::dir().join("profile_tab");
         std::fs::create_dir_all(&dir).unwrap();
         let query = dir.join("my rule.sparql");
         std::fs::write(&query, "SELECT ?entity WHERE {}").unwrap();
@@ -755,16 +910,24 @@ mod tests {
         assert_eq!(ns("dc"), Some("http://purl.org/dc/terms/"));
     }
 
-    /// Each emulated release reads the map that release carries: `EXMO` arrives
+    /// Each emulated release reads the map that release carries: `AfPO` arrives with
+    /// 1.9.6, `BMONT` with 1.9.8 and `EXMO`
     /// with 1.9.9, and 1.9.11 moves `FMA` off the OBO PURL space and adds `PAIN`.
     /// A run no plan governs reads the newest.
     #[test]
     fn the_prefix_map_is_the_emulated_releases() {
-        let map = |robot| parse_context(OBO_CONTEXTS[obo_context_index(robot)]);
+        let map = |robot| parse_context(OBO_CONTEXTS[obo_context_index(Emulation::of(None, robot))]);
         let ns = |robot, prefix: &str| {
             map(robot).into_iter().find(|(k, _)| k == prefix).map(|(_, v)| v)
         };
-        assert_eq!(ns(Some((1, 9, 8)), "EXMO"), None);
+        for (prefix, before, from) in [
+            ("AfPO", (1, 9, 5), (1, 9, 6)),
+            ("BMONT", (1, 9, 7), (1, 9, 8)),
+            ("EXMO", (1, 9, 8), (1, 9, 9)),
+        ] {
+            assert_eq!(ns(Some(before), prefix), None);
+            assert!(ns(Some(from), prefix).is_some(), "{prefix} from {from:?}");
+        }
         assert_eq!(ns(Some((1, 9, 9)), "EXMO").as_deref(), Some("http://purl.obolibrary.org/obo/EXMO_"));
         assert_eq!(ns(Some((1, 9, 10)), "FMA").as_deref(), Some("http://purl.obolibrary.org/obo/FMA_"));
         assert_eq!(ns(Some((1, 9, 10)), "PAIN"), None);

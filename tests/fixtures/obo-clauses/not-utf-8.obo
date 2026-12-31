@@ -1,0 +1,8 @@
+format-version: 1.2
+ontology: l
+
+[Term]
+id: L:1
+name: café noir
+def: "Ã( x â‚" []
+is_a: L:2

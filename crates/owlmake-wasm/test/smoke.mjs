@@ -52,7 +52,7 @@ assert.ok(ont.classes().includes("http://y.org/Z"));
 
 // --- in-memory command methods ---
 const cmd = Ontology.parse(enc.encode(ONT), "ofn");
-assert.ok(cmd.measure().includes("classes"));
+assert.ok(cmd.measure().includes("class_count\t3\tsingle_value"));
 // `query` returns SPARQL TSV, in which a literal keeps its full Turtle form —
 // `"8"^^<http://www.w3.org/2001/XMLSchema#integer>` — so the count has to be
 // lifted out of the quotes rather than parsed as a bare number.

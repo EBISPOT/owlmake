@@ -1,0 +1,15 @@
+tiny-edit.obo
+--no-reasoner
+--asserted
+--simple
+--relaxed
+--no-subsets
+--skip-format
+json
+--skip-format
+owx
+--skip-format
+metadata
+--skip-release-folder
+--prefix
+chebi

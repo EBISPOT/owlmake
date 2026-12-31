@@ -17,14 +17,22 @@
 
 use std::collections::BTreeMap;
 
+mod axioms;
 pub mod cli;
+pub mod cliques;
 pub mod conformance;
 pub mod converter;
 pub mod dosql;
+pub mod header;
 pub mod io;
+mod json;
 pub mod owl;
+pub mod prefix_maps;
+mod schema;
 pub mod sssom_cli;
-pub mod transform;
+pub mod table;
+pub mod turtle;
+pub mod typed;
 
 pub use cli::main;
 
@@ -87,14 +95,6 @@ pub const SLOT_ORDER: &[&str] = &[
 /// `condense` lifts it, which is why the value is dropped from the COLUMN set
 /// and never from the record.
 ///
-/// `mapping_cardinality` is NOT among them, though `sssom-cli` never writes one.
-/// That is the COMMAND's behaviour and not the slot's: `sssom:xref-extract
-/// --drop-duplicates` writes the column, and feeding its output straight back
-/// through `sssom-cli` takes the column away again. So the slot has a column
-/// here, and `sssom-cli` clears it from the records it is about to write,
-/// because a cardinality it did not derive describes a set that no longer
-/// exists.
-///
 /// Columns the schema does not describe at all are extensions, and those are
 /// kept, appended after these in the order the extension rules give.
 pub const MAPPING_COLUMN_ORDER: &[&str] = &[
@@ -112,13 +112,14 @@ pub const MAPPING_COLUMN_ORDER: &[&str] = &[
 ];
 
 /// Slots whose set-level value propagates to individual records (and back, on
-/// condensation). Verbatim from the schema's `propagated: true` annotations.
+/// condensation), in the order their columns are added. The schema's `propagated: true`
+/// annotations name them.
 pub const PROPAGATABLE_SLOTS: &[&str] = &[
-    "subject_type", "predicate_type", "object_type", "subject_source",
-    "subject_source_version", "object_source", "object_source_version", "mapping_provider",
+    "subject_type", "subject_source", "subject_source_version", "object_type",
+    "object_source", "object_source_version", "predicate_type", "mapping_provider",
     "cardinality_scope", "mapping_tool", "mapping_tool_id", "mapping_tool_version",
     "mapping_date", "subject_match_field", "object_match_field", "subject_preprocessing",
-    "object_preprocessing", "curation_rule", "curation_rule_text", "similarity_measure",
+    "object_preprocessing", "similarity_measure", "curation_rule", "curation_rule_text",
 ];
 
 /// Multivalued slots — cell values are `|`-separated lists.
@@ -128,6 +129,19 @@ pub const MULTIVALUED_SLOTS: &[&str] = &[
     "mapping_set_source", "cardinality_scope", "subject_match_field", "object_match_field",
     "match_string", "subject_preprocessing", "object_preprocessing", "curation_rule",
     "curation_rule_text", "derived_from", "see_also", "extension_definitions",
+];
+
+/// The slots a mapping set may state of itself, which `annotate` has an option for.
+pub const MAPPING_SET_SLOTS: &[&str] = &[
+    "cardinality_scope", "comment", "creator_id", "creator_label", "curation_rule",
+    "curation_rule_text", "extension_definitions", "issue_tracker", "license", "mapping_date",
+    "mapping_provider", "mapping_set_confidence", "mapping_set_description", "mapping_set_id",
+    "mapping_set_source", "mapping_set_title", "mapping_set_version", "mapping_tool",
+    "mapping_tool_id", "mapping_tool_version", "object_match_field", "object_preprocessing",
+    "object_source", "object_source_version", "object_type", "other", "predicate_type",
+    "publication_date", "see_also", "similarity_measure", "sssom_version",
+    "subject_match_field", "subject_preprocessing", "subject_source", "subject_source_version",
+    "subject_type",
 ];
 
 /// Slots whose values are entity references (CURIEs) rather than literals.
@@ -175,40 +189,13 @@ pub fn slot_predicate(slot: &str) -> String {
     }
 }
 
-/// Whether a slot's RDF object is a resource rather than a literal.
-pub fn is_uri_valued(slot: &str) -> bool {
-    is_entity_reference(slot) || URI_SLOTS.contains(&slot)
-}
-
 /// The slots whose range is a number. A missing cell of one of these is no value
 /// rather than the empty string, which is what puts it last in a row sort.
 pub const NUMERIC_SLOTS: &[&str] =
-    &["confidence", "similarity_score", "mapping_set_confidence", "registry_confidence"];
+    &["confidence", "reviewer_agreement", "similarity_score", "mapping_set_confidence", "registry_confidence"];
 
 /// Identity/key columns used by `remove`, `dedupe`, merge de-duplication.
 pub const KEY_FEATURES: &[&str] = &["subject_id", "predicate_id", "object_id", "predicate_modifier"];
-
-/// Inverse-predicate map: how `invert` rewrites the predicate when subject and
-/// object are swapped.
-pub const INVERSE_PREDICATE_MAP: &[(&str, &str)] = &[
-    ("skos:closeMatch", "skos:closeMatch"),
-    ("skos:relatedMatch", "skos:relatedMatch"),
-    ("skos:exactMatch", "skos:exactMatch"),
-    ("skos:narrowMatch", "skos:broadMatch"),
-    ("skos:broadMatch", "skos:narrowMatch"),
-    ("semapv:crossSpeciesExactMatch", "semapv:crossSpeciesExactMatch"),
-    // NOT `semapv:crossSpeciesCloseMatch`: it has no declared inverse, and a
-    // mapping that cannot be inverted is DROPPED rather than passed through
-    // unchanged. Treating it as self-inverse kept two rows in UBERON's
-    // `uberon.sssom.tsv` that the reference does not have — the only two
-    // close-matches FBbt asserts, against 354 exact-matches that all survive.
-    ("semapv:crossSpeciesNarrowMatch", "semapv:crossSpeciesBroadMatch"),
-    ("semapv:crossSpeciesBroadMatch", "semapv:crossSpeciesNarrowMatch"),
-    ("owl:equivalentClass", "owl:equivalentClass"),
-    ("owl:sameAs", "owl:sameAs"),
-    ("rdfs:subClassOf", "sssom:superClassOf"),
-    ("sssom:superClassOf", "rdfs:subClassOf"),
-];
 
 /// subject↔object column swap used by `invert`.
 pub fn invert_column_name(col: &str) -> Option<&'static str> {
@@ -239,6 +226,10 @@ pub fn is_propagatable(slot: &str) -> bool {
 pub fn is_multivalued(slot: &str) -> bool {
     MULTIVALUED_SLOTS.contains(&slot)
 }
+/// Whether `mapping` denies the relation it names.
+pub fn is_negated(mapping: &Mapping) -> bool {
+    mapping.get("predicate_modifier").is_some_and(|modifier| modifier == "Not")
+}
 pub fn is_entity_reference(slot: &str) -> bool {
     ENTITY_REFERENCE_SLOTS.contains(&slot)
 }
@@ -254,6 +245,8 @@ pub struct MappingSet {
     pub curie_map: BTreeMap<String, String>,
     /// Mapping-set-level metadata slots (everything except `curie_map`/`mappings`).
     pub metadata: BTreeMap<String, serde_yaml::Value>,
+    /// The metadata slots whose text is a date and was given as one, not in quotes.
+    pub dates: std::collections::BTreeSet<String>,
     /// Column order as it should be serialized.
     pub columns: Vec<String>,
     /// The mapping records.
@@ -298,22 +291,6 @@ impl MappingSet {
         self.columns = cols;
     }
 
-    /// Order columns canonically: mapping-level schema order first, then any
-    /// extension columns alphabetically.
-    pub fn sort_columns(&mut self) {
-        let present: std::collections::BTreeSet<String> = self.columns.iter().cloned().collect();
-        let mut cols: Vec<String> = MAPPING_COLUMN_ORDER
-            .iter()
-            .filter(|s| present.contains(**s))
-            .map(|s| s.to_string())
-            .collect();
-        let mut extras: Vec<String> =
-            present.iter().filter(|c| !SLOT_ORDER.contains(&c.as_str())).cloned().collect();
-        extras.sort();
-        cols.extend(extras);
-        self.columns = cols;
-    }
-
     /// Sort records ascending by every column in current column order, so a
     /// re-serialized set is byte-stable regardless of the order it was read in.
     pub fn sort_rows(&mut self) {
@@ -344,29 +321,31 @@ impl MappingSet {
         });
     }
 
-    /// Push propagatable set-metadata slots down into every record, only when no
-    /// record already carries that slot (spec-compliant `propagate()`).
+    /// Move each propagatable slot of the set's metadata down into every record, as a
+    /// new last column, unless some record speaks for itself. A set without records
+    /// keeps its metadata: there is nothing else to say it.
     pub fn propagate(&mut self) {
-        let mut propagated = Vec::new();
+        if self.mappings.is_empty() {
+            return;
+        }
         for &slot in PROPAGATABLE_SLOTS {
-            let Some(val) = self.metadata.get(slot) else { continue };
-            // Only propagate if no record already has the slot.
             if self.mappings.iter().any(|m| m.contains_key(slot)) {
                 continue;
             }
-            let cell = value_to_cell(val);
+            let Some(value) = self.metadata.remove(slot) else { continue };
+            self.dates.remove(slot);
+            let cell = value_to_cell(&value);
             for m in &mut self.mappings {
                 m.insert(slot.to_string(), cell.clone());
             }
-            propagated.push(slot.to_string());
-        }
-        if !propagated.is_empty() {
-            self.recompute_columns();
+            if !self.columns.iter().any(|c| c == slot) {
+                self.columns.push(slot.to_string());
+            }
         }
     }
 
     /// Lift propagatable columns whose value is identical across all records up to
-    /// the set metadata, dropping the column (spec-compliant `condense()`).
+    /// the set metadata, dropping the column. The other columns keep their order.
     pub fn condense(&mut self) {
         if self.mappings.is_empty() {
             return;
@@ -376,10 +355,9 @@ impl MappingSet {
             if !self.columns.iter().any(|c| c == slot) {
                 continue;
             }
-            // All records must share one identical value.
-            let mut iter = self.mappings.iter().map(|m| m.get(slot).cloned().unwrap_or_default());
-            let first = iter.next().unwrap_or_default();
-            if !iter.all(|v| v == first) {
+            // All records must share one identical value, and have one.
+            let Some(first) = self.mappings[0].get(slot).cloned() else { continue };
+            if self.mappings.iter().any(|m| m.get(slot) != Some(&first)) {
                 continue;
             }
             let new_val = cell_to_value(slot, &first);
@@ -397,103 +375,7 @@ impl MappingSet {
                 m.remove(slot);
             }
         }
-        if !condensed.is_empty() {
-            self.recompute_columns();
-        }
-    }
-
-    /// Infer and set the `mapping_cardinality` slot on every record (SSSOM 1.1).
-    ///
-    /// For each mapping `(s, p, o)`, the subject side is `1` when `s` maps to a
-    /// single distinct object across the set and `n` otherwise; the object side is
-    /// `1` when `o` is mapped from a single distinct subject and `n` otherwise,
-    /// giving `1:1`/`1:n`/`n:1`/`n:n`. A `sssom:NoTermFound` object yields `1:0`, a
-    /// `NoTermFound` subject `0:1`, both `0:0`; such records are excluded from the
-    /// distinct counts of the others. The subject/object of a literal mapping is
-    /// keyed by its label. Matches the SSSOM spec's cardinality algorithm.
-    pub fn set_mapping_cardinality(&mut self) {
-        use std::collections::BTreeSet;
-        // Key a side by its label for literal mappings, else by its id.
-        let side_key = |m: &Mapping, id: &str, label: &str, ty: &str| -> Option<String> {
-            match m.get(ty).map(String::as_str) {
-                Some(conformance::RDFS_LITERAL) => m.get(label).cloned(),
-                _ => m.get(id).cloned(),
-            }
-        };
-        let no_term = |v: Option<&String>| -> bool {
-            v.map(|s| s == conformance::NO_TERM_FOUND || s.ends_with("#NoTermFound")).unwrap_or(false)
-        };
-        // `cardinality_scope` (1.1, propagatable, multivalued) lists slots whose
-        // equal values define a scope; counts are computed within each scope.
-        // Absent ⇒ a single scope spanning the whole set.
-        let scope_slots: Vec<String> = self
-            .metadata
-            .get("cardinality_scope")
-            .map(|v| flatten_value(v))
-            .unwrap_or_default();
-        let scope_key = |m: &Mapping| -> String {
-            scope_slots
-                .iter()
-                .map(|s| m.get(s).cloned().unwrap_or_default())
-                .collect::<Vec<_>>()
-                .join("\u{1f}")
-        };
-        // Side counts are keyed by (scope, side value).
-        let mut subj_objs: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
-        let mut obj_subjs: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
-        for m in &self.mappings {
-            // NoTermFound records don't participate in others' counts.
-            if no_term(m.get("subject_id")) || no_term(m.get("object_id")) {
-                continue;
-            }
-            let (Some(s), Some(o)) = (
-                side_key(m, "subject_id", "subject_label", "subject_type"),
-                side_key(m, "object_id", "object_label", "object_type"),
-            ) else {
-                continue;
-            };
-            let scope = scope_key(m);
-            subj_objs.entry((scope.clone(), s.clone())).or_default().insert(o.clone());
-            obj_subjs.entry((scope, o)).or_default().insert(s);
-        }
-        let card: Vec<Option<String>> = self
-            .mappings
-            .iter()
-            .map(|m| {
-                let subj_missing = no_term(m.get("subject_id"));
-                let obj_missing = no_term(m.get("object_id"));
-                if subj_missing || obj_missing {
-                    let ss = if subj_missing { "0" } else { "1" };
-                    let os = if obj_missing { "0" } else { "1" };
-                    return Some(format!("{ss}:{os}"));
-                }
-                let s = side_key(m, "subject_id", "subject_label", "subject_type")?;
-                let o = side_key(m, "object_id", "object_label", "object_type")?;
-                let scope = scope_key(m);
-                // `mapping_cardinality` reads SUBJECT-SIDE:OBJECT-SIDE, where the
-                // subject side counts how many SUBJECTS share this object and the
-                // object side how many OBJECTS this subject has. So a set where 25
-                // species-specific stages all map to one UBERON stage is `n:1`.
-                //
-                // Emitting the two the other way round inverted every non-1:1
-                // mapping. UBERON's `!cardinality==*:1 -> stop()` — whose comment
-                // is "ignore any mapping where the same foreign term is mapped to
-                // more than one UBERON class", i.e. exclude a subject with several
-                // objects — then dropped 266 of `sslso.sssom.tsv`'s 269 mappings
-                // that ROBOT keeps.
-                let objs_per_subj =
-                    if subj_objs.get(&(scope.clone(), s)).map(|x| x.len()).unwrap_or(0) > 1 { "n" } else { "1" };
-                let subjs_per_obj =
-                    if obj_subjs.get(&(scope, o)).map(|x| x.len()).unwrap_or(0) > 1 { "n" } else { "1" };
-                Some(format!("{subjs_per_obj}:{objs_per_subj}"))
-            })
-            .collect();
-        for (m, c) in self.mappings.iter_mut().zip(card) {
-            if let Some(c) = c {
-                m.insert("mapping_cardinality".to_string(), c);
-            }
-        }
-        self.recompute_columns();
+        self.columns.retain(|c| !condensed.contains(c));
     }
 
     /// Rewrite the set into **canonical SSSOM/TSV** form (spec §"Canonical
@@ -542,7 +424,7 @@ impl MappingSet {
     /// record slot with no column — a `mapping_tool_id`, say — is not in the
     /// output, so declaring its prefix leaves the reader a binding nothing
     /// resolves against.
-    pub fn prune_curie_map(&mut self) {
+    fn prune_curie_map(&mut self) {
         let used = self.prefixes_used_written();
         self.curie_map
             .retain(|p, _| used.contains(p) && BUILTIN_PREFIXES.iter().all(|(b, _)| b != p));
@@ -589,57 +471,6 @@ impl MappingSet {
         }
         out
     }
-
-    /// Infer the SSSOM version this set requires from its content: `"1.1"` if it
-    /// uses any post-1.0 feature (a 1.1-only slot, the `composed entity
-    /// expression` entity type, a `0:0` cardinality, or a MappingSet-level
-    /// `similarity_measure`/`curation_rule`/`curation_rule_text`), else `"1.0"`.
-    pub fn infer_version(&self) -> &'static str {
-        conformance::infer_version(self)
-    }
-
-    /// Drop everything the set's DECLARED version does not define.
-    ///
-    /// A set is read at the version it says it is, and one that declares no
-    /// `sssom_version` is a 1.0 set. So a 1.0 set carrying a
-    /// `mapping_set_confidence` — a slot 1.1 introduced — does not have one: the
-    /// header line is not a value the set holds, it is a line a 1.0 reader has no
-    /// slot for. Reading it anyway would let a set claim a feature its own
-    /// version never defined, and would then declare 1.1 on the way out, turning
-    /// an undeclared input into a 1.1 output.
-    pub fn restrict_to_declared_version(&mut self) {
-        let declared = self
-            .metadata
-            .get("sssom_version")
-            .and_then(|v| v.as_str().map(str::to_string))
-            .unwrap_or_else(|| conformance::SSSOM_VERSION_1_0.to_string());
-        if declared.as_str() >= conformance::SSSOM_VERSION_1_1 {
-            return;
-        }
-        self.metadata.retain(|k, _| !conformance::is_slot_added_1_1(k));
-        for m in &mut self.mappings {
-            m.retain(|k, _| !conformance::is_record_slot_added_1_1(k));
-        }
-        self.recompute_columns();
-    }
-
-    /// Declare `sssom_version` when the set AS WRITTEN uses 1.1 features.
-    ///
-    /// The question the writer asks is not the one [`Self::infer_version`]
-    /// answers. That reports what the data uses, which is what validation needs;
-    /// this reports what the serialized table uses. The two part company because
-    /// no 1.1 slot has a mapping-level column: a record may carry a
-    /// `reviewer_agreement`, but nothing in the written table does, so declaring
-    /// the table 1.1 on its account describes bytes that were never emitted.
-    pub fn enforce_version(&mut self) {
-        if conformance::written_version(self) == conformance::SSSOM_VERSION_1_1 {
-            self.metadata.insert(
-                "sssom_version".to_string(),
-                serde_yaml::Value::String(conformance::SSSOM_VERSION_1_1.to_string()),
-            );
-        }
-    }
-
     /// The effective prefix map: built-ins overlaid by the declared `curie_map`.
     pub fn effective_prefixes(&self) -> BTreeMap<String, String> {
         let mut m: BTreeMap<String, String> =
@@ -851,99 +682,12 @@ mod tests {
     }
 
     #[test]
-    fn cardinality_classifies_each_side() {
-        let mut ms = MappingSet::new();
-        ms.mappings = vec![
-            rec(&[("subject_id", "A"), ("object_id", "X")]),
-            rec(&[("subject_id", "A"), ("object_id", "Y")]),
-            rec(&[("subject_id", "B"), ("object_id", "X")]),
-        ];
-        ms.set_mapping_cardinality();
-        // Read SUBJECTS-sharing-this-object : OBJECTS-of-this-subject.
-        // A→{X,Y}; X←{A,B}; Y←{A}; B→{X}.
-        assert_eq!(ms.mappings[0]["mapping_cardinality"], "n:n"); // A→X: X has 2 subjects, A has 2 objects
-        assert_eq!(ms.mappings[1]["mapping_cardinality"], "1:n"); // A→Y: Y has 1 subject,  A has 2 objects
-        assert_eq!(ms.mappings[2]["mapping_cardinality"], "n:1"); // B→X: X has 2 subjects, B has 1 object
-    }
-
-    #[test]
-    fn cardinality_respects_scope() {
-        // Same subject A maps to X and Y, but under different predicates. With a
-        // cardinality_scope of predicate_id, each scope sees A→one object (1:1).
-        let mut ms = MappingSet::new();
-        ms.metadata.insert(
-            "cardinality_scope".into(),
-            serde_yaml::Value::Sequence(vec![serde_yaml::Value::String("predicate_id".into())]),
-        );
-        ms.mappings = vec![
-            rec(&[("subject_id", "A"), ("predicate_id", "skos:exactMatch"), ("object_id", "X")]),
-            rec(&[("subject_id", "A"), ("predicate_id", "skos:broadMatch"), ("object_id", "Y")]),
-        ];
-        ms.set_mapping_cardinality();
-        assert_eq!(ms.mappings[0]["mapping_cardinality"], "1:1");
-        assert_eq!(ms.mappings[1]["mapping_cardinality"], "1:1");
-        // Without the scope, A maps to two objects, and X has one subject → 1:n.
-        ms.metadata.remove("cardinality_scope");
-        ms.set_mapping_cardinality();
-        assert_eq!(ms.mappings[0]["mapping_cardinality"], "1:n");
-    }
-
-    #[test]
-    fn cardinality_handles_no_term_found() {
-        let mut ms = MappingSet::new();
-        ms.mappings = vec![
-            rec(&[("subject_id", "C"), ("object_id", "sssom:NoTermFound")]),
-            rec(&[("subject_id", "sssom:NoTermFound"), ("object_id", "D")]),
-        ];
-        ms.set_mapping_cardinality();
-        assert_eq!(ms.mappings[0]["mapping_cardinality"], "1:0");
-        assert_eq!(ms.mappings[1]["mapping_cardinality"], "0:1");
-    }
-
-    #[test]
     fn version_inference_detects_1_1_features() {
         let mut ms = MappingSet::new();
         ms.mappings = vec![rec(&[("subject_id", "A"), ("object_id", "X")])];
-        assert_eq!(ms.infer_version(), "1.0");
-        // record_id was added in 1.1, and the DATA now uses it.
+        assert_eq!(conformance::infer_version(&ms), "1.0");
+        // record_id was added in 1.1, and the set now uses it.
         ms.mappings[0].insert("record_id".into(), "urn:x:1".into());
-        assert_eq!(ms.infer_version(), "1.1");
-        // The written table does not. No 1.1 slot has a mapping-level column, so
-        // serializing this set emits nothing that needs 1.1, and it must not
-        // claim a version its bytes do not use.
-        ms.enforce_version();
-        assert!(!ms.metadata.contains_key("sssom_version"));
-        // A set-level 1.1 slot IS written, and that one does claim it.
-        ms.metadata
-            .insert("mapping_set_confidence".into(), serde_yaml::Value::String("0.9".into()));
-        ms.enforce_version();
-        assert_eq!(value_to_cell(&ms.metadata["sssom_version"]), "1.1");
-    }
-
-    #[test]
-    fn a_set_is_read_at_the_version_it_declares() {
-        let mut ms = MappingSet::new();
-        ms.mappings = vec![rec(&[("subject_id", "A"), ("object_id", "X")])];
-        ms.mappings[0].insert("record_id".into(), "urn:x:1".into());
-        ms.metadata
-            .insert("mapping_set_confidence".into(), serde_yaml::Value::String("0.9".into()));
-        // Declaring no version makes it a 1.0 set, and a 1.0 set has neither slot.
-        ms.restrict_to_declared_version();
-        assert!(!ms.mappings[0].contains_key("record_id"));
-        assert!(!ms.metadata.contains_key("mapping_set_confidence"));
-
-        // Declaring 1.1 keeps both.
-        let mut declared = MappingSet::new();
-        declared.mappings = vec![rec(&[("subject_id", "A"), ("object_id", "X")])];
-        declared.mappings[0].insert("record_id".into(), "urn:x:1".into());
-        declared
-            .metadata
-            .insert("sssom_version".into(), serde_yaml::Value::String("1.1".into()));
-        declared
-            .metadata
-            .insert("mapping_set_confidence".into(), serde_yaml::Value::String("0.9".into()));
-        declared.restrict_to_declared_version();
-        assert!(declared.mappings[0].contains_key("record_id"));
-        assert!(declared.metadata.contains_key("mapping_set_confidence"));
+        assert_eq!(conformance::infer_version(&ms), "1.1");
     }
 }

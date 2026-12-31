@@ -1,0 +1,131 @@
+@prefix : <http://purl.obolibrary.org/obo/literals.owl#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xml: <http://www.w3.org/XML/1998/namespace> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@base <http://purl.obolibrary.org/obo/literals.owl> .
+
+<http://purl.obolibrary.org/obo/literals.owl> rdf:type owl:Ontology ;
+                                               <http://purl.obolibrary.org/obo/q> "a"^^xsd:anyURI ,
+                                                                                  "b" ,
+                                                                                  "b"@en ,
+                                                                                  "c"^^xsd:string .
+
+#################################################################
+#    Annotation properties
+#################################################################
+
+###  http://purl.obolibrary.org/obo/q
+<http://purl.obolibrary.org/obo/q> rdf:type owl:AnnotationProperty .
+
+
+#################################################################
+#    Object Properties
+#################################################################
+
+###  http://purl.obolibrary.org/obo/p
+<http://purl.obolibrary.org/obo/p> rdf:type owl:ObjectProperty .
+
+
+#################################################################
+#    Data properties
+#################################################################
+
+###  http://purl.obolibrary.org/obo/d
+<http://purl.obolibrary.org/obo/d> rdf:type owl:DatatypeProperty .
+
+
+#################################################################
+#    Classes
+#################################################################
+
+###  http://purl.obolibrary.org/obo/X_1
+<http://purl.obolibrary.org/obo/X_1> rdf:type owl:Class ;
+                                     rdfs:subClassOf [ rdf:type owl:Restriction ;
+                                                       owl:onProperty <http://purl.obolibrary.org/obo/d> ;
+                                                       owl:hasValue 1
+                                                     ] ,
+                                                     [ rdf:type owl:Restriction ;
+                                                       owl:onProperty <http://purl.obolibrary.org/obo/d> ;
+                                                       owl:hasValue "u"
+                                                     ] ,
+                                                     [ rdf:type owl:Restriction ;
+                                                       owl:onProperty <http://purl.obolibrary.org/obo/d> ;
+                                                       owl:hasValue "v"^^xsd:string
+                                                     ] ;
+                                     <http://purl.obolibrary.org/obo/q> 10 ,
+                                                                        9 ,
+                                                                        "a" ,
+                                                                        "a b"^^xsd:string ,
+                                                                        "b"@en ,
+                                                                        "b"^^xsd:anyURI ,
+                                                                        "say \"hi\" \\ there"^^xsd:string ;
+                                     rdfs:label "plain" .
+
+
+###  http://purl.obolibrary.org/obo/X_2
+<http://purl.obolibrary.org/obo/X_2> rdf:type owl:Class ;
+                                     rdfs:subClassOf [ rdf:type owl:Restriction ;
+                                                       owl:onProperty <http://purl.obolibrary.org/obo/d> ;
+                                                       owl:someValuesFrom [ rdf:type rdfs:Datatype ;
+                                                                            owl:oneOf [ rdf:type rdf:List ;
+                                                                                        rdf:first "a" ;
+                                                                                        rdf:rest [ rdf:type rdf:List ;
+                                                                                                   rdf:first "b"^^xsd:string ;
+                                                                                                   rdf:rest [ rdf:type rdf:List ;
+                                                                                                              rdf:first "c"@en ;
+                                                                                                              rdf:rest rdf:nil
+                                                                                                            ]
+                                                                                                 ]
+                                                                                      ]
+                                                                          ]
+                                                     ] ;
+                                     <http://purl.obolibrary.org/obo/q> "both" ;
+                                     rdfs:label "typed"^^xsd:string .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://purl.obolibrary.org/obo/X_2> ;
+   owl:annotatedProperty <http://purl.obolibrary.org/obo/q> ;
+   owl:annotatedTarget "both" ;
+   <http://purl.obolibrary.org/obo/q> "z"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://purl.obolibrary.org/obo/X_2> ;
+   owl:annotatedProperty <http://purl.obolibrary.org/obo/q> ;
+   owl:annotatedTarget "both" ;
+   <http://purl.obolibrary.org/obo/q> "y"^^xsd:string ,
+                                      "z"
+ ] .
+
+
+#################################################################
+#    Individuals
+#################################################################
+
+###  http://purl.obolibrary.org/obo/i
+<http://purl.obolibrary.org/obo/i> rdf:type owl:NamedIndividual ;
+                                   <http://purl.obolibrary.org/obo/d> "fact" ,
+                                                                      "stated"^^xsd:string .
+
+
+#################################################################
+#    General axioms
+#################################################################
+
+[ rdf:type owl:Axiom ;
+  owl:annotatedSource [ rdf:type owl:Restriction ;
+                        owl:onProperty <http://purl.obolibrary.org/obo/p> ;
+                        owl:someValuesFrom <http://purl.obolibrary.org/obo/X_1> ;
+                        rdfs:subClassOf <http://purl.obolibrary.org/obo/X_2>
+                      ] ;
+  owl:annotatedProperty rdfs:subClassOf ;
+  owl:annotatedTarget <http://purl.obolibrary.org/obo/X_2> ;
+  rdfs:comment "a"^^xsd:anyURI ,
+               "plain" ,
+               "typed"^^xsd:string
+] .
+
+
+###  Generated by the OWL API (version 4.5.6) https://github.com/owlcs/owlapi

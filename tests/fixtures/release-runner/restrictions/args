@@ -1,0 +1,6 @@
+--reasoner
+hermit
+tiny-edit.owl
+--no-subsets
+--relaxed
+--simple

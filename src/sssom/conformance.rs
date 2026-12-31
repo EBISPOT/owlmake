@@ -40,7 +40,8 @@ pub const PREDICATE_MODIFIERS: &[&str] = &["Not"];
 /// `mapping_cardinality_enum` (incl. the NoTermFound `1:0`/`0:1`/`0:0` cases).
 pub const MAPPING_CARDINALITIES: &[&str] = &["1:1", "1:n", "n:1", "n:n", "1:0", "0:1", "0:0"];
 
-/// Permissible `mapping_justification` values (semapv terms).
+/// Permissible `mapping_justification` values (semapv terms), those the first version of
+/// the schema has before the ones 1.1 added ([`JUSTIFICATIONS_OF_1_0`]).
 pub const MAPPING_JUSTIFICATIONS: &[&str] = &[
     "semapv:LexicalMatching",
     "semapv:LogicalReasoning",
@@ -56,6 +57,18 @@ pub const MAPPING_JUSTIFICATIONS: &[&str] = &[
     "semapv:InstanceBasedMatching",
     "semapv:BackgroundKnowledgeBasedMatching",
 ];
+
+/// How many of [`MAPPING_JUSTIFICATIONS`] the first version of the schema has, which is the
+/// one of ODK 1.6: a set of a build that writes as it is refused with any other.
+const JUSTIFICATIONS_OF_1_0: usize = 9;
+
+/// The justifications a mapping may have in the release this process writes as.
+fn justifications() -> &'static [&'static str] {
+    match crate::emulation::Behaviour::SetSchemaOf1_6.is_reproduced() {
+        true => &MAPPING_JUSTIFICATIONS[..JUSTIFICATIONS_OF_1_0],
+        false => MAPPING_JUSTIFICATIONS,
+    }
+}
 
 /// Slots whose presence (on a mapping or the set) was added in 1.1 and therefore
 /// forces `sssom_version = 1.1`.
@@ -93,51 +106,6 @@ pub fn infer_version(ms: &MappingSet) -> &'static str {
             .iter()
             .any(|t| m.get(*t).map(|v| v == COMPOSED_ENTITY).unwrap_or(false))
             || m.get("mapping_cardinality").map(|v| v == "0:0").unwrap_or(false)
-    });
-    if record_1_1 || meta_1_1 || value_1_1 {
-        SSSOM_VERSION_1_1
-    } else {
-        SSSOM_VERSION_1_0
-    }
-}
-
-/// True when 1.1 introduced `slot` anywhere — at set level or on a record.
-pub fn is_slot_added_1_1(slot: &str) -> bool {
-    SLOTS_ADDED_1_1.contains(&slot) || SET_SLOTS_ADDED_1_1.contains(&slot)
-}
-
-/// True when 1.1 introduced `slot` ON A RECORD. The set-level additions are not
-/// among these: `curation_rule` and its siblings were already record slots in
-/// 1.0, and only their set-level spelling is new.
-pub fn is_record_slot_added_1_1(slot: &str) -> bool {
-    SLOTS_ADDED_1_1.contains(&slot)
-}
-
-/// True when `slot` reaches the written table: a mapping-level column, or an
-/// extension, which the schema does not describe and so cannot exclude.
-fn is_written_slot(slot: &str) -> bool {
-    super::MAPPING_COLUMN_ORDER.contains(&slot) || !SLOT_ORDER.contains(&slot)
-}
-
-/// The version the set declares once serialized — 1.1 only where a 1.1 feature
-/// survives into the written bytes.
-///
-/// Set-level slots are written as they stand, so they count as [`infer_version`]
-/// counts them. Record slots count only when they have a column; of the entity
-/// types that mark a composed expression, `predicate_type` has none, so only the
-/// subject's and the object's can be seen in a table.
-pub fn written_version(ms: &MappingSet) -> &'static str {
-    let meta_1_1 = ms
-        .metadata
-        .keys()
-        .any(|k| SLOTS_ADDED_1_1.contains(&k.as_str()) || SET_SLOTS_ADDED_1_1.contains(&k.as_str()));
-    let record_1_1 = ms.mappings.iter().any(|m| {
-        m.keys().any(|k| SLOTS_ADDED_1_1.contains(&k.as_str()) && is_written_slot(k))
-    });
-    let value_1_1 = ms.mappings.iter().any(|m| {
-        ["subject_type", "object_type"]
-            .iter()
-            .any(|t| m.get(*t).map(|v| v == COMPOSED_ENTITY).unwrap_or(false))
     });
     if record_1_1 || meta_1_1 || value_1_1 {
         SSSOM_VERSION_1_1
@@ -298,11 +266,11 @@ fn enums(ms: &MappingSet, e: &mut Vec<String>) {
             check(e, &loc, "mapping_cardinality", v, MAPPING_CARDINALITIES);
         }
         if let Some(v) = m.get("mapping_justification") {
-            check(e, &loc, "mapping_justification", v, MAPPING_JUSTIFICATIONS);
+            check(e, &loc, "mapping_justification", v, justifications());
         }
     }
     if let Some(v) = ms.metadata.get("mapping_justification").map(super::value_to_cell) {
-        check(e, "metadata", "mapping_justification", &v, MAPPING_JUSTIFICATIONS);
+        check(e, "metadata", "mapping_justification", &v, justifications());
     }
 }
 
@@ -598,18 +566,8 @@ mod tests {
         ms.mappings[0].insert("predicate_type".into(), "owl object property".into());
         // Uses predicate_type (1.1) without declaring the version.
         assert!(validate(&ms).iter().any(|e| e.contains("1.1")));
-        // Declaring the version settles it. `enforce_version` will NOT, because
-        // `predicate_type` has no column: what the set holds uses 1.1, what the
-        // table would say does not, and the writer speaks for the table.
+        // Declaring the version settles it.
         ms.metadata.insert("sssom_version".into(), serde_yaml::Value::String("1.1".into()));
         assert!(!validate(&ms).iter().any(|e| e.contains("1.1 features")));
-
-        // The other way to settle it is to read the set at the version it
-        // declares — undeclared means 1.0, and a 1.0 set has no predicate_type.
-        let mut undeclared = clean();
-        undeclared.mappings[0].insert("predicate_type".into(), "owl object property".into());
-        undeclared.restrict_to_declared_version();
-        assert!(!undeclared.mappings[0].contains_key("predicate_type"));
-        assert!(!validate(&undeclared).iter().any(|e| e.contains("1.1 features")));
     }
 }

@@ -1,0 +1,4 @@
+checked data/a.tsv
+checked data/b.tsv
+checked data/c.tsv
+checked rules.txt

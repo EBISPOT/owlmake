@@ -1,0 +1,8 @@
+pattern_name: lone
+pattern_iri: http://example.org/lone.yaml
+description: A pattern no table uses.
+classes: {quality: "PATO:0000001"}
+relations: {inheres in: "RO:0000052"}
+vars: {bearer: "'quality'"}
+name: {text: "quality of %s", vars: [bearer]}
+equivalentTo: {text: "'quality' and ('inheres in' some %s)", vars: [bearer]}

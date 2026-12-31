@@ -1,0 +1,2 @@
+exit 0
+robot merge  -i t-edit.ofn  -i components/made.owl -o t.owl

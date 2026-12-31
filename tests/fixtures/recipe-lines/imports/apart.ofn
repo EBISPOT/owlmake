@@ -1,0 +1,5 @@
+Prefix(:=<http://e.org/x#>)
+Ontology(<http://e.org/apart.ofn>
+Declaration(Class(:B)) Declaration(Class(:C))
+DisjointClasses(:B :C)
+)

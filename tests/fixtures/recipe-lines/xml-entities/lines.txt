@@ -1,0 +1,17 @@
+x1.owl	--xml-entities convert -i edit.ofn -o x1.owl
+x2.owl	convert -i more.ofn --xml-entities -o x2.owl
+x3.owl	convert -x -i loose.owl -o x3.owl
+x4.owl	annotate --xml-entities -i more.ofn -a rdfs:comment x convert -o x4.owl
+x5.owl	annotate -i more.ofn -a rdfs:comment x convert --xml-entities -o x5.owl
+x6.owl	annotate --xml-entities -i more.ofn -a rdfs:comment x -o x6.a.owl convert -o x6.owl
+x7.owl	--add-prefix "exx: http://example.org/more/" --xml-entities convert -i edit.ofn -o x7.owl
+x8.ofn	--xml-entities convert -i more.ofn -o x8.ofn
+x9.ttl	--xml-entities convert -i more.ofn -o x9.ttl
+x10.owx	--xml-entities convert -i more.ofn -o x10.owx
+x11.owl	--xml-entities template --template t.csv --prefix "ex: http://example.org/" -o x11.owl
+x12.owl	-x query -i more.ofn --update up.ru -o x12.owl
+x13.owl	-x reason -i more.ofn -r ELK -o x13.owl
+x14.owl	-x convert -i odd.ofn -o x14.owl
+x15.owl	-x convert -i pfx.ofn -o x15.owl
+x16.owl	--strict -x convert -i more.ofn -o x16.owl
+x17.owl	-x convert -i edge.ofn -o x17.owl

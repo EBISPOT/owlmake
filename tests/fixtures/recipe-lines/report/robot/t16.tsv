@@ -1,0 +1,56 @@
+metric	metric_value	metric_type
+abox_axiom_count	0	single_value
+abox_axiom_count_incl	0	single_value
+annotation_property_count	0	single_value
+annotation_property_count_incl	0	single_value
+axiom_count	1	single_value
+axiom_count_incl	1	single_value
+axiom_type_count	Declaration 1	map_value
+axiom_type_count_incl	Declaration 1	map_value
+axiom_types	Declaration	list_value
+axiom_types_incl	Declaration	list_value
+class_count	1	single_value
+class_count_incl	1	single_value
+class_expression_count	Class 1	map_value
+class_expression_count_incl	Class 1	map_value
+curie_map	GO http://purl.obolibrary.org/obo/GO_	map_value
+dataproperty_count	0	single_value
+dataproperty_count_incl	0	single_value
+datatypes_count	0	single_value
+datatypes_count_incl	0	single_value
+dt_builtin_count	0	single_value
+dt_builtin_count_incl	0	single_value
+dt_notbuiltin_count	0	single_value
+dt_notbuiltin_count_incl	0	single_value
+expressivity		single_value
+expressivity_incl		single_value
+individual_count	0	single_value
+individual_count_incl	0	single_value
+logical_axiom_count	0	single_value
+logical_axiom_count_incl	0	single_value
+namespace_axiom_count	GO 1	map_value
+namespace_axiom_count_incl	GO 1	map_value
+namespace_entity_count	GO 1	map_value
+namespace_entity_count_incl	GO 1	map_value
+obj_property_count	0	single_value
+obj_property_count_incl	0	single_value
+ontology_anno_count	0	single_value
+ontology_iri	http://e.org/full.owl	single_value
+ontology_version_iri	no.iri	single_value
+owl2	true	single_value
+owl2_dl	true	single_value
+owl2_el	true	single_value
+owl2_ql	true	single_value
+owl2_rl	true	single_value
+rbox_axiom_count	0	single_value
+rbox_axiom_count_incl	0	single_value
+rdfs	true	single_value
+rule_count	0	single_value
+rule_count_incl	0	single_value
+signature_entity_count	1	single_value
+signature_entity_count_incl	1	single_value
+syntax	RDF/XML Syntax	single_value
+tbox_axiom_count	0	single_value
+tbox_axiom_count_incl	0	single_value
+tboxrbox_axiom_count	0	single_value
+tboxrbox_axiom_count_incl	0	single_value

@@ -1,0 +1,32 @@
+exit 0
+make kept.txt
+cat a.ofn > got.txt
+echo made got.txt >> runs.txt
+cat got.txt > mirror/a.owl
+echo made mirror/a.owl >> runs.txt
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+cat imports/a_import.owl > kept.txt
+echo made kept.txt >> runs.txt
+rm mirror/a.owl
+echo "# got.txt is gone and its source is newer" >> runs.txt
+touch -d '1 minute ago' imports/a_import.owl kept.txt
+rm got.txt
+make -W imports/a_import.owl kept.txt
+cat a.ofn > got.txt
+echo made got.txt >> runs.txt
+cat imports/a_import.owl > kept.txt
+echo made kept.txt >> runs.txt
+echo "# the module is not taken as new" >> runs.txt
+make kept.txt
+cat a.ofn > got.txt
+echo made got.txt >> runs.txt
+cat got.txt > mirror/a.owl
+echo made mirror/a.owl >> runs.txt
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+cat imports/a_import.owl > kept.txt
+echo made kept.txt >> runs.txt
+rm mirror/a.owl
+ls mirror imports > out.txt
+cat runs.txt >> out.txt

@@ -1,0 +1,5 @@
+[src/one src/two src/three.other] [src/one.in.bak src/two.in.bak src/three.other.bak] [x src/two.in src/three.other]
+[one/% two/% src/three.other] [src/one% src/two% src/three.other] [src/onea,b src/twoa,b src/three.other] [src/one .c src/two .c src/three.other]
+[src/one.o src/two.o src/three.other] [src/one.d src/two.d src/three.other] [src/one.e src/two.e] [src/one.f]
+[] [] [<src/one.h> <src/two.h> <src/three.other>]
+[ann.y] [src/one.in b% src/three.other] [src/one-% src/two-% src/three.other]

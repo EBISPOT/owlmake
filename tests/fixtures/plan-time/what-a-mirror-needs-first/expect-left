@@ -1,0 +1,15 @@
+Makefile
+a.ofn
+cache/d.owl
+imports/a_import.owl
+imports/b_import.owl
+imports/d_import.owl
+logs/prep.txt
+made.ofn
+mirror/a.owl
+mirror/b.owl
+mirror/d.owl
+out.txt
+tmp/mirror-a.owl
+tmp/mirror-b.owl
+x-edit.ofn

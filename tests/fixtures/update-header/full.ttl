@@ -1,0 +1,4 @@
+@prefix : <http://ex/> . @prefix owl: <http://www.w3.org/2002/07/owl#> . @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> . @prefix dc: <http://purl.org/dc/elements/1.1/> .
+<http://ex/o> a owl:Ontology ; owl:versionIRI <http://ex/o/1> ; owl:versionInfo "1" ; owl:priorVersion <http://ex/o/0> .
+<http://ex/o> dc:source "s1" , "s2" ; rdfs:comment "c" ; :p <http://ex/x> . [] a owl:Axiom ; owl:annotatedSource <http://ex/o> ; owl:annotatedProperty rdfs:comment ; owl:annotatedTarget "c" ; :p "why" .
+:A a owl:Class ; rdfs:label "a" . :B a owl:Class ; rdfs:subClassOf :A . dc:source a owl:AnnotationProperty . :p a owl:AnnotationProperty .

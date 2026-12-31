@@ -1,0 +1,17 @@
+--query organ
+--query "'organ'" --ancestors true
+--query '"organ"'
+--query "'liver lobe'" --fill-gaps true
+--query "o'neil"
+--query "'a\\\\b'"
+--query obo:S_1 -a true -f true
+--query "organ and ('part of' some liver)"
+--query liver --query "'body part'"
+--subset slim
+--subset slim --fill-gaps true
+--subset slim --query liver
+--query "liver lobe"
+--query "nothing of the kind"
+--query "S:1 some"
+-r whelk --query "'part of' some liver"
+-r whelk -a true --query "'part of' some liver" --query liver

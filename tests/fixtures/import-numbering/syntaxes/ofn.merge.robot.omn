@@ -1,0 +1,94 @@
+Prefix: ex: <http://example.org/>
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: xml: <http://www.w3.org/XML/1998/namespace>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+Prefix: : <http://example.org/root.owl>
+
+
+
+Ontology: <http://example.org/root.owl>
+
+
+Annotations: 
+    rdfs:seeAlso _:genid2147483656
+
+AnnotationProperty: rdfs:label
+
+    
+AnnotationProperty: rdfs:seeAlso
+
+    
+Datatype: rdf:PlainLiteral
+
+    
+ObjectProperty: ex:op
+
+    
+DataProperty: ex:deepdp
+
+    
+Class: ex:C
+
+    
+Class: ex:D
+
+    SubClassOf: 
+        ex:op some ex:C
+    
+    
+Class: ex:F
+
+    SubClassOf: 
+        ex:op some ex:C
+    
+    
+Individual: _:genid2147483650
+
+    Types: 
+        ex:F
+    
+    Facts:  
+     ex:op  _:genid2147483652
+    
+    
+Individual: _:genid2147483652
+
+    Types: 
+        ex:F
+    
+    
+Individual: _:genid2147483654
+
+    Types: 
+        ex:C
+    
+    
+Individual: _:genid2147483655
+
+    Types: 
+        ex:C
+    
+    
+Individual: _:genid2147483657
+
+    Types: 
+        ex:C
+    
+    
+Individual: _:genid2147483658
+
+    Types: 
+        ex:C
+    
+    Facts:  
+     ex:op  _:genid2147483657
+    
+    
+Individual: _:genid2147483659
+
+    Annotations: 
+        rdfs:label "Import(<http://example.org/no.owl>)"
+    
+    

@@ -1,0 +1,60 @@
+Prefix(:=<http://example.org/a.owl#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/a.owl>
+Annotation(ex:meta "of a")
+Annotation(rdfs:comment "said by both")
+
+Declaration(Class(ex:A))
+Declaration(Class(ex:B))
+Declaration(DataProperty(ex:d))
+Declaration(NamedIndividual(ex:i))
+Declaration(AnnotationProperty(ex:meta))
+Declaration(AnnotationProperty(ex:note))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A (label)
+
+AnnotationAssertion(ex:note ex:A "b of c")
+AnnotationAssertion(ex:note ex:A "tag"@en)
+AnnotationAssertion(ex:note ex:A "z of c")
+AnnotationAssertion(ex:note ex:A "5"^^xsd:integer)
+AnnotationAssertion(Annotation(ex:meta "why") ex:note ex:A "annotated shared")
+AnnotationAssertion(ex:note ex:A "m of a")
+AnnotationAssertion(Annotation(Annotation(ex:meta "deep") ex:meta "nested") ex:note ex:A "nested shared")
+AnnotationAssertion(ex:note ex:A "shared")
+AnnotationAssertion(rdfs:label ex:A "a label too")
+AnnotationAssertion(rdfs:label ex:A "label")
+SubClassOf(ex:A DataHasValue(ex:d "value shared"))
+
+# Class: ex:B (b label)
+
+AnnotationAssertion(rdfs:label ex:B "b label")
+SubClassOf(Annotation(ex:meta "b meta") Annotation(ex:meta "5"^^xsd:integer) ex:B ex:A)
+SubClassOf(ex:B DataSomeValuesFrom(ex:d DataOneOf("one" "two")))
+SubClassOf(ex:B DataHasValue(ex:d "value of c"))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: ex:i (ex:i)
+
+DataPropertyAssertion(ex:d ex:i "b data of c")
+DataPropertyAssertion(ex:d ex:i "data shared")
+DataPropertyAssertion(ex:d ex:i "m data of a")
+
+
+)

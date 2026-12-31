@@ -33,6 +33,7 @@ use horned_owl::model::{
 };
 
 use crate::io::natural_order::NaturalOrder;
+use crate::model::Came;
 
 const MULT: i32 = 31;
 
@@ -183,10 +184,18 @@ fn list_hash(hashes: &[i32]) -> i32 {
 
 pub fn ope_hash(ope: &OPE<RcStr>) -> i32 {
     match ope {
-        OPE::ObjectProperty(p) => tag(P_OBJECT_PROPERTY, &[iri_hash(p.0.as_ref())]),
-        OPE::InverseObjectProperty(p) => {
-            tag(P_OBJ_INVERSE, &[tag(P_OBJECT_PROPERTY, &[iri_hash(p.0.as_ref())])])
-        }
+        OPE::ObjectProperty(p) => role_hash(p.0.as_ref(), false),
+        OPE::InverseObjectProperty(p) => role_hash(p.0.as_ref(), true),
+    }
+}
+
+/// The hash of the object property named `iri`, or of its inverse.
+pub(crate) fn role_hash(iri: &str, inverse: bool) -> i32 {
+    let property = object_property_hash(iri);
+    if inverse {
+        tag(P_OBJ_INVERSE, &[property])
+    } else {
+        property
     }
 }
 
@@ -289,7 +298,7 @@ pub(crate) fn literal_payload_hash(text: &str, datatype: &str) -> i32 {
 /// `OWLLiteralImpl.hashCode()`: `(277*37 + datatype.hash)*37 + payload`, where
 /// a plain/xsd:string/langString literal normalizes its datatype to
 /// `rdf:PlainLiteral` and the payload is [`literal_payload_hash`].
-fn literal_hash(lit: &Literal<RcStr>) -> i32 {
+pub(crate) fn literal_hash(lit: &Literal<RcStr>) -> i32 {
     match lit {
         Literal::Simple { literal } => literal_parts_hash(literal, None, None),
         Literal::Language { literal, lang } => literal_parts_hash(literal, None, Some(lang)),
@@ -339,6 +348,29 @@ pub fn annotation_assertion_hash(
             iri_hash(subject),
             tag(P_ANNOTATION_PROPERTY_ENTITY, &[iri_hash(property)]),
             annotation_value_hash(value),
+            axiom_annotations_hash(anns, order),
+        ],
+    )
+}
+
+/// [`annotation_assertion_hash`] of an assertion as it stands, whose subject may be an
+/// anonymous individual.
+pub fn annotation_assertion_of_hash(
+    aa: &horned_owl::model::AnnotationAssertion<RcStr>,
+    anns: &std::collections::BTreeSet<Annotation<RcStr>>,
+    order: NaturalOrder,
+) -> i32 {
+    use horned_owl::model::AnnotationSubject;
+    let subject = match &aa.subject {
+        AnnotationSubject::IRI(iri) => iri_hash(iri.as_ref()),
+        AnnotationSubject::AnonymousIndividual(a) => java_string_hash(&crate::io::entities::node_id(a.0.as_ref())),
+    };
+    tag(
+        P_ANNOTATION_ASSERTION,
+        &[
+            subject,
+            tag(P_ANNOTATION_PROPERTY_ENTITY, &[iri_hash(aa.ann.ap.0.as_ref())]),
+            annotation_value_hash(&aa.ann.av),
             axiom_annotations_hash(anns, order),
         ],
     )
@@ -544,6 +576,36 @@ pub fn axiom_hash(
     })
 }
 
+/// The hash of any axiom, one about annotations included.
+pub(crate) fn any_axiom_hash(ac: &horned_owl::model::AnnotatedComponent<RcStr>, order: NaturalOrder) -> i32 {
+    use horned_owl::model::{AnnotationSubject, Component as C};
+    let property = |iri: &str| tag(P_ANNOTATION_PROPERTY_ENTITY, &[iri_hash(iri)]);
+    match &ac.component {
+        C::AnnotationAssertion(ax) => {
+            let subject = match &ax.subject {
+                AnnotationSubject::IRI(iri) => iri_hash(iri.as_ref()),
+                AnnotationSubject::AnonymousIndividual(a) => {
+                    java_string_hash(&crate::io::entities::node_id(a.0.as_ref()))
+                }
+            };
+            let parts = [
+                subject,
+                property(ax.ann.ap.0.as_ref()),
+                annotation_value_hash(&ax.ann.av),
+                axiom_annotations_hash(&ac.ann, order),
+            ];
+            tag(P_ANNOTATION_ASSERTION, &parts)
+        }
+        // These three hash without their annotations.
+        C::AnnotationPropertyDomain(ax) => tag(5641, &[property(ax.ap.0.as_ref()), iri_hash(ax.iri.as_ref())]),
+        C::AnnotationPropertyRange(ax) => tag(5701, &[property(ax.ap.0.as_ref()), iri_hash(ax.iri.as_ref())]),
+        C::SubAnnotationPropertyOf(ax) => {
+            tag(5801, &[property(ax.sub.0.as_ref()), property(ax.sup.0.as_ref())])
+        }
+        logical => axiom_hash(logical, &ac.ann, order).unwrap_or_default(),
+    }
+}
+
 /// `OWLEquivalentClassesAxiom.hashCode()`: the prime tag over the sorted
 /// distinct member list hash and the annotation hash.
 pub fn equivalent_classes_hash(
@@ -683,6 +745,17 @@ pub fn trove_set_order<K: Clone + PartialEq>(batches: &[Vec<(i32, K)>]) -> Vec<K
     slots.into_iter().rev().flatten().map(|(_, k)| k).collect()
 }
 
+/// The table size of a hash set copied from `n` members: the smallest power of two, and
+/// no less than 16, that they fill to three quarters or less, or, where a copy is made with
+/// room for one more, to less than that. The two differ where the members fill a table to
+/// three quarters exactly: at 12, at 24 and so on.
+pub(crate) fn copy_capacity(n: usize) -> usize {
+    if crate::emulation::Behaviour::CopiedSetsHaveRoom.is_reproduced() {
+        return (n * 4 / 3 + 1).max(16).next_power_of_two();
+    }
+    (n.max(12) * 4).div_ceil(3).next_power_of_two()
+}
+
 /// The capacity a `java.util.HashSet` ends at after inserting `n` elements
 /// one-by-one into a default-sized table (16 slots, load factor 0.75, doubling
 /// whenever the count exceeds the threshold).
@@ -716,12 +789,33 @@ pub fn hashset_order(hashes: &[i32]) -> Vec<usize> {
     hashset_order_of(hashes, hashes.len())
 }
 
+/// Put the atoms of a rule's body or head in the order a hash set of them holds them,
+/// which a rule that is made from one keeps.
+pub(crate) fn rehash_atoms(atoms: &mut Vec<horned_owl::model::Atom<RcStr>>, order: NaturalOrder) {
+    let hashes: Vec<i32> = atoms.iter().map(|atom| swrl_atom_hash(atom, order)).collect();
+    let mut taken: Vec<_> = std::mem::take(atoms).into_iter().map(Some).collect();
+    *atoms = hashset_order(&hashes).into_iter().filter_map(|i| taken[i].take()).collect();
+}
+
 /// The iteration order of one subject's annotation assertions. The subject's
 /// set is filled from the ontology's set of every annotation assertion, so
 /// two of its members in one bucket stand in the order that larger set holds
 /// them: `subject_total` sizes the subject's set, `ontology_total` the
 /// ontology's. Returns indices into `hashes`.
 pub fn subject_assertion_order(hashes: &[i32], subject_total: usize, ontology_total: usize) -> Vec<usize> {
+    grown_assertion_order(hashes, |_| Came::default(), subject_total, ontology_total)
+}
+
+/// [`subject_assertion_order`] where the subject has not had all its members from the
+/// first: `came` says when each came, and it stands behind those of its bucket that were
+/// there before it. Of several that came at once, those in one bucket stand in the order
+/// the set they came in holds them.
+pub fn grown_assertion_order(
+    hashes: &[i32],
+    came: impl Fn(usize) -> Came,
+    subject_total: usize,
+    ontology_total: usize,
+) -> Vec<usize> {
     let sub_cap = java_hashset_capacity(subject_total) as u32;
     let all_cap = java_hashset_capacity(ontology_total) as u32;
     let bucket = |h: i32, cap: u32| {
@@ -729,70 +823,70 @@ pub fn subject_assertion_order(hashes: &[i32], subject_total: usize, ontology_to
         (h ^ (h >> 16)) & (cap - 1)
     };
     let mut idx: Vec<usize> = (0..hashes.len()).collect();
-    idx.sort_by_key(|&i| (bucket(hashes[i], sub_cap), bucket(hashes[i], all_cap)));
+    idx.sort_by_key(|&i| {
+        let Came { time, among, of } = came(i);
+        let set_cap = among.map_or(all_cap, |axioms| java_hashset_capacity(axioms) as u32);
+        (bucket(hashes[i], sub_cap), time, bucket(hashes[i], set_cap), of)
+    });
     idx
 }
 
 /// The hash of an ontology's identity: `17 + 37·present(iri) [+ 37·present(version)]`,
 /// where `present(x)` wraps an IRI hash the way an occupied optional does
-/// (`0x598df91c + hash`). A document with no ontology IRI contributes the bare
-/// seed, so anonymous documents tie and keep their input order.
+/// (`0x598df91c + hash`). An ontology with no IRI has the hash of the name it was given
+/// ([`named_ontology_hash`]); where that is not known, it has the bare seed.
 pub fn ontology_id_hash(iri: Option<&str>, version: Option<&str>) -> i32 {
+    iri.into_iter().chain(version).fold(ONTOLOGY_ID, |h, iri| h.wrapping_add(present(iri_hash(iri))))
+}
+
+const ONTOLOGY_ID: i32 = 17;
+
+fn present(hash: i32) -> i32 {
     const PRESENT: i32 = 0x598df91cu32 as i32;
-    let mut h: i32 = 17;
-    if let Some(i) = iri {
-        h = h.wrapping_add(37i32.wrapping_mul(PRESENT.wrapping_add(iri_hash(i))));
-    }
-    if let Some(v) = version {
-        h = h.wrapping_add(37i32.wrapping_mul(PRESENT.wrapping_add(iri_hash(v))));
-    }
-    h
+    37i32.wrapping_mul(PRESENT.wrapping_add(hash))
 }
 
-/// The order a set of loaded documents is consulted in when a banner label is
-/// looked up across all of them: a default-sized table over the documents'
-/// [`ontology_id_hash`]es, same-bucket ties separated by the doubled and
-/// re-doubled tables, and finally input order. The pipeline input document sits
-/// wherever its identity hashes — a version IRI carrying the release date moves
-/// it, so the pick an entity's banner gets is a function of the run's date.
-pub fn ontology_set_order(hashes: &[i32]) -> Vec<usize> {
-    let base = java_hashset_capacity(hashes.len()) as u32;
-    let mut idx: Vec<usize> = (0..hashes.len()).collect();
-    idx.sort_by_key(|&i| {
-        let h = hashes[i] as u32;
-        let s = h ^ (h >> 16);
-        (s & (base - 1), s & (base * 2 - 1), s & (base * 4 - 1))
-    });
-    idx
+/// The hash of the identity of an ontology without an IRI, by the name
+/// (`Anonymous-N`) it was given when it was opened.
+pub(crate) fn named_ontology_hash(name: &str) -> i32 {
+    ONTOLOGY_ID.wrapping_add(present(java_string_hash(name)))
 }
 
-/// The iteration order of a reasoner NODE's member classes: a size-derived
-/// table (capacity for `⌊n/0.75⌋+1`, no 16-slot floor) over the classes'
-/// content hashes, with same-bucket ties resolved by the DEFAULT-sized table
-/// the members passed through on their way in. Verified against 170/170
-/// unambiguous real cliques; the residual tie (same bucket in BOTH tables)
-/// falls back to IRI order.
 /// The hash of a named class, as a set of classes keys it.
 pub fn class_hash(iri: &str) -> i32 {
     tag(P_CLASS, &[iri_hash(iri)])
 }
 
+/// The iteration order of a reasoner NODE's member classes
+/// ([`class_node_order_of`]), which passed through a DEFAULT-sized table on
+/// their way in. The residual tie (same bucket in BOTH tables) falls back to
+/// IRI order, `owl:Nothing` and `owl:Thing` ahead of every other class.
 pub fn class_node_order(iris: &[String]) -> Vec<usize> {
-    let mut cap = 1usize;
-    let want = iris.len() * 4 / 3 + 1;
-    while cap < want {
+    let cap = java_hashset_capacity(iris.len()) as u32;
+    let slot = |iri: &str| {
+        let h = class_hash(iri) as u32;
+        (h ^ (h >> 16)) & (cap - 1)
+    };
+    let mut added: Vec<usize> = (0..iris.len()).collect();
+    added.sort_by_key(|&i| (slot(&iris[i]), !iris[i].starts_with("http://www.w3.org/2002/07/owl#"), &iris[i]));
+    let members: Vec<String> = added.iter().map(|&i| iris[i].clone()).collect();
+    class_node_order_of(&members).into_iter().map(|i| added[i]).collect()
+}
+
+/// The iteration order of a reasoner NODE whose member classes were added in the
+/// order given: that of a table of four slots that doubles whenever a member
+/// fills it past three quarters, over the classes' content hashes. Members in
+/// one bucket stand in the order they were added in.
+pub fn class_node_order_of(added: &[String]) -> Vec<usize> {
+    let mut cap = 4u32;
+    while added.len() > cap as usize * 3 / 4 {
         cap <<= 1;
     }
-    let mut idx: Vec<usize> = (0..iris.len()).collect();
-    let keys: Vec<(u32, u32, &String)> = iris
-        .iter()
-        .map(|iri| {
-            let h = tag(P_CLASS, &[iri_hash(iri)]) as u32;
-            let s = h ^ (h >> 16);
-            (s & (cap as u32 - 1), s & 15, iri)
-        })
-        .collect();
-    idx.sort_by(|&a, &b| keys[a].cmp(&keys[b]));
+    let mut idx: Vec<usize> = (0..added.len()).collect();
+    idx.sort_by_key(|&i| {
+        let h = class_hash(&added[i]) as u32;
+        (h ^ (h >> 16)) & (cap - 1)
+    });
     idx
 }
 

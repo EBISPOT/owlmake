@@ -1,0 +1,9 @@
+exit 0
+echo words > words.txt
+echo words.txt >> run.log
+cat words.txt > forced.txt
+cat words.txt > absent.txt
+echo plain > plain.txt
+echo plain.txt >> run.log
+cat plain.txt > listed.txt
+rm words.txt

@@ -1,0 +1,5 @@
+X=true
+env NAME=theirs
+env YIELDS=theirs
+env PLACE=theirs
+env TZ=UTC

@@ -1,0 +1,12 @@
+Makefile
+a.pair
+b.pair
+joined.txt
+listed.txt
+named.txt
+out.txt
+parts.txt
+src.d/a.in
+src.d/b.in
+src.d/c.in
+src.d/d.in

@@ -1,0 +1,38 @@
+extensions/
+staging/
+subsets/
+tiny-metadata.txt
+tiny-non-classified-metadata.txt = tiny-metadata.txt
+tiny-non-classified.json
+tiny-non-classified.obo
+tiny-non-classified.owl
+tiny-non-classified.owx
+tiny-reasoner-report.txt
+tiny-simple-metadata.txt = tiny-metadata.txt
+tiny-simple.json = tiny-non-classified.json
+tiny-simple.obo = tiny-non-classified.obo
+tiny-simple.owl
+tiny-simple.owx
+tiny.json = tiny-non-classified.json
+tiny.obo = tiny-non-classified.obo
+tiny.owl
+tiny.owx
+releases/
+releases/2020-01-02/
+releases/2020-01-02/extensions/
+releases/2020-01-02/subsets/
+releases/2020-01-02/tiny-metadata.txt = tiny-metadata.txt
+releases/2020-01-02/tiny-non-classified-metadata.txt = tiny-metadata.txt
+releases/2020-01-02/tiny-non-classified.json = tiny-non-classified.json
+releases/2020-01-02/tiny-non-classified.obo = tiny-non-classified.obo
+releases/2020-01-02/tiny-non-classified.owl = tiny-non-classified.owl
+releases/2020-01-02/tiny-non-classified.owx = tiny-non-classified.owx
+releases/2020-01-02/tiny-simple-metadata.txt = tiny-metadata.txt
+releases/2020-01-02/tiny-simple.json = tiny-non-classified.json
+releases/2020-01-02/tiny-simple.obo = tiny-non-classified.obo
+releases/2020-01-02/tiny-simple.owl = tiny-simple.owl
+releases/2020-01-02/tiny-simple.owx = tiny-simple.owx
+releases/2020-01-02/tiny.json = tiny-non-classified.json
+releases/2020-01-02/tiny.obo = tiny-non-classified.obo
+releases/2020-01-02/tiny.owl = tiny.owl
+releases/2020-01-02/tiny.owx = tiny.owx

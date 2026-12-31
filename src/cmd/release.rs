@@ -18,7 +18,7 @@ use horned_owl::ontology::set::SetOntology;
 use crate::cmd::reduce;
 use crate::extract::{self, Method};
 use crate::io::{self, Format};
-use crate::model::{clone_prefixes, Model};
+use crate::model::Model;
 use crate::reason::Reasoner;
 use crate::{dosdp, report, sig};
 
@@ -242,13 +242,13 @@ pub fn step(
     status!("  wrote {}, {}, {}", main_owl.display(), obo_path.display(), json_path.display());
 
     // QC report.
-    let qc = report::run_report(&full)?;
+    let qc = report::run_report(&full)?.named(&report::Names::new(&full, false));
     let report_path = artefact(&args.output_dir, &format!("{id}-report"), "", "tsv");
     std::fs::write(&report_path, qc.to_tsv())?;
     let errors = qc.count_at_least(report::Severity::Error);
     status!(
         "  report: {} violation(s), {} ERROR → {}",
-        qc.rows.len(),
+        qc.violations.len(),
         errors,
         report_path.display()
     );
@@ -355,15 +355,12 @@ fn run_config_steps(
     Ok(())
 }
 
-/// Insert every component of `other` into `model`; returns the number added.
+/// Insert every component of `other` that `model` does not hold into it; returns the
+/// number added.
 fn merge_into(model: &mut Model, other: &Model) -> usize {
-    let mut n = 0;
-    for ac in other.ont.iter() {
-        if model.ont.insert(ac.clone()) {
-            n += 1;
-        }
-    }
-    n
+    let state = crate::strings::agree(model, other);
+    let mut held = crate::identity::Held::of(model.ont.iter());
+    other.ont.iter().filter(|ac| held.insert(&mut model.ont, state(ac).into_owned())).count()
 }
 
 /// `rdfs:label` lookup over a model, for DOSDP variable filling.
@@ -416,7 +413,7 @@ fn make_basic(model: &Model, base_prefix: &str) -> Model {
             ont.insert(ac.clone());
         }
     }
-    Model::from_parts(ont, clone_prefixes(&model.prefixes))
+    Model::of_axioms(ont, &model)
 }
 
 /// The `-base` product: keep axioms that mention at least one internal term.
@@ -435,7 +432,7 @@ fn make_base(model: &Model, base_prefix: &str) -> Model {
             ont.insert(ac.clone());
         }
     }
-    Model::from_parts(ont, clone_prefixes(&model.prefixes))
+    Model::of_axioms(ont, &model)
 }
 
 /// The `-simple` product: SubClassOf (named ⊑ named) over internal terms, plus
@@ -458,5 +455,5 @@ fn make_simple(model: &Model, base_prefix: &str) -> Model {
             ont.insert(ac.clone());
         }
     }
-    Model::from_parts(ont, clone_prefixes(&model.prefixes))
+    Model::of_axioms(ont, &model)
 }

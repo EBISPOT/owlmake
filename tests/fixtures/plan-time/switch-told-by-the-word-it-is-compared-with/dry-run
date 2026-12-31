@@ -1,0 +1,24 @@
+exit 0
+echo not quick, none > quick.txt
+echo keep > keep.txt
+echo slow > slow.txt
+echo not fine > fine.txt
+echo off, false > held.txt
+echo false > both.txt
+if [ FALSE = true ] && [ -f a.txt ]; then cp a.txt tested.txt; else echo not tested > tested.txt; fi
+echo off > guarded.txt
+make quick.txt keep.txt slow.txt QUICK=1 KEEP=0 SLOW=TRUE -B
+echo not quick, none > quick.txt
+echo keep > keep.txt
+echo not slow > slow.txt
+cat quick.txt keep.txt slow.txt > inner.txt
+make quick.txt keep.txt slow.txt QUICK=true KEEP=false SLOW=true -B
+echo quick > quick.txt
+echo drop > keep.txt
+echo slow > slow.txt
+cat quick.txt keep.txt slow.txt >> inner.txt
+make quick.txt keep.txt slow.txt -B
+echo not quick, none > quick.txt
+echo keep > keep.txt
+echo slow > slow.txt
+echo only while slow > only.txt

@@ -1,0 +1,2 @@
+exit 0
+echo "sh=/bin/sh" > out.txt

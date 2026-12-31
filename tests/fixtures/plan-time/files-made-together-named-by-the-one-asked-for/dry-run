@@ -1,0 +1,8 @@
+exit 0
+mkdir -p d
+echo "made for b.txt" >> log.txt
+echo "a, made for b.txt" > d/a.txt
+echo "b, made for b.txt" > d/b.txt
+cp c.txt d/c.txt
+cat d/b.txt d/a.txt log.txt > out.txt
+echo "own for c.txt" | tee one.txt > two.txt

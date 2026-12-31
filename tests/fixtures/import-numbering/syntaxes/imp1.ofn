@@ -1,0 +1,7 @@
+Prefix(:=<http://example.org/>)
+Ontology(<http://example.org/imp1.owl>
+Import(<http://example.org/deep.owl>)
+Declaration(Class(:C))
+ClassAssertion(:C _:x)
+ClassAssertion(:C _:y)
+)

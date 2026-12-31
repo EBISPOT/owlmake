@@ -1,0 +1,1 @@
+[a.in] [a.in a.in] [src.d/b.in]

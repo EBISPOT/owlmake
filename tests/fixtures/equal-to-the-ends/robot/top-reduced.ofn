@@ -1,0 +1,45 @@
+Prefix(:=<http://example.org/top.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/top.owl>
+
+Declaration(Class(<http://example.org/P>))
+Declaration(Class(<http://example.org/Q>))
+Declaration(Class(<http://example.org/R>))
+Declaration(Class(<http://example.org/W>))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/P> (<http://example.org/P>)
+
+SubClassOf(<http://example.org/P> <http://example.org/Q>)
+SubClassOf(<http://example.org/P> <http://example.org/W>)
+
+# Class: <http://example.org/Q> (<http://example.org/Q>)
+
+SubClassOf(<http://example.org/Q> <http://example.org/Q>)
+
+# Class: <http://example.org/R> (<http://example.org/R>)
+
+SubClassOf(<http://example.org/R> <http://example.org/W>)
+
+# Class: <http://example.org/W> (w)
+
+AnnotationAssertion(rdfs:label <http://example.org/W> "w")
+SubClassOf(<http://example.org/W> owl:Thing)
+
+# Class: owl:Thing (thing)
+
+AnnotationAssertion(rdfs:label owl:Thing "thing")
+SubClassOf(owl:Thing <http://example.org/W>)
+
+
+)

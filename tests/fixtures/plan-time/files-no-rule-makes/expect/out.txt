@@ -1,0 +1,1 @@
+out.txt of made/one.txt src/two.txt

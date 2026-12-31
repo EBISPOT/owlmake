@@ -1,0 +1,16 @@
+pattern_name: order
+pattern_iri: http://example.org/patterns/order.yaml
+classes:
+  acquired: MONDO:0021141
+  disease: MONDO:0000001
+  owl_thing: owl:Thing
+relations:
+  has characteristic: RO:0000053
+annotationProperties:
+  exact_synonym: oio:hasExactSynonym
+vars:
+  zeta: "'disease'"
+  alpha: "'acquired'"
+equivalentTo:
+  text: "%s and 'has characteristic' some %s"
+  vars: [zeta, alpha]

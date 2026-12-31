@@ -1,0 +1,6 @@
+env WHO=environment
+WHO=cli
+env TAG=v0
+env LIST=x
+LIST=y z
+HOST=there

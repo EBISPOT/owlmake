@@ -1,0 +1,11 @@
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+Ontology(<http://example.org/input-order/b.owl>
+Annotation(rdfs:comment "from b")
+Declaration(Class(<http://example.org/B>))
+Declaration(Class(<http://example.org/S>))
+Declaration(Class(<http://example.org/T>))
+SubClassOf(<http://example.org/B> <http://example.org/S>)
+SubClassOf(<http://example.org/S> <http://example.org/T>)
+)

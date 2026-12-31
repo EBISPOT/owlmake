@@ -1,0 +1,53 @@
+Prefix(:=<http://example.org/o#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(example:=<http://example.org/>)
+
+
+Ontology(<http://example.org/o>
+
+Declaration(Class(example:A1))
+Declaration(Class(example:A2))
+Declaration(Class(example:A3))
+Declaration(Class(example:A4))
+Declaration(Class(example:B))
+Declaration(Class(example:C))
+Declaration(Class(example:D))
+Declaration(AnnotationProperty(example:r))
+Declaration(AnnotationProperty(example:s))
+Declaration(AnnotationProperty(example:t))
+Declaration(AnnotationProperty(example:u))
+Declaration(AnnotationProperty(example:v))
+Declaration(AnnotationProperty(example:w))
+
+
+############################
+#   Classes
+############################
+
+# Class: example:A1 (example:A1)
+
+SubClassOf(Annotation(Annotation(Annotation(example:t "d") example:r "n") example:s "a") example:A1 example:B)
+SubClassOf(Annotation(Annotation(example:r "n") example:u "b") example:A1 example:C)
+
+# Class: example:A2 (example:A2)
+
+SubClassOf(Annotation(Annotation(Annotation(Annotation(example:v "e") example:t "d") example:r "n") example:s "a") example:A2 example:B)
+SubClassOf(Annotation(Annotation(example:r "n") example:u "b") example:A2 example:C)
+
+# Class: example:A3 (example:A3)
+
+SubClassOf(Annotation(Annotation(example:r "n") example:s "a") example:A3 example:B)
+SubClassOf(Annotation(Annotation(example:r "n") example:u "b") example:A3 example:C)
+SubClassOf(Annotation(Annotation(Annotation(example:t "d") example:r "n") example:w "c") example:A3 example:D)
+
+# Class: example:A4 (example:A4)
+
+SubClassOf(Annotation(Annotation(Annotation(example:t "d") example:r "n") example:s "a") example:A4 example:B)
+SubClassOf(Annotation(example:s "a") example:A4 example:C)
+
+
+)

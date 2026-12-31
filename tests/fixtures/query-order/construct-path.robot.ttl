@@ -1,0 +1,67 @@
+@prefix PR:    <http://purl.obolibrary.org/obo/PR_> .
+@prefix semapv: <https://w3id.org/semapv/vocab/> .
+@prefix label: <http://www.w3.org/2000/01/rdf-schema#label> .
+@prefix subClassOf: <http://www.w3.org/2000/01/rdf-schema#subClassOf> .
+
+PR:000004476  semapv:crossSpeciesExactMatch
+                PR:P61421 .
+
+PR:000031599  semapv:crossSpeciesExactMatch
+                PR:Q8TDB4 .
+
+PR:000021773  semapv:crossSpeciesExactMatch
+                PR:000049581 .
+
+PR:000013852  semapv:crossSpeciesExactMatch
+                PR:Q9HBH5 .
+
+PR:000012699  semapv:crossSpeciesExactMatch
+                PR:Q9Y2B2 .
+
+PR:000035448  semapv:crossSpeciesExactMatch
+                PR:000035449 .
+
+PR:000004266  semapv:crossSpeciesExactMatch
+                PR:Q8IVW6 .
+
+PR:000031876  semapv:crossSpeciesExactMatch
+                PR:O75064 .
+
+PR:000009734  semapv:crossSpeciesExactMatch
+                PR:P09848 .
+
+PR:000009659  semapv:crossSpeciesExactMatch
+                PR:Q13753 .
+
+PR:000016974  semapv:crossSpeciesExactMatch
+                PR:P62253 .
+
+PR:000059949  semapv:crossSpeciesExactMatch
+                PR:Q8N9M1 .
+
+PR:000005421  semapv:crossSpeciesExactMatch
+                PR:P10645 .
+
+PR:000016183  semapv:crossSpeciesExactMatch
+                PR:P15884 .
+
+PR:000017574  semapv:crossSpeciesExactMatch
+                PR:Q9Y2Y4 .
+
+PR:000014896  semapv:crossSpeciesExactMatch
+                PR:Q15475 .
+
+PR:000004093  semapv:crossSpeciesExactMatch
+                PR:Q9UMZ2 .
+
+PR:000008058  semapv:crossSpeciesExactMatch
+                PR:P15104 .
+
+PR:000004740  semapv:crossSpeciesExactMatch
+                PR:O14503 .
+
+PR:000015809  semapv:crossSpeciesExactMatch
+                PR:Q9Y6J8 .
+
+PR:000005435  semapv:crossSpeciesExactMatch
+                PR:Q9UQN3 .

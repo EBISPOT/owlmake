@@ -1,0 +1,15 @@
+exit 0
+mkdir made && touch made/dir
+echo "a.txt from src/a.txt of src/a.txt extra.txt" > a.txt && cat src/a.txt >> a.txt
+echo "b.txt from src/b.txt of src/b.txt extra.txt" > b.txt && cat src/b.txt >> b.txt
+echo "two r" > r.res && cat r.two >> r.res
+echo "one s" > s.res && cat s.one >> s.res
+cat p.one extra.txt > p.sum
+cat s.one extra.txt > s.sum
+cp src/k.txt made/k.mid
+cp made/k.mid k.end
+cat src/b.txt extra.txt > c.cat
+cat list/l1.in extra.txt > l1.out
+cat list/l2.in extra.txt > l2.out
+ls *.txt *.res *.sum *.end *.cat *.out made > out.log
+rm made/k.mid

@@ -1,0 +1,10 @@
+exit 0
+cat word.txt > base.txt
+mkdir -p tmp
+mkdir -p stamp
+echo stamped > stamp/one
+cat base.txt stamp/one > tmp/mirror-ro.owl
+mkdir -p mirror
+cp tmp/mirror-ro.owl mirror/ro.owl
+mkdir -p made
+cat mirror/ro.owl > made/ro.txt

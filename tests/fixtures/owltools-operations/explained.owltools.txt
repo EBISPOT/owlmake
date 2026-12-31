@@ -1,0 +1,2 @@
+UNSAT: X:6 'old'	explanation:	SubClassOf(X:6 'old' X:8 'labelled where it is imported from')	DisjointClasses(X:2 'upper' X:6 'old')	SubClassOf(X:8 'labelled where it is imported from' X:2 'upper')
+NUMBER_OF_UNSATISFIABLE_CLASSES: 1

@@ -1,0 +1,9 @@
+@prefix : <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+<http://example.org/list-loop> a owl:Ontology .
+:p a owl:AnnotationProperty .
+:q a owl:AnnotationProperty .
+[ a owl:AllDisjointProperties ; owl:members _:l ] .
+_:l rdf:first :p ; rdf:rest _:m .
+_:m rdf:first :q ; rdf:rest _:l .

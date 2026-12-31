@@ -1,0 +1,13 @@
+Prefix(:=<http://purl.obolibrary.org/obo/>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Ontology(<http://purl.obolibrary.org/obo/x/http://purl.obolibrary.org/obo/slim.owl>
+<http://purl.obolibrary.org/obo/x/releases/2020-01-02/http://purl.obolibrary.org/obo/slim.owl>
+Declaration(Class(:X_0000001))
+Declaration(AnnotationProperty(:X_0000002))
+AnnotationAssertion(rdfs:label :X_0000001 "one")
+AnnotationAssertion(rdfs:comment :X_0000002 "a first comment")
+AnnotationAssertion(rdfs:comment :X_0000002 "a second comment")
+AnnotationAssertion(:X_0000002 :X_0000001 "used")
+)

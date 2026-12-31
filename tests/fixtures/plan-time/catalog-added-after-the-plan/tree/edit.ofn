@@ -1,0 +1,5 @@
+Prefix(:=<http://example.org/x/>)
+Ontology(<http://example.org/x.owl>
+Import(<http://example.invalid/dep.owl>)
+Declaration(Class(:X_1))
+)

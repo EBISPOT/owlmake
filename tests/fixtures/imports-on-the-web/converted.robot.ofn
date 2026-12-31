@@ -1,0 +1,41 @@
+Prefix(:=<http://ontology.invalid/in.owl#>)
+Prefix(x:=<http://ontology.invalid/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ontology.invalid/in.owl>
+Import(<http://ontology.invalid/leaf.owl>)
+
+Declaration(Class(x:A))
+Declaration(Class(x:B))
+Declaration(NamedIndividual(x:i))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: x:A (a)
+
+AnnotationAssertion(rdfs:label x:A "a")
+SubClassOf(x:A ObjectExactCardinality(0 x:p ObjectIntersectionOf(x:B ObjectComplementOf(x:A))))
+SubClassOf(x:A ObjectMaxCardinality(3 x:p))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: x:i (x:i)
+
+ClassAssertion(x:A x:i)
+ObjectPropertyAssertion(x:p x:i _:genid2147483657)
+
+
+ClassAssertion(x:B _:genid2147483657)
+)

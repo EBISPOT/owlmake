@@ -1,0 +1,7 @@
+[01:18:13] make: building from the plan file /home/user/m/om2/owlmake.yaml (no ODK layout found)
+[01:18:13] make: `mirror/chebi.owl.gz` pinned (MIR=false)
+[01:18:13] make: running target `mirror/chebi.owl`
+[01:19:27] parse chebi.owl.gz: 896 MB, done in 73s
+[01:20:12] write chebi.owl: 896 MB in 44s
+[01:20:44] write chebi.owl.ofn: 473 MB in 27s
+TM rc=0 wall=152.6s maxrss=8905MB user=143.9s

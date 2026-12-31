@@ -1,0 +1,4 @@
+hpo.nlb	no_line_breaks
+hpo.diff	IMP=FALSE PAT=FALSE MIR=FALSE hp.obo -B
+hpo.fast	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true prepare_release_fast -B
+hpo.full	prepare_release

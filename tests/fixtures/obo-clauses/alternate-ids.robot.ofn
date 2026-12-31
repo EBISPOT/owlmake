@@ -1,0 +1,102 @@
+Prefix(:=<http://purl.obolibrary.org/obo/a.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/a.owl>
+Annotation(<http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion> "1.2")
+
+Declaration(Class(<http://purl.obolibrary.org/obo/A_1>))
+Declaration(Class(<http://purl.obolibrary.org/obo/A_2>))
+Declaration(Class(<http://purl.obolibrary.org/obo/A_3>))
+Declaration(Class(<http://purl.obolibrary.org/obo/A_4>))
+Declaration(Class(<http://purl.obolibrary.org/obo/A_5>))
+Declaration(Class(<http://purl.obolibrary.org/obo/A_6>))
+Declaration(Class(<http://purl.obolibrary.org/obo/A_7>))
+Declaration(Class(<http://purl.obolibrary.org/obo/A_8>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/IAO_0000231>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/IAO_0100001>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasAlternativeId>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#id>))
+Declaration(AnnotationProperty(rdfs:label))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#hasAlternativeId> (has_alternative_id)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#hasAlternativeId> "has_alternative_id")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion> (has_obo_format_version)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion> "has_obo_format_version")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#id> (id)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#id> "id")
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/A_1> (one)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasAlternativeId> <http://purl.obolibrary.org/obo/A_1> "A:2")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/A_1> "A:1")
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/A_1> "one")
+
+# Class: <http://purl.obolibrary.org/obo/A_2> (<http://purl.obolibrary.org/obo/A_2>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0000231> <http://purl.obolibrary.org/obo/A_2> <http://purl.obolibrary.org/obo/IAO_0000227>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/A_2> <http://purl.obolibrary.org/obo/A_1>)
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasAlternativeId> <http://purl.obolibrary.org/obo/A_2> "A:3")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/A_2> "A:2")
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/A_2> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/A_3> (<http://purl.obolibrary.org/obo/A_3>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0000231> <http://purl.obolibrary.org/obo/A_3> <http://purl.obolibrary.org/obo/IAO_0000227>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/A_3> <http://purl.obolibrary.org/obo/A_2>)
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/A_3> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/A_4> (<http://purl.obolibrary.org/obo/A_4>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasAlternativeId> <http://purl.obolibrary.org/obo/A_4> "A:5")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasAlternativeId> <http://purl.obolibrary.org/obo/A_4> "A:6")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/A_4> "A:4")
+
+# Class: <http://purl.obolibrary.org/obo/A_5> (<http://purl.obolibrary.org/obo/A_5>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0000231> <http://purl.obolibrary.org/obo/A_5> <http://purl.obolibrary.org/obo/IAO_0000227>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/A_5> <http://purl.obolibrary.org/obo/A_4>)
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/A_5> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/A_6> (<http://purl.obolibrary.org/obo/A_6>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0000231> <http://purl.obolibrary.org/obo/A_6> <http://purl.obolibrary.org/obo/IAO_0000227>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/A_6> <http://purl.obolibrary.org/obo/A_4>)
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasAlternativeId> <http://purl.obolibrary.org/obo/A_6> "A:7")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasAlternativeId> <http://purl.obolibrary.org/obo/A_6> "A:8")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/A_6> "A:6")
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/A_6> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/A_7> (<http://purl.obolibrary.org/obo/A_7>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0000231> <http://purl.obolibrary.org/obo/A_7> <http://purl.obolibrary.org/obo/IAO_0000227>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/A_7> <http://purl.obolibrary.org/obo/A_6>)
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/A_7> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/A_8> (<http://purl.obolibrary.org/obo/A_8>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0000231> <http://purl.obolibrary.org/obo/A_8> <http://purl.obolibrary.org/obo/IAO_0000227>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/A_8> <http://purl.obolibrary.org/obo/A_6>)
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/A_8> "true"^^xsd:boolean)
+
+
+)

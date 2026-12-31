@@ -1,0 +1,2 @@
+PREFIX : <http://example.org/>
+SELECT DISTINCT ?v WHERE { ?s :p|:q|:r ?v } ORDER BY STR(?v) DESC(STR(DATATYPE(?v)))

@@ -1,0 +1,2 @@
+PREFIX : <http://example.org/>
+SELECT ?v ?n WHERE { ?s :q ?v { SELECT ?v (COUNT(*) AS ?n) WHERE { ?t :p ?v } GROUP BY ?v } } ORDER BY STR(?v)

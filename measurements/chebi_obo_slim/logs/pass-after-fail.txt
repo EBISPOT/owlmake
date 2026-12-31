@@ -1,0 +1,8 @@
+$ om make all    # owlmake.yaml as written, fetch URL replaced by http://127.0.0.1:9/chebi.owl.gz
+[01:23:11] make: building from the plan file /tmp/claude-0/s/362573307920/scratchpad/passfail/owlmake.yaml (no ODK layout found)
+[01:23:11] make: running target `clean`
+[01:23:11] make: running target `mirror/chebi.owl.gz`
+[01:23:26] make: [FAIL] chebi_slim.owl: running target `mirror/chebi.owl.gz`: building mirror/chebi.owl.gz: fetching http://127.0.0.1:9/chebi.owl.gz: HTTP GET http://127.0.0.1:9/chebi.owl.gz: http://127.0.0.1:9/chebi.owl.gz: Connection Failed: Connect error: Connection refused (os error 111): Connection refused (os error 111)
+[01:23:26] [PASS] chebi_slim.owl
+Error: 1 target(s) failed: chebi_slim.owl
+exit 1

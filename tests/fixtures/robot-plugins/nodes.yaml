@@ -1,0 +1,43 @@
+- id: CHANGE:001
+  type: NodeMove
+  about_edge:
+    subject: EX:0000008
+  old_value: EX:0000001
+  old_value_type: curie
+  new_value: EX:0000005
+  new_value_type: curie
+- id: CHANGE:002
+  type: NodeObsoletion
+  about_node: EX:0000009
+  has_nondirect_replacement: [EX:0000010, EX:0000005]
+- id: CHANGE:003
+  type: NodeAnnotationChange
+  about_node: EX:0000001
+  annotation_property: http://www.w3.org/2000/01/rdf-schema#comment
+  old_value: The root of the organs.
+  new_value: The root.
+- id: CHANGE:004
+  type: NodeUnobsoletion
+  about_node: EX:0000007
+- id: CHANGE:005
+  type: NodeDeletion
+  about_node: EX:0000010
+- id: CHANGE:006
+  type: RemoveSynonym
+  about_node: EX:0000001
+  old_value: viscus
+  about_nodee: nothing
+- id: CHANGE:007
+  type: RemoveNodeFromSubset
+  about_node: EX:0000001
+  in_subset: EX:slim
+- id: CHANGE:008
+  type: SynonymReplacement
+  about_node: EX:0000001
+  old_value: body part
+  new_value: 12
+- id: CHANGE:009
+  type: NodeShallowing
+  about_edge: {subject: EX:0000003}
+  old_value: http://purl.obolibrary.org/obo/EX_0000002
+  new_value: http://purl.obolibrary.org/obo/EX_0000001

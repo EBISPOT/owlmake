@@ -1,0 +1,18 @@
+exit 0
+robot verify -i a.ofn --queries nothing.rq -O . > whole-line.txt
+robot verify -i a.ofn --queries nothing.rq -O . > tolerated.txt || true
+robot verify -i a.ofn --queries classes.rq -O . > tolerated-failing.txt || true
+robot verify -i a.ofn --queries nothing.rq -O . > before-and.txt && echo passed >> before-and.txt
+echo started > after-and.log && robot verify -i a.ofn --queries nothing.rq -O . > after-and.txt
+robot verify -i a.ofn --queries nothing.rq -O . > before-a-semicolon.txt ; echo done >> before-a-semicolon.txt
+robot verify -i a.ofn --queries classes.rq -O . > answered.txt || echo failed >> answered.txt
+if [ -f a.ofn ]; then robot verify -i a.ofn --queries nothing.rq -O . > in-an-if.txt; fi
+echo first > added.txt
+robot verify -i a.ofn --queries nothing.rq -O . >> added.txt
+robot verify -i a.ofn --queries nothing.rq -O . > two-files.log
+robot verify -i a.ofn --queries classes.rq --fail-on-violation false -O . > two-files.txt
+robot diff --left a.ofn --right b.ofn > compared.txt || true
+robot merge -i a.ofn -i b.ofn -o beside.ofn > beside.log && echo merged >> beside.log
+robot annotate -i beside.ofn --ontology-iri http://example.org/c.owl -o beside.ofn
+robot convert -i a.ofn -o nothing-printed.ofn > nothing-printed.log || true
+robot convert -i a.ofn -o discarded.ofn > /dev/null && echo discarded > discarded.log

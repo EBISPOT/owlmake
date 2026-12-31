@@ -1,0 +1,9 @@
+3 axioms in left ontology but not in right ontology:
+- AnnotationAssertion(rdfs:label <http://example.org/a#Aa> "a")
+- Declaration(Class(<http://example.org/a#Aa>))
+- OntologyID(OntologyIRI(<http://example.org/a.owl>) VersionIRI(<null>))
+
+3 axioms in right ontology but not in left ontology:
++ AnnotationAssertion(rdfs:label <http://example.org/b#Bb> "b")
++ Declaration(Class(<http://example.org/b#Bb>))
++ OntologyID(OntologyIRI(<http://example.org/b.owl>) VersionIRI(<null>))

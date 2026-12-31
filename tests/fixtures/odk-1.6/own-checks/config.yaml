@@ -1,0 +1,4 @@
+id: checks
+import_group:
+  products:
+    - id: ro

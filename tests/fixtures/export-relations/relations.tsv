@@ -1,0 +1,13 @@
+ID	Relations	Relations [NAMED]	Relations [ANON]	Relations [IRI NAMED]
+RO:1				
+RO:2				
+RO:3				
+obo:EX_1	'develops from' some primordium|'part of' some 'circulatory system'	'develops from' some primordium|'part of' some 'circulatory system'		http://purl.obolibrary.org/obo/RO_1 some http://purl.obolibrary.org/obo/EX_2|http://purl.obolibrary.org/obo/RO_2 some http://purl.obolibrary.org/obo/EX_4
+obo:EX_100				
+obo:EX_2				
+obo:EX_3	'part of' some heart	'part of' some heart		http://purl.obolibrary.org/obo/RO_1 some http://purl.obolibrary.org/obo/EX_1
+obo:EX_4	'part of' some primordium	'part of' some primordium		http://purl.obolibrary.org/obo/RO_1 some http://purl.obolibrary.org/obo/EX_4
+obo:EX_5				
+obo:EX_6	'has location' some ('part of' some 'circulatory system')|'has location' some heart	'has location' some heart	'has location' some ('part of' some 'circulatory system')	http://purl.obolibrary.org/obo/RO_3 some http://purl.obolibrary.org/obo/EX_1
+obo:EX_7				
+rdfs:label				

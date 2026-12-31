@@ -1,0 +1,2 @@
+cd src/ontology && rm ../resources/Pathways2GoTerms_human.txt && make ../resources/Pathways2GoTerms_human.txt
+cd src/ontology && make imports/reactome_xrefs_import.owl

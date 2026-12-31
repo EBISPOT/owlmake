@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<catalog prefer="public" xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+    <uri name="http://example.org/part.owl" uri="part.ofn"/>
+    <uri name="http://example.org/below.owl" uri="below.ofn"/>
+    <uri name="http://example.org/names.owl" uri="names.ofn"/>
+</catalog>

@@ -1,4 +1,4 @@
-//! One justification for `sub ⊑ sup`, found by black-box search.
+//! One justification for an axiom, found by black-box search.
 //!
 //! The search runs over the logical axioms of the ontology in four stages:
 //!
@@ -20,9 +20,12 @@
 //!
 //! When the expansion holds several justifications, the order decides which
 //! one is found, so every stage is exact about which axioms take part and in
-//! what order.
+//! what order. The naming axiom's name carries a clock reading, so any place in
+//! the order may be its own, and it moves where the halves part. The
+//! justification is the one that most of its places lead to.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use horned_owl::model::{
     AnnotatedComponent, Build, ClassExpression as CE, Component, Individual,
@@ -30,6 +33,7 @@ use horned_owl::model::{
 };
 
 use crate::io::natural_order::NaturalOrder;
+use crate::owlapi_hash::copy_capacity;
 use crate::sig::kind;
 
 type Ax = AnnotatedComponent<RcStr>;
@@ -37,11 +41,6 @@ type Entity = (u8, String);
 
 const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
 const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
-
-/// The IRI of the class the entailment checks name the entailment with. The
-/// name carries a clock reading, so its hash — and with it the naming axiom's
-/// place among the others — is whatever the clock said; this is one reading.
-const NAMING_CLASS: &str = "Entailment1790963877324";
 
 /// The module's axioms, indexed the way the expansion looks them up.
 struct Index {
@@ -177,12 +176,6 @@ fn first_disjoint_member(c: &Component<RcStr>, order: NaturalOrder) -> Option<&C
         }
         _ => None,
     }
-}
-
-/// A Java `HashMap` table size for a set copied from `n` elements.
-pub(crate) fn copy_capacity(n: usize) -> usize {
-    let want = std::cmp::max((n as f64 / 0.75) as usize + 1, 16);
-    want.next_power_of_two()
 }
 
 pub(crate) fn bucket(h: i32, cap: usize) -> usize {
@@ -392,7 +385,6 @@ pub(crate) fn inconsistency_justifications(
     let n = working.len();
     let hashes: Vec<i32> =
         working.iter().map(|ac| crate::owlapi_hash::axiom_hash(&ac.component, &ac.ann, order).unwrap_or(0)).collect();
-    let index: HashMap<*const Ax, usize> = working.iter().enumerate().map(|(i, ac)| (*ac as *const Ax, i)).collect();
 
     // The order the set made with room for the root's axioms iterates in is
     // the order they went into the copy. Within a type, the order an ontology
@@ -419,11 +411,9 @@ pub(crate) fn inconsistency_justifications(
         if let Some(a) = asserted.filter(|&a| ws.contains(a)) {
             return Some(vec![a]);
         }
-        let members: Vec<&Ax> = ws.order().into_iter().map(|i| working[i]).collect();
-        if !entails(&members) {
-            return None;
-        }
-        Some(contract(&[], &members, entails).into_iter().map(|ac| index[&(ac as *const Ax)]).collect())
+        let entails = |set: &[usize]| entails(&set.iter().map(|&i| working[i]).collect::<Vec<_>>());
+        let members = ws.order();
+        entails(&members).then(|| Contraction::unnamed(&entails).contract(&[], &members))
     };
     let finish = |found: Vec<Vec<usize>>| -> Vec<Vec<Ax>> {
         found.into_iter().map(|j| j.into_iter().map(|i| working[i].clone()).collect()).collect()
@@ -490,29 +480,23 @@ pub(crate) fn inconsistency_justifications(
     finish(found)
 }
 
-/// One justification of `sub ⊑ sup` among `axioms`, or `None` when the
-/// axioms do not entail it. `entails` decides whether a set of axioms
+/// One justification of `entailment` among `axioms`, which do not state it, or
+/// `None` when they do not entail it. `entails` decides whether a set of axioms
 /// entails it.
 pub(crate) fn justification(
     axioms: &[Ax],
-    sub: &str,
-    sup: &str,
+    entailment: &Component<RcStr>,
     entails: &dyn Fn(&[&Ax]) -> bool,
     order: NaturalOrder,
 ) -> Option<Vec<Ax>> {
     let working: Vec<&Ax> = axioms.iter().filter(|ac| crate::cmd::select::is_logical(&ac.component)).collect();
-    let b = Build::new();
-    let entailment = Component::SubClassOf(SubClassOf {
-        sub: CE::Class(b.class(sub)),
-        sup: CE::Class(b.class(sup)),
-    });
-    if let Some(ac) = working.iter().find(|ac| ac.component == entailment && ac.ann.is_empty()) {
-        return Some(vec![(*ac).clone()]);
-    }
+    let mut signature: Vec<Entity> = crate::sig::typed_signature(entailment);
+    signature.sort();
+    signature.dedup();
 
     // 1. The ⊥⊤*-module for the entailment's signature.
     let comps: Vec<Component<RcStr>> = working.iter().map(|ac| ac.component.clone()).collect();
-    let seed: HashSet<String> = [sub.to_string(), sup.to_string()].into_iter().collect();
+    let seed: HashSet<String> = signature.iter().map(|(_, iri)| iri.clone()).collect();
     let module: Vec<&Ax> = crate::extract::star_module_indices(&comps, &seed)
         .into_iter()
         .map(|i| working[i])
@@ -523,40 +507,156 @@ pub(crate) fn justification(
     let ix = Index::new(&module);
 
     // 2. Expansion.
-    let expanded = expand(&module, &ix, sub, sup, entails, order)?;
+    let expanded = expand(&module, &ix, &signature, entails, order)?;
 
     // 3. The order the expansion is contracted in: the table it was copied
     // into, then the larger table it was copied out of, which first held the
-    // whole module.
-    let naming = AnnotatedComponent {
-        component: Component::SubClassOf(SubClassOf {
-            sub: CE::Class(b.class(NAMING_CLASS)),
-            sup: CE::Class(b.class(sub)),
-        }),
-        ann: Default::default(),
-    };
-    let mut members: Vec<&Ax> = expanded.iter().map(|&i| module[i]).collect();
-    members.push(&naming);
+    // whole module. Each holds the naming axiom as well. Axioms of one slot stand
+    // type by type; within a type their order is drawn afresh in each run, and
+    // the hash stands in for it.
     let outer = crate::owlapi_hash::java_hashset_capacity(module.len() + 1);
-    let inner = copy_capacity(members.len());
-    let hash = |ac: &Ax| crate::owlapi_hash::axiom_hash(&ac.component, &ac.ann, order).unwrap_or(0);
-    let mut keyed: Vec<(usize, usize, i32, &Ax)> =
-        members.iter().map(|ac| (bucket(hash(ac), inner), bucket(hash(ac), outer), hash(ac), *ac)).collect();
-    keyed.sort_by(|a, b| (a.0, a.1, a.2).cmp(&(b.0, b.1, b.2)));
-    let order: Vec<&Ax> = keyed.into_iter().map(|k| k.3).collect();
+    let inner = copy_capacity(expanded.len() + 1);
+    let ranks = axiom_type_ranks();
+    let mut keyed: Vec<(Slot, i32, &Ax)> = expanded
+        .iter()
+        .map(|&i| {
+            let ac = module[i];
+            let hash = crate::owlapi_hash::axiom_hash(&ac.component, &ac.ann, order).unwrap_or(0);
+            ((bucket(hash, inner), bucket(hash, outer), ranks[axiom_type_name(&ac.component)]), hash, ac)
+        })
+        .collect();
+    keyed.sort_by_key(|k| (k.0, k.1));
+    let slots: Vec<Slot> = keyed.iter().map(|k| k.0).collect();
+    let order: Vec<&Ax> = keyed.into_iter().map(|k| k.2).collect();
+    let naming = |hash: usize| (hash % inner, hash % outer, ranks["SubClassOf"]);
+    let places = naming_places(&slots, (0..inner.max(outer)).map(naming));
 
     // 4. Contraction.
-    let found = contract(&[], &order, entails);
-    Some(found.into_iter().filter(|ac| !std::ptr::eq(*ac, &naming)).cloned().collect())
+    Some(likeliest(&order, &places, entails).into_iter().map(|i| order[i].clone()).collect())
+}
+
+/// Where an axiom of the expansion stands: its slot in the table the expansion was copied
+/// into, that in the table it was copied out of, and its type's place among the types.
+type Slot = (usize, usize, usize);
+
+/// How likely each place is to be the naming axiom's in a list of axioms: place `i` is
+/// before the axiom at `i`, and the last is after them all. `slots` are the axioms', in
+/// order. The naming axiom is as likely at each of `namings`, and there at any place among
+/// the axioms that share it.
+fn naming_places(slots: &[Slot], namings: impl ExactSizeIterator<Item = Slot>) -> Vec<f64> {
+    let mut places = vec![0.0; slots.len() + 1];
+    let likely = 1.0 / namings.len() as f64;
+    for naming in namings {
+        let first = slots.partition_point(|&s| s < naming);
+        let last = slots.partition_point(|&s| s <= naming);
+        for place in &mut places[first..=last] {
+            *place += likely / (last - first + 1) as f64;
+        }
+    }
+    places
+}
+
+/// The justification that contracting `order` most likely finds, with the naming axiom at
+/// each of its places as likely as `places` says.
+///
+/// One contraction tells of every place that parts the halves as its own does. So the
+/// places not told of yet are taken a run at a time, from the middle of the likeliest,
+/// until no other justification can be likelier than the first.
+fn likeliest(order: &[&Ax], places: &[f64], entails: &dyn Fn(&[&Ax]) -> bool) -> Vec<usize> {
+    let asked: std::cell::RefCell<HashMap<Vec<usize>, bool>> = Default::default();
+    let entails = |set: &[usize]| -> bool {
+        let mut key: Vec<usize> = set.iter().copied().filter(|&i| i != NAMING).collect();
+        key.sort_unstable();
+        if let Some(&known) = asked.borrow().get(&key) {
+            return known;
+        }
+        let entailed = entails(&key.iter().map(|&i| order[i]).collect::<Vec<_>>());
+        asked.borrow_mut().insert(key, entailed);
+        entailed
+    };
+    let weight = |run: &Range<usize>| places[run.clone()].iter().sum::<f64>();
+    // Each justification found, sorted, with how likely it is and as it was found.
+    let mut found: Vec<(Vec<usize>, f64, Vec<usize>)> = Vec::new();
+    let mut untold = vec![0..places.len()];
+    loop {
+        let heaviest = (0..untold.len()).max_by(|&a, &b| weight(&untold[a]).total_cmp(&weight(&untold[b])));
+        let run = untold.swap_remove(heaviest.expect("a run is left while another justification can be likelier"));
+        let place = run.start + run.len() / 2;
+        let mut members: Vec<usize> = (0..order.len()).collect();
+        members.insert(place, NAMING);
+        let mut contraction = Contraction { entails: &entails, place, alike: run.clone() };
+        let mut justification = contraction.contract(&[], &members);
+        justification.retain(|&i| i != NAMING);
+        let alike = contraction.alike;
+        untold.extend([run.start..alike.start, alike.end..run.end].into_iter().filter(|r| !r.is_empty()));
+        let mut key = justification.clone();
+        key.sort_unstable();
+        match found.iter_mut().find(|f| f.0 == key) {
+            Some(f) => f.1 += weight(&alike),
+            None => found.push((key, weight(&alike), justification)),
+        }
+        found.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let second = found.get(1).map_or(0.0, |f| f.1);
+        if untold.is_empty() || found[0].1 >= second + untold.iter().map(&weight).sum::<f64>() {
+            return found.swap_remove(0).2;
+        }
+    }
+}
+
+/// Stands for the naming axiom among the axioms a contraction is given by number. It
+/// entails nothing.
+const NAMING: usize = usize::MAX;
+
+/// A divide-and-conquer contraction of axioms given by number.
+struct Contraction<'e> {
+    /// Whether a set of the axioms entails what is to be justified.
+    entails: &'e dyn Fn(&[usize]) -> bool,
+    /// The place of [`NAMING`] among the axioms, where it is one of them.
+    place: usize,
+    /// The places it could have been at with every half holding the same axioms.
+    alike: Range<usize>,
+}
+
+impl<'e> Contraction<'e> {
+    /// The contraction of a set without the naming axiom.
+    fn unnamed(entails: &'e dyn Fn(&[usize]) -> bool) -> Self {
+        Contraction { entails, place: 0, alike: 0..0 }
+    }
+
+    /// `o` contracted against the fixed part `s`.
+    fn contract(&mut self, s: &[usize], o: &[usize]) -> Vec<usize> {
+        if o.len() == 1 {
+            return o.to_vec();
+        }
+        let half = o.len() / 2;
+        if let Some(at) = o.iter().position(|&i| i == NAMING) {
+            if at < half {
+                self.alike.end = self.alike.end.min(self.place + half - at);
+            } else {
+                self.alike.start = self.alike.start.max(self.place - (at - half));
+            }
+        }
+        let (s1, s2) = o.split_at(half);
+        let with = |extra: &[usize]| [s, extra].concat();
+        if (self.entails)(&with(s1)) {
+            return self.contract(s, s1);
+        }
+        if (self.entails)(&with(s2)) {
+            return self.contract(s, s2);
+        }
+        let s1p = self.contract(&with(s2), s1);
+        let s2p = self.contract(&with(&s1p), s2);
+        [s1p, s2p].concat()
+    }
 }
 
 /// The expansion: the indices (into the module) of the axioms it holds when
-/// they first entail the entailment, or `None` if they never do.
+/// they first entail the entailment, whose entities are `signature`, or `None`
+/// if they never do.
 fn expand(
     module: &[&Ax],
     ix: &Index,
-    sub: &str,
-    sup: &str,
+    signature: &[Entity],
     entails: &dyn Fn(&[&Ax]) -> bool,
     order: NaturalOrder,
 ) -> Option<Vec<usize>> {
@@ -564,10 +664,9 @@ fn expand(
         let axioms: Vec<&Ax> = set.iter().map(|&i| module[i]).collect();
         entails(&axioms)
     };
-    let signature: Vec<Entity> = vec![(kind::CLASS, sub.to_string()), (kind::CLASS, sup.to_string())];
     let mut expansion: HashSet<usize> = HashSet::new();
     let mut expanded: HashSet<Entity> = HashSet::new();
-    for e in &signature {
+    for e in signature {
         expanded.insert(e.clone());
         expansion.extend(ix.defs(e).iter().copied());
     }
@@ -575,7 +674,7 @@ fn expand(
     let mut disjoint_seen: HashSet<usize> = HashSet::new();
     let mut expansion_sig: HashSet<Entity> = HashSet::new();
     // The declarations of the signature's entities stand in the set from the
-    // start, so the count the rounds compare against starts two higher.
+    // start, so there is a first round whatever defines them.
     let mut size = usize::MAX;
     while size != expansion.len() {
         size = expansion.len();
@@ -640,31 +739,6 @@ fn expand(
             return None;
         }
     }
-}
-
-/// Divide-and-conquer contraction of `o` against the fixed part `s`.
-fn contract<'a>(s: &[&'a Ax], o: &[&'a Ax], entails: &dyn Fn(&[&Ax]) -> bool) -> Vec<&'a Ax> {
-    if o.len() == 1 {
-        return o.to_vec();
-    }
-    let half = o.len() / 2;
-    let (s1, s2) = o.split_at(half);
-    let with = |extra: &[&'a Ax]| -> Vec<&'a Ax> {
-        let mut v = s.to_vec();
-        v.extend_from_slice(extra);
-        v
-    };
-    if entails(&with(s1)) {
-        return contract(s, s1, entails);
-    }
-    if entails(&with(s2)) {
-        return contract(s, s2, entails);
-    }
-    let s1p = contract(&with(s2), s1, entails);
-    let s2p = contract(&with(&s1p), s2, entails);
-    let mut out = s1p;
-    out.extend(s2p);
-    out
 }
 
 #[cfg(test)]

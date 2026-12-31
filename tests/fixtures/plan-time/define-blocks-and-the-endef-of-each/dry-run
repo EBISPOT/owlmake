@@ -1,0 +1,2 @@
+exit 0
+echo "[abc] [7]" > out.txt

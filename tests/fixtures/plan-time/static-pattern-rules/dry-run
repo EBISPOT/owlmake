@@ -1,0 +1,15 @@
+exit 0
+mkdir -p listed
+echo "a made from in/a.in" > listed/a.txt
+cat in/a.in >> listed/a.txt
+echo "b made from in/b.in" > listed/b.txt
+cat in/b.in >> listed/b.txt
+mkdir -p .
+echo "[one.out] [one.in] [one.in more-one.txt too.txt added.txt] [one]" > one.out
+mkdir -p sub
+echo "[sub/two.out] [sub/two.in] [sub/two.in more-sub/two.txt] [sub/two]" > sub/two.out
+mkdir -p .
+echo "[odd] [] [] [odd]" > odd
+cat kept.src > kept.txt
+cat own.src1 own.src2 > own.res
+cat listed/a.txt listed/b.txt one.out sub/two.out odd kept.txt own.res > out.txt

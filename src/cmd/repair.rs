@@ -3,8 +3,10 @@
 //!
 //! An entity is deprecated where an annotation assertion gives it
 //! `owl:deprecated "true"^^xsd:boolean`, and its replacement is the value of its
-//! `term replaced by` (IAO:0100001). Both are read from the whole imports
-//! closure; only the ontology's own axioms are rewritten.
+//! `term replaced by` (IAO:0100001), or one of the values where it has several. A
+//! replacement that is deprecated itself is followed to the one it has, until one is
+//! not. Both are read from the whole imports closure; only the ontology's own axioms are
+//! rewritten.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -15,6 +17,7 @@ use horned_owl::model::{
     ObjectPropertyExpression as OPE, RcStr, SubObjectPropertyExpression as SOPE,
 };
 
+use crate::emulation::Behaviour;
 use crate::model::Model;
 
 #[derive(ClapArgs)]
@@ -47,7 +50,7 @@ pub struct Args {
     #[arg(short = 'A', long = "annotation-properties-file", value_name = "FILE")]
     pub annotation_properties_file: Option<PathBuf>,
 
-    /// Read and not used: the ontology keeps its IRI.
+    /// The IRI that `diff` says the ontology was loaded from. The ontology keeps its own.
     #[arg(short = 'O', long = "output-iri", value_name = "IRI")]
     pub output_iri: Option<String>,
 
@@ -70,6 +73,8 @@ pub struct RepairOptions {
     /// The annotation properties, as given, whose assertions on a deprecated
     /// entity move to its replacement.
     pub annotation_properties: Vec<String>,
+    /// The IRI the ontology is said to be loaded from after this, where it is not its own.
+    pub output_iri: Option<String>,
 }
 
 impl RepairOptions {
@@ -82,6 +87,7 @@ impl RepairOptions {
             invalid_references: invalid_references.unwrap_or(false) || !merge,
             merge_axiom_annotations: merge,
             annotation_properties: Vec::new(),
+            output_iri: None,
         }
     }
 }
@@ -91,6 +97,7 @@ pub fn step(piped: Option<Model>, args: &Args) -> anyhow::Result<Option<Model>> 
     args.common.apply(&mut model)?;
     let mut opts = RepairOptions::from_switches(args.invalid_references, args.merge_axiom_annotations);
     opts.annotation_properties = args.annotation_property.clone();
+    opts.output_iri = args.output_iri.clone();
     if let Some(path) = &args.annotation_properties_file {
         opts.annotation_properties.extend(read_annotation_properties(path)?);
     }
@@ -122,12 +129,17 @@ pub fn repair_with(mut model: Model, opts: &RepairOptions) -> Model {
     if opts.invalid_references {
         migrate_deprecated(&mut model, &opts.annotation_properties);
     }
+    crate::cmd::end_outliving_closure(&mut model);
+    // The ontology is said to be loaded from its own IRI after this, unless from another.
+    if let Some(iri) = opts.output_iri.clone().or_else(|| crate::build::model_ontology_id(&model).0) {
+        model.opened.from = Some(crate::model::ReadFrom::Iri(iri));
+    }
     model
 }
 
 /// Merge the ontology's own axioms that differ only in their annotations into
 /// one carrying all of them.
-fn merge_axiom_annotations(model: &mut Model) {
+pub(crate) fn merge_axiom_annotations(model: &mut Model) {
     let mut groups: BTreeMap<Component<RcStr>, Vec<AnnotatedComponent<RcStr>>> = BTreeMap::new();
     for ac in model.ont.iter() {
         if !model.imported_components.contains(ac) {
@@ -142,7 +154,7 @@ fn merge_axiom_annotations(model: &mut Model) {
         for ac in &twins {
             model.ont.remove(ac);
         }
-        model.ont.insert(AnnotatedComponent { component, ann });
+        model.assert_own(AnnotatedComponent { component, ann });
     }
 }
 
@@ -151,34 +163,75 @@ const OWL_DEPRECATED: &str = "http://www.w3.org/2002/07/owl#deprecated";
 const IAO_REPLACED_BY: &str = "http://purl.obolibrary.org/obo/IAO_0100001";
 const XSD_BOOLEAN: &str = "http://www.w3.org/2001/XMLSchema#boolean";
 
-/// Rename every deprecated entity that has a replacement to it, all at once,
-/// in the ontology's own axioms but for those that belong to the entity: its
+/// Rename every deprecated entity that has a replacement to it, all at once
+/// ([`in_use`]), in the ontology's own axioms but for those that belong to the entity: its
 /// declarations, its annotation assertions other than those of
 /// `annotation_properties`, and, of a class or an object property, the axioms
 /// about it.
 fn migrate_deprecated(model: &mut Model, annotation_properties: &[String]) {
-    let mut deprecated: Vec<String> = Vec::new();
-    let mut replacements: HashMap<String, Vec<AnnotationValue<RcStr>>> = HashMap::new();
+    let mut deprecated: BTreeSet<&str> = BTreeSet::new();
+    let mut replaced: HashSet<&str> = HashSet::new();
     for ac in model.ont.iter() {
         let Component::AnnotationAssertion(aa) = &ac.component else { continue };
         let AnnotationSubject::IRI(subject) = &aa.subject else { continue };
         match aa.ann.ap.0.as_ref() {
-            OWL_DEPRECATED if is_true(&aa.ann.av) => deprecated.push(subject.as_ref().to_string()),
-            IAO_REPLACED_BY => replacements.entry(subject.as_ref().to_string()).or_default().push(aa.ann.av.clone()),
+            OWL_DEPRECATED if is_true(&aa.ann.av) => _ = deprecated.insert(subject.as_ref()),
+            IAO_REPLACED_BY => _ = replaced.insert(subject.as_ref()),
             _ => {}
         }
     }
-    // Of an entity's replacements, the first in the natural order that names an
-    // IRI.
-    let order = model.natural_order();
-    let mut map: HashMap<String, String> = HashMap::new();
-    for iri in deprecated {
-        let Some(values) = replacements.get(&iri) else { continue };
-        let mut values: Vec<&AnnotationValue<RcStr>> = values.iter().collect();
-        values.sort_by(|a, b| order.annotation_value(a, b));
-        if let Some(target) = values.into_iter().find_map(|v| replacement(model, v)) {
-            map.insert(iri, target);
+    replaced.retain(|iri| deprecated.contains(iri));
+    // What each ontology of the closure says of each of them, by the ontology's identity.
+    let (iri, version) = crate::build::model_ontology_id(model);
+    let own = crate::model::identity_key(iri.as_deref(), version.as_deref());
+    let mut about: HashMap<&str, BTreeMap<&[u16], Vec<&AnnotatedComponent<RcStr>>>> = HashMap::new();
+    let mut assertions: HashMap<&[u16], usize> = HashMap::new();
+    for ac in model.ont.iter() {
+        let Component::AnnotationAssertion(aa) = &ac.component else { continue };
+        let of = model.imported_components.stated_by(ac).unwrap_or(&own);
+        *assertions.entry(of).or_default() += 1;
+        match &aa.subject {
+            AnnotationSubject::IRI(subject) if replaced.contains(subject.as_ref()) => {
+                about.entry(subject.as_ref()).or_default().entry(of).or_default().push(ac)
+            }
+            _ => {}
         }
+    }
+    // The replacements of an entity that name an IRI, the last one first: the ontologies are
+    // gone through in the order of their identities, and what each says of the entity in the
+    // order it holds that in.
+    let mut replacements: HashMap<&str, Vec<String>> = HashMap::new();
+    for (iri, said) in about {
+        let held = said
+            .into_iter()
+            .flat_map(|(of, said)| crate::kgcl::apply::in_the_order_held(model, iri, said, assertions[of]));
+        let named = held.filter_map(|ac| match &ac.component {
+            Component::AnnotationAssertion(aa) if aa.ann.ap.0.as_ref() == IAO_REPLACED_BY => replacement(model, &aa.ann.av),
+            _ => None,
+        });
+        let mut named: Vec<String> = named.collect();
+        named.reverse();
+        replacements.insert(iri, named);
+    }
+    let mut map: HashMap<String, String> = HashMap::new();
+    let mut without: Vec<&str> = Vec::new();
+    for iri in deprecated.iter().copied() {
+        let Some(last) = replacements.get(iri).and_then(|named| named.first()) else { continue };
+        let target = match Behaviour::RepairStopsAtAnObsoleteTerm.is_reproduced() {
+            true => Some(last),
+            false => in_use(iri, &replacements, &deprecated, &mut HashSet::new()),
+        };
+        match target {
+            Some(target) => _ = map.insert(iri.to_string(), target.clone()),
+            None => without.push(iri),
+        }
+    }
+    if !without.is_empty() {
+        status!(
+            "repair: {} obsolete term(s) are replaced by obsolete terms alone, so what refers to them is left as it is: {}",
+            without.len(),
+            without.join(", ")
+        );
     }
     if map.is_empty() {
         return;
@@ -195,6 +248,24 @@ fn migrate_deprecated(model: &mut Model, annotation_properties: &[String]) {
         .cloned()
         .collect();
     crate::cmd::rename::rename_entities_at_once(model, &map, |ac| keep.contains(ac));
+}
+
+/// What replaces the deprecated entity `iri` and is not deprecated: the first of its
+/// `replacements` that is not, or that one leads to in the same way. None where all of
+/// them end at a deprecated entity, or lead back to one of those `seen`.
+fn in_use<'a>(
+    iri: &'a str,
+    replacements: &'a HashMap<&str, Vec<String>>,
+    deprecated: &BTreeSet<&str>,
+    seen: &mut HashSet<&'a str>,
+) -> Option<&'a String> {
+    if !seen.insert(iri) {
+        return None;
+    }
+    replacements.get(iri)?.iter().find_map(|named| match deprecated.contains(named.as_str()) {
+        true => in_use(named, replacements, deprecated, seen),
+        false => Some(named),
+    })
 }
 
 /// Whether a value is the `xsd:boolean` true.

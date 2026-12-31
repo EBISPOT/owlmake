@@ -33,6 +33,8 @@ use horned_owl::model::{
 use crate::io::entities::{self, Kind};
 use crate::io::natural_order::{iri_split, sorted_set, NaturalOrder};
 use crate::io::owlrdf::esc;
+use crate::io::stated_order::{Annotations, InOrder, StatedOrder};
+use crate::strings;
 use crate::model::Model;
 
 const OWL_NS: &str = "http://www.w3.org/2002/07/owl#";
@@ -553,6 +555,7 @@ impl<W: Write> Renderer<'_, W> {
             C::OntologyID(_) | C::DocIRI(_) | C::Import(_) | C::OntologyAnnotation(_) => return Ok(()),
         };
         self.xml.start(name)?;
+        let _written = crate::io::stated_order::writing_axiom(ac);
         self.annotations(ac.ann.iter())?;
         match &ac.component {
             C::DeclareClass(e) => self.entity("Class", e.0.as_ref())?,
@@ -801,11 +804,14 @@ pub fn save<W: Write>(model: &Model, prefixes: &[(String, String)], w: &mut W) -
             _ => None,
         })
         .collect();
-    r.annotations(ont_anns)?;
+    for a in order.sorted_annotations(ont_anns) {
+        let _written = crate::io::stated_order::writing_ontology_annotation(a);
+        r.annotation(a)?;
+    }
 
     let mut decls: Vec<&AnnotatedComponent<RcStr>> = Vec::new();
     let mut axioms: Vec<&AnnotatedComponent<RcStr>> = Vec::new();
-    for ac in model.ont.iter() {
+    for ac in StatedOrder::axioms(model) {
         match NaturalOrder::axiom_index(&ac.component) {
             0 => decls.push(ac),
             99 => {}
@@ -846,16 +852,102 @@ pub(crate) fn has_scheme(s: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
 }
 
+/// An OWL/XML document as [`normalise`] rewrites it.
+pub(crate) struct Normalised {
+    pub(crate) text: String,
+    /// The prefixes it declared: name → namespace, in document order.
+    pub(crate) prefixes: Vec<(String, String)>,
+    /// Its `xml:base`, as written.
+    pub(crate) base: Option<String>,
+}
+
+/// The IRIs an OWL/XML document's `Import` elements hold, in document order, as
+/// [`normalise`] reads them.
+pub(crate) fn imports(text: &str) -> Result<Vec<String>> {
+    use quick_xml::events::Event;
+    let mut reader = quick_xml::Reader::from_str(text);
+    let mut named = Vec::new();
+    let mut in_import = false;
+    loop {
+        match reader.read_event().context("reading OWL/XML")? {
+            Event::Start(e) => in_import = e.local_name().as_ref() == b"Import",
+            Event::End(_) => in_import = false,
+            Event::Text(t) if in_import => {
+                named.push(t.unescape().context("reading an OWL/XML import")?.trim().to_string());
+            }
+            Event::Eof => return Ok(named),
+            _ => {}
+        }
+    }
+}
+
+/// The order `text`, a document as [`normalise`] writes it, states annotations in.
+pub(crate) fn annotations_of(text: &str) -> Option<Annotations> {
+    use quick_xml::events::Event;
+    /// An element: where it begins, whether it is an annotation, and the annotations it
+    /// holds.
+    type Within<'t> = (usize, bool, Vec<&'t str>);
+    let mut reader = quick_xml::Reader::from_str(text);
+    let mut open: Vec<Within> = Vec::new();
+    let mut lists = Vec::new();
+    // The statements that hold them, and the lists there were when the last began.
+    let (mut statements, mut before_it) = (String::new(), 0);
+    // What stands ahead of the ontology's first statement, and the end of the ontology.
+    let mut head = None;
+    let mut end = "";
+    loop {
+        let from = reader.buffer_position() as usize;
+        let event = reader.read_event().ok()?;
+        if let (1, None, Event::Start(e) | Event::Empty(e)) = (open.len(), head, &event) {
+            head = (e.local_name().as_ref() != b"Prefix").then(|| &text[..from]);
+        }
+        match event {
+            Event::Start(e) => open.push((from, e.local_name().as_ref() == b"Annotation", Vec::new())),
+            Event::End(_) => {
+                let to = reader.buffer_position() as usize;
+                let (begins, is_one, held) = open.pop()?;
+                if open.is_empty() {
+                    end = &text[from..to];
+                } else if held.len() > 1 && held.iter().any(|a| a.matches("Annotation>").count() > 2) {
+                    lists.push(held);
+                }
+                if open.len() == 1 && lists.len() > before_it {
+                    statements.push_str(&text[begins..to]);
+                    before_it = lists.len();
+                }
+                if let (true, Some(around)) = (is_one, open.last_mut()) {
+                    around.2.push(&text[begins..to]);
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    let head = head.unwrap_or_default();
+    let read = |axioms: &str| {
+        let document = format!("{head}{axioms}{end}");
+        let read: (InOrder, horned_owl::curie::PrefixMapping) =
+            horned_owl::io::owx::reader::read(&mut document.as_bytes(), horned_owl::io::ParserConfiguration::default()).ok()?;
+        Some(read.0)
+    };
+    let class = r#"<Class IRI="urn:a"/>"#;
+    Annotations::of(
+        &lists,
+        |stated| read(&stated.map(|a| format!("<Declaration>{a}{class}</Declaration>")).collect::<String>()),
+        || read(&statements),
+    )
+}
+
 /// Rewrite an OWL/XML document so that every IRI in it is absolute and written
 /// as an `IRI`, with no `Prefix` elements left to expand anything with, and
-/// return it together with the prefixes it declared (name → namespace, in
-/// document order).
+/// each anonymous individual has the next of the run's numbers. An import is
+/// numbered where the document names it.
 ///
 /// An `IRI` value (attribute or element) that is not absolute is appended to
 /// `xml:base`; an `abbreviatedIRI` value is expanded with its declared prefix —
 /// a name without a colon uses the default prefix — and an undeclared prefix is
-/// an error.
-pub fn normalise_iris(text: &str) -> Result<(String, Vec<(String, String)>)> {
+/// an error, as is a text that is no IRI ([`crate::iri_syntax`]).
+pub(crate) fn normalise(text: &str) -> Result<Normalised> {
     use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
 
     // First pass: the base and the prefixes, which may follow the elements that
@@ -895,22 +987,17 @@ pub fn normalise_iris(text: &str) -> Result<(String, Vec<(String, String)>)> {
             }
         }
     }
-    let resolve = |v: &str| -> String {
-        let v = v.trim();
-        if has_scheme(v) {
-            v.to_string()
-        } else {
-            match &base {
-                Some(b) => format!("{b}{v}"),
-                None => v.to_string(),
-            }
-        }
+    let resolve = |v: &str| -> Result<String> {
+        crate::iri_syntax::check(v).context("reading an OWL/XML IRI")?;
+        Ok(match &base {
+            Some(b) if !has_scheme(v) => format!("{b}{v}"),
+            _ => v.to_string(),
+        })
     };
     let expand = |v: &str| -> Result<String> {
-        let v = v.trim();
         let (name, local) = v.split_once(':').unwrap_or(("", v));
         match prefixes.iter().rev().find(|(n, _)| n == name) {
-            Some((_, ns)) => Ok(resolve(&format!("{ns}{local}"))),
+            Some((_, ns)) => resolve(&format!("{ns}{local}")),
             None => bail!("OWL/XML: prefix name not declared: {name}:"),
         }
     };
@@ -920,6 +1007,8 @@ pub fn normalise_iris(text: &str) -> Result<(String, Vec<(String, String)>)> {
     // The IRI element being read, if any: its text is an IRI to resolve or a
     // prefixed name to expand.
     let mut in_iri: Option<bool> = None;
+    let mut in_import = false;
+    let mut nodes = NodeIds::default();
     let mut skip_depth = 0usize;
     loop {
         let event = reader.read_event().context("reading OWL/XML")?;
@@ -940,30 +1029,38 @@ pub fn normalise_iris(text: &str) -> Result<(String, Vec<(String, String)>)> {
             }
             Event::Start(e) => {
                 let local = e.local_name().as_ref().to_vec();
+                in_import = local == b"Import";
                 if local == b"AbbreviatedIRI" || local == b"IRI" {
                     in_iri = Some(local == b"AbbreviatedIRI");
                     out.write_event(Event::Start(BytesStart::new("IRI")))?;
                 } else {
-                    out.write_event(Event::Start(rewrite_attrs(&e, &resolve, &expand)?))?;
+                    out.write_event(Event::Start(rewrite_attrs(&e, &resolve, &expand, &mut nodes)?))?;
                 }
             }
             Event::Empty(e) => {
                 let local = e.local_name().as_ref().to_vec();
                 if local == b"AbbreviatedIRI" || local == b"IRI" {
-                    let value = if local == b"AbbreviatedIRI" { expand("")? } else { resolve("") };
+                    let value = if local == b"AbbreviatedIRI" { expand("")? } else { resolve("")? };
                     out.write_event(Event::Start(BytesStart::new("IRI")))?;
                     out.write_event(Event::Text(BytesText::new(&value)))?;
                     out.write_event(Event::End(BytesEnd::new("IRI")))?;
                 } else {
-                    out.write_event(Event::Empty(rewrite_attrs(&e, &resolve, &expand)?))?;
+                    out.write_event(Event::Empty(rewrite_attrs(&e, &resolve, &expand, &mut nodes)?))?;
                 }
             }
             Event::Text(t) if in_iri.is_some() => {
                 let raw = t.unescape().context("reading an OWL/XML IRI")?;
-                let value = if in_iri == Some(true) { expand(&raw)? } else { resolve(&raw) };
+                let value = if in_iri == Some(true) { expand(raw.trim())? } else { resolve(raw.trim())? };
                 out.write_event(Event::Text(BytesText::new(&value)))?;
             }
+            Event::Text(t) if in_import => {
+                let iri = t.unescape().context("reading an OWL/XML import")?.trim().to_string();
+                resolve(&iri)?;
+                super::imports::named_first([iri]);
+                out.write_event(Event::Text(t))?;
+            }
             Event::End(e) => {
+                in_import = false;
                 let local = e.local_name().as_ref().to_vec();
                 if local == b"AbbreviatedIRI" || local == b"IRI" {
                     in_iri = None;
@@ -977,15 +1074,30 @@ pub fn normalise_iris(text: &str) -> Result<(String, Vec<(String, String)>)> {
         }
     }
     let rewritten = String::from_utf8(out.into_inner()).context("OWL/XML is not UTF-8")?;
-    Ok((rewritten, prefixes))
+    Ok(Normalised { text: rewritten, prefixes, base })
 }
 
-/// An element's start tag with its IRI-valued attributes made absolute:
-/// `abbreviatedIRI` becomes `IRI`, holding the expansion.
+/// The numbers an OWL/XML document's anonymous individuals are read under, by
+/// the node id it gives each. A node id is local to the document: each takes
+/// the run's next number where it is first met.
+#[derive(Default)]
+struct NodeIds(std::collections::HashMap<String, u64>);
+
+impl NodeIds {
+    fn label(&mut self, node_id: &str) -> String {
+        let number = *self.0.entry(node_id.to_string()).or_insert_with(|| super::mint_anon_ids(1));
+        format!("genid{number}")
+    }
+}
+
+/// An element's start tag with its IRI-valued attributes made absolute —
+/// `abbreviatedIRI` becomes `IRI`, holding the expansion — and its node id the
+/// one the individual is read under.
 fn rewrite_attrs<'a>(
     e: &quick_xml::events::BytesStart<'a>,
-    resolve: &dyn Fn(&str) -> String,
+    resolve: &dyn Fn(&str) -> Result<String>,
     expand: &dyn Fn(&str) -> Result<String>,
+    nodes: &mut NodeIds,
 ) -> Result<quick_xml::events::BytesStart<'static>> {
     let name = String::from_utf8_lossy(e.name().as_ref()).into_owned();
     let mut out = quick_xml::events::BytesStart::new(name);
@@ -994,7 +1106,13 @@ fn rewrite_attrs<'a>(
         let key = String::from_utf8_lossy(a.key.as_ref()).into_owned();
         let value = a.unescape_value().context("reading an OWL/XML attribute")?;
         match key.as_str() {
-            "IRI" | "URI" => out.push_attribute(("IRI", resolve(&value).as_str())),
+            "IRI" | "URI" => out.push_attribute(("IRI", resolve(&value)?.as_str())),
+            // As `strings::marked` has the strings of other documents.
+            "datatypeIRI" if resolve(&value)? == strings::XSD_STRING => {
+                out.push_attribute((key.as_str(), strings::STATED))
+            }
+            "datatypeIRI" | "facet" => out.push_attribute((key.as_str(), resolve(&value)?.as_str())),
+            "nodeID" => out.push_attribute(("nodeID", nodes.label(&value).as_str())),
             "abbreviatedIRI" => out.push_attribute(("IRI", expand(&value)?.as_str())),
             _ => out.push_attribute((key.as_str(), value.as_ref())),
         }

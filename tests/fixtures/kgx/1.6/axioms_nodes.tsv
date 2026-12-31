@@ -1,0 +1,26 @@
+id	category	name	provided_by	iri
+MONDO:0000001	biolink:Disease	disease again	axioms.json	http://purl.obolibrary.org/obo/MONDO_0000001
+MONDO:0000010	biolink:NamedThing		Graph	
+MONDO:0000011	biolink:NamedThing		Graph	
+MONDO:0000012	biolink:NamedThing		Graph	
+MONDO:0000013	biolink:NamedThing		Graph	
+MONDO:0000014	biolink:NamedThing		Graph	
+MONDO:0000015	biolink:NamedThing		Graph	
+MONDO:0000016	biolink:NamedThing		Graph	
+MONDO:0000017	biolink:NamedThing		Graph	
+MONDO:0000018	biolink:NamedThing		Graph	
+MONDO:0000019	biolink:NamedThing		Graph	
+MONDO:0000020	biolink:NamedThing		Graph	
+MONDO:0000021	biolink:NamedThing		Graph	
+MONDO:0000022	biolink:NamedThing		Graph	
+MONDO:0000023	biolink:NamedThing		Graph	
+MONDO:0000024	biolink:NamedThing		Graph	
+MONDO:0000025	biolink:NamedThing		Graph	
+MONDO:0000026	biolink:NamedThing		Graph	
+MONDO:0000027	biolink:NamedThing		Graph	
+MONDO:0000028	biolink:NamedThing		Graph	
+MONDO:0000029	biolink:NamedThing		Graph	
+MONDO:0000030	biolink:NamedThing		Graph	
+MONDO:0000031	biolink:NamedThing		Graph	
+MONDO:0000032	biolink:NamedThing		Graph	
+MONDO:0000050	biolink:NamedThing		Graph	

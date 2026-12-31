@@ -1,0 +1,28 @@
+exit 0
+make x.owl
+cat upstream/a.ofn > mirror/a.owl
+echo made mirror/a.owl >> runs.txt
+cat mirror/a.owl > cut.txt
+echo made cut.txt >> runs.txt
+cat x-edit.ofn cut.txt > x.owl
+echo made x.owl >> runs.txt
+echo "# up to date" >> runs.txt
+make x.owl
+cat upstream/a.ofn > mirror/a.owl
+echo made mirror/a.owl >> runs.txt
+cat mirror/a.owl > cut.txt
+echo made cut.txt >> runs.txt
+cat x-edit.ofn cut.txt > x.owl
+echo made x.owl >> runs.txt
+echo "# newer upstream" >> runs.txt
+touch -d '3 minutes ago' mirror/a.owl
+touch -d '2 minutes ago' cut.txt
+touch -d '1 minute ago' x.owl
+make x.owl
+cat upstream/a.ofn > mirror/a.owl
+echo made mirror/a.owl >> runs.txt
+cat mirror/a.owl > cut.txt
+echo made cut.txt >> runs.txt
+cat x-edit.ofn cut.txt > x.owl
+echo made x.owl >> runs.txt
+cp runs.txt out.txt

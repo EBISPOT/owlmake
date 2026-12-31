@@ -1,0 +1,4 @@
+exit 0
+echo "start" > out.txt
+if [ false = true ]; then echo "patterns" >> out.txt; fi
+echo "PAT=false" >> out.txt

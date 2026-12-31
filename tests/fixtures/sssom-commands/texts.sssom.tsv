@@ -1,0 +1,44 @@
+#curie_map:
+#  X: http://example.org/x_
+#  Y: http://example.org/y_
+#  "a.b": http://example.org/ab_
+#mapping_set_id: https://example.org/k
+#license: https://example.org/lic
+#sssom_version: "1.1"
+#publication_date: 2020-01-02
+#mapping_set_version: "2020-01-02"
+#issue_tracker: https://example.org/issues
+#subject_source_version: 1.0
+#object_source_version: "0012"
+#other: "  lead and trail  "
+#comment: "a text with 'single' and \"double\" quotation marks that is long enough to go past the eightieth column of its line"
+#mapping_set_title: "- dash"
+#creator_label:
+#- "null"
+#- "#hash"
+#- "a: b"
+#- "ends with:"
+#- "x #y"
+#- "1e3"
+#- "\ttab"
+#- "https://example.org/a/very/long/address/that/goes/on/and/on/and/on/beyond/eighty/columns/in/one/word"
+#- ""
+#- "[flow]"
+#- "@at"
+#- "*star"
+#- "?q"
+#- "%pct"
+#- "~"
+#- "a, b"
+#- "!bang"
+#- "it's"
+#- "é 😀 \u200b"
+#creator_id: X:1|X:2
+#extension_definitions:
+#- slot_name: ext
+#  property: http://example.org/p
+#  type_hint: http://www.w3.org/2001/XMLSchema#string
+#mapping_provider: https://example.org/provider
+subject_id	predicate_id	object_id	mapping_justification
+X:1	skos:exactMatch	Y:1	semapv:LexicalMatching
+X:2	skos:exactMatch	Y:2	semapv:LexicalMatching

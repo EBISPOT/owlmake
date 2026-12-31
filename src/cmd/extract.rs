@@ -59,8 +59,8 @@ pub struct Args {
     #[arg(short = 'c', long, num_args = 1, default_missing_value = "true", value_parser = crate::cmd::BoolParser)]
     pub copy_ontology_annotations: Option<bool>,
 
-    /// Annotate extracted terms with rdfs:isDefinedBy / oboInOwl:source = their
-    /// source ontology IRI (`true` or `yes` in any case; default false).
+    /// State with rdfs:isDefinedBy which ontology defines each entity of the
+    /// module, by its IRI (`true` or `yes` in any case; default false).
     #[arg(short = 'a', long, num_args = 1, default_missing_value = "true", value_parser = crate::cmd::parse_option_true)]
     pub annotate_with_source: Option<bool>,
 
@@ -68,9 +68,8 @@ pub struct Args {
     #[arg(short = 'n', long, default_value = "include")]
     pub individuals: String,
 
-    /// Handle imports: include|exclude. owlmake operates on the already-merged
-    /// input (it does not follow owl:imports during extract), so `include` is a
-    /// no-op and `exclude` drops any owl:imports declarations.
+    /// Handle imports: `include` takes the module from the document and
+    /// everything it imports, `exclude` from the document alone.
     #[arg(short = 'M', long, default_value = "include")]
     pub imports: String,
 
@@ -78,8 +77,8 @@ pub struct Args {
     #[arg(short = 'N', long, default_value = "all")]
     pub intermediates: String,
 
-    /// Mapping file of term→source ontology IRI, one
-    /// `TERM<tab/space>SOURCE_IRI` per line, used by --annotate-with-source.
+    /// A .tsv or .csv table with a header, of entities and the ontology that
+    /// defines each, a prefix or an IRI, for --annotate-with-source.
     #[arg(short = 's', long, value_name = "FILE")]
     pub sources: Option<PathBuf>,
 
@@ -88,7 +87,8 @@ pub struct Args {
     #[arg(short = 'f', long, num_args = 1, default_missing_value = "true", value_parser = crate::cmd::parse_option_true)]
     pub force: Option<bool>,
 
-    /// Set the module's ontology IRI.
+    /// The module's IRI. A MIREOT module keeps the ontology's, and `diff` says that it
+    /// was loaded from this one.
     #[arg(short = 'O', long, value_name = "IRI")]
     pub output_iri: Option<String>,
 
@@ -108,6 +108,8 @@ pub fn step(
     let mut model = crate::cmd::take_or_load(piped, args.input.as_deref(), &args.common)?;
     args.common.apply(&mut model)?;
 
+    // How a MIREOT's module came to be open, which is not as a new ontology does.
+    let mut opened = None;
     let mut result = if args.method.eq_ignore_ascii_case("MIREOT") {
         // MIREOT climbs from the lower terms to the upper ones and descends from
         // the branch terms. `--term` and `--term-file` seed nothing here, and
@@ -124,6 +126,8 @@ pub fn step(
         }
         let intermediates = Intermediates::parse(&args.intermediates)
             .ok_or_else(|| anyhow::anyhow!("unknown --intermediates value: {}", args.intermediates))?;
+        let from = args.output_iri.clone().or_else(|| crate::build::model_ontology_id(&model).0);
+        opened = Some(model.opened.module(!lower.is_empty(), !branch.is_empty(), from));
         extract::mireot(
             &model,
             &lower,
@@ -133,9 +137,13 @@ pub fn step(
             intermediates,
         )?
     } else {
-        // -M,--imports exclude: drop owl:imports declarations up front (owlmake
-        // never follows them, so `include` needs no special handling).
-        if args.imports.eq_ignore_ascii_case("exclude") {
+        // -M,--imports exclude: the module is taken from the document's own axioms.
+        // A subset is reasoned over the imports all the same, and only a property
+        // the document's own axioms name is a relation of it.
+        let exclude = args.imports.eq_ignore_ascii_case("exclude");
+        let subset = args.method.eq_ignore_ascii_case("subset");
+        if exclude && !subset {
+            crate::cmd::set_imports_apart(&mut model);
             model = select::retain(model, |c| !matches!(c, horned_owl::model::Component::Import(_)));
         }
         // Every other method is seeded by `--term` and `--term-file` alone, and
@@ -155,13 +163,14 @@ pub fn step(
         if seed.is_empty() {
             bail!("MISSING TERMS ERROR term(s) are required with --term or --term-file");
         }
-        let named = crate::cmd::objects::signature_entity_iris(&model, !args.imports.eq_ignore_ascii_case("exclude"));
+        let named = crate::cmd::objects::signature_entity_iris(&model, !exclude);
         if !seed.iter().any(|t| named.contains(t)) && !args.force.unwrap_or(false) {
             bail!("EMPTY TERMS ERROR ontology does not contain input terms");
         }
         let opts = build_options(&model, args)?;
-        if args.method.eq_ignore_ascii_case("subset") {
-            subset_module(model, &seed)?
+        if subset {
+            let header = extract::ontology_annotations(&model);
+            extract::finish_subset(subset_module(model, &seed, !exclude)?, header, &opts)
         } else {
             let method = Method::parse(&args.method)
                 .ok_or_else(|| anyhow::anyhow!("unknown extract method: {}", args.method))?;
@@ -178,13 +187,17 @@ pub fn step(
     // carry. Carrying the input mirror's whole prefix map over instead would
     // abbreviate every namespace it names — 54 MB down to 31 MB for that file —
     // and rewrite every line of every release diff.
-    result.format_prefixes_cleared = true;
+    result.new_document_format();
 
     // A module is a document in its own right: it holds the axioms the extraction
     // selected, wherever in the closure they came from, and it declares no
     // `owl:imports` of its own. The whole point of extracting from an import is
     // that the module can be consumed WITHOUT that import.
     result.detach_import_closure();
+    crate::cmd::stand_alone(&mut result);
+    if let Some(opened) = opened {
+        result.opened = opened;
+    }
 
     crate::cmd::maybe_save(&mut result, args.output.as_deref(), args.format.as_deref())?;
     Ok(Some(result))
@@ -194,36 +207,36 @@ pub fn step(
 /// relations between them. Not a locality-based module at all — the four steps
 /// are:
 ///
-/// 1. `relations` = the seed terms that are object properties in the input;
-/// 2. `materialize` the relation graph over just those relations, on top of every
-///    axiom the input already has;
+/// 1. `relations` = the seed terms that are object properties in the input, or in
+///    its imports where `imports` says so;
+/// 2. `materialize` the relation graph the input and its imports entail over just
+///    those relations, on top of every axiom the input itself has: what an import
+///    states is in the module only as far as it is entailed;
 /// 3. `filter` that to the seed entities with a COMPLETE signature match — an axiom
 ///    survives only when every named entity it mentions is a seed term — then add
 ///    the annotation axioms on those entities and copy the import declarations;
-/// 4. copy the annotation axioms of every object, annotation and data property left
-///    in the result's signature, then `reduce` to drop subclass axioms the survivors
-///    already entail.
+/// 4. copy the annotation axioms the input itself has of every object, annotation and
+///    data property left in the result's signature, then `reduce` to drop subclass
+///    axioms the survivors already entail.
 fn subset_module(
     model: crate::model::Model,
     seed: &HashSet<String>,
+    imports: bool,
 ) -> anyhow::Result<crate::model::Model> {
-    let sig = select::signature_entities(&model);
-    let relations: HashSet<String> =
-        seed.iter().filter(|t| sig.object_properties.contains(*t)).cloned().collect();
+    let object_properties = crate::cmd::objects::signature_object_properties(&model, imports);
+    let relations: HashSet<String> = seed.intersection(&object_properties).cloned().collect();
     if crate::progress::verbosity() >= 1 {
         status!("extract: subset — materializing {} relation(s)", relations.len());
     }
     let source_anns = property_annotation_axioms(&model);
-    // No object sharing created while BUILDING the module survives into it. Two
-    // steps here make one expression stand for several classes: `materialize`
-    // builds one `∃R.D` per (property, filler) and asserts it for every subclass
-    // that gets it, and `--preserve-structure` re-links several classes through
-    // one source expression. Both are real sharing in the model they were made
-    // in — a `materialize` STEP writes exactly that — and neither is sharing
-    // here, because a subset module is rebuilt from the axioms the filter keeps
-    // and each retained restriction is an object of its own again.
+    // No object sharing created while BUILDING the module survives into it.
+    // `materialize` builds one `∃R.D` per (property, filler) and asserts it for
+    // every subclass that gets it. That is real sharing in the model it is made
+    // in — a `materialize` STEP writes exactly that — and it is none here, because
+    // a subset module is rebuilt from the axioms the filter keeps and each
+    // retained restriction is an object of its own again.
     //
-    // Carrying either in leaves the module short of blank nodes: MONDO's
+    // Carrying it in leaves the module short of blank nodes: MONDO's
     // `subsets/mondo-rare.owl` carries 363 more than the shared count, and
     // `uberon`'s `subsets/cumbo.owl` three classes bridged through one removed
     // ancestor spend one node instead of three. The offset renders as swapped
@@ -235,15 +248,34 @@ fn subset_module(
     // `C ⊑ R some D` over the chosen relations and every entailed `C ⊑ D`
     // between named classes, redundant ones included — a restriction the
     // property hierarchy or a chain entails is written out here, and the
-    // reduce below sees neither, so it stays.
+    // reduce below sees neither, so it stays. An individual is in the graph as a
+    // class, below `rdf:type some D` for each class D it is of. A term that is
+    // one names two entities there, and the filter leaves such a term out.
     let materialized = {
         use horned_owl::model::{Build, ClassExpression as CE, Component, MutableOntology, ObjectPropertyExpression as OPE, SubClassOf};
         const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
         const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
-        let reasoner = crate::reason::el::Reasoner::classify(&model);
+        const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+        // The graph follows a union to what every member of it is below; the reduce,
+        // which classifies as `elk` does, follows none.
+        let reasoner = crate::ubergraph::edges::classify(&model, true);
+        // A class that only a declaration names is no part of the graph, though a
+        // reflexive property links every class to itself, and every class is below one
+        // that is the same as `owl:Thing`. As nothing is linked to `owl:Thing`, nothing
+        // is linked to such a one.
+        let everything: HashSet<String> = reasoner.top_equivalents().into_iter().collect();
+        let mut links = reasoner.materialize_all(&relations);
+        let of_every_class = !everything.is_empty() || links.iter().any(|(c, _, d)| c == d);
+        let held = of_every_class.then(|| crate::reason::whelk::held_classes(&model));
+        let is_held = |c: &String| held.as_ref().is_none_or(|held| held.contains(c));
+        links.retain(|(c, _, _)| is_held(c));
+        links.extend(reasoner.materialize_individuals(&relations));
+        links.retain(|(_, r, d)| r == RDF_TYPE || !everything.contains(d));
         let mut m = model;
+        crate::cmd::set_imports_apart(&mut m);
+        m.imports_apart = None;
         let b: Build<crate::model::Str> = Build::new();
-        for (c, r, d) in reasoner.materialize_all(&relations) {
+        for (c, r, d) in links {
             m.ont.insert(Component::SubClassOf(SubClassOf {
                 sub: CE::Class(b.class(c)),
                 sup: CE::ObjectSomeValuesFrom {
@@ -252,7 +284,12 @@ fn subset_module(
                 },
             }));
         }
+        // Nothing is written to be below a class that contradicts itself.
+        let impossible: HashSet<String> = reasoner.unsatisfiable().into_iter().collect();
         for (sub, sup) in reasoner.all_subsumptions() {
+            if impossible.contains(&sup) || !is_held(&sub) {
+                continue;
+            }
             if sub == OWL_THING || sup == OWL_THING || sub == OWL_NOTHING || sup == OWL_NOTHING {
                 continue;
             }
@@ -263,9 +300,17 @@ fn subset_module(
         }
         m
     };
+    // What the module says of its classes and properties is in the graph: nothing is
+    // stated anew across a term it leaves out.
     let terms: Vec<String> = seed.iter().cloned().collect();
-    let mut filtered =
-        crate::cmd::filter::filter(materialized, &terms, &[], &["annotations".to_string()], Some(true))?;
+    let whole = crate::cmd::remove::TermOptions {
+        signature: Some(true.into()),
+        trim: Some(true.into()),
+        preserve_structure: Some(false.into()),
+        ..Default::default()
+    };
+    let annotated = ["annotations".to_string()];
+    let mut filtered = crate::cmd::filter::filter_with(materialized, &terms, &[], &annotated, &[], &[], &whole)?;
     // Property annotations: every annotation axiom the SOURCE ontology has on an
     // object, annotation or data property still in the result's signature. The
     // filter drops them — its seed is the term list, and a property like
@@ -313,9 +358,9 @@ fn subset_module(
     Ok(out)
 }
 
-/// Every `AnnotationAssertion` in `model` whose subject is an object, annotation or
-/// data property — the candidate set for the property-annotation copy in
-/// `subset_module`.
+/// Every `AnnotationAssertion` `model` has itself, its imports' apart, whose subject is
+/// an object, annotation or data property — the candidate set for the
+/// property-annotation copy in `subset_module`.
 fn property_annotation_axioms(
     model: &crate::model::Model,
 ) -> Vec<horned_owl::model::AnnotatedComponent<horned_owl::model::RcStr>> {
@@ -331,6 +376,7 @@ fn property_annotation_axioms(
             },
             _ => false,
         })
+        .filter(|ac| !model.imported_components.contains(*ac))
         .cloned()
         .collect()
 }
@@ -374,23 +420,10 @@ fn build_options(model: &crate::model::Model, args: &Args) -> anyhow::Result<Ext
     let intermediates = Intermediates::parse(&args.intermediates)
         .ok_or_else(|| anyhow::anyhow!("unknown --intermediates value: {}", args.intermediates))?;
 
-    // -s,--sources: a `TERM SOURCE_IRI` per line (CURIEs expanded against the
-    // model's prefix map). Used only by --annotate-with-source.
-    let mut sources: HashMap<String, String> = HashMap::new();
-    if let Some(path) = &args.sources {
-        let text = std::fs::read_to_string(path)
-            .map_err(|e| anyhow::anyhow!("reading --sources {}: {e}", path.display()))?;
-        for line in text.lines() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            let mut it = line.split_whitespace();
-            if let (Some(term), Some(src)) = (it.next(), it.next()) {
-                sources.insert(select::expand(model, term), select::expand(model, src));
-            }
-        }
-    }
+    let sources = match &args.sources {
+        Some(path) => read_sources(model, path)?,
+        None => HashMap::new(),
+    };
 
     Ok(ExtractOptions {
         copy_ontology_annotations: args.copy_ontology_annotations.unwrap_or(false),
@@ -400,4 +433,38 @@ fn build_options(model: &crate::model::Model, args: &Args) -> anyhow::Result<Ext
         output_iri: args.output_iri.clone(),
         sources,
     })
+}
+
+/// The ontology that defines each entity a `--sources` table names. The table, a
+/// `.tsv` or a `.csv` whose first line is its header, gives an entity and either a
+/// prefix, whose namespace is the ontology's IRI in lower case without `.owl`, or
+/// the ontology's IRI.
+fn read_sources(model: &crate::model::Model, path: &std::path::Path) -> anyhow::Result<HashMap<String, String>> {
+    let shown = path.display().to_string();
+    if !path.exists() {
+        anyhow::bail!("MISSING FILE ERROR file '{shown}' for '--sources' does not exist");
+    }
+    let separator = match shown.rsplit_once('.').map(|(_, extension)| extension) {
+        Some("tsv") => '\t',
+        Some("csv") => ',',
+        _ => anyhow::bail!("INVALID SOURCE MAP ERROR --sources input must be .tsv or .csv"),
+    };
+    let mut sources = HashMap::new();
+    let rows = crate::table::read_instructions(&std::fs::read_to_string(path)?, separator)
+        .map_err(|e| anyhow::anyhow!("--sources {shown}: {e}"))?;
+    for row in rows.into_iter().skip(1) {
+        let [entity, source, ..] = row.as_slice() else {
+            anyhow::bail!("--sources {shown}: a line gives an entity and its source");
+        };
+        let Some(entity) = model.context.iri(entity) else { continue };
+        let source = match model.context.namespace(source) {
+            Some(namespace) => {
+                let namespace = namespace.strip_suffix(['_', '#', '/']).unwrap_or(&namespace);
+                format!("{}.owl", namespace.to_lowercase())
+            }
+            None => source.clone(),
+        };
+        sources.insert(entity, source);
+    }
+    Ok(sources)
 }

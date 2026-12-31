@@ -1,0 +1,28 @@
+format-version: 1.2
+ontology: ex
+
+[Term]
+id: EX:0000001
+name: uno
+
+[Term]
+id: EX:0000002
+name: two
+is_a: EX:0000001 ! uno
+
+[Term]
+id: EX:0000003
+name: three
+is_a: EX:0000001 ! uno
+
+[Term]
+id: EX:0000004
+name: four
+synonym: "quattro" EXACT []
+is_a: EX:0000001 ! uno
+
+[Term]
+id: EX:0000005
+name: five
+is_a: EX:0000004 ! four
+

@@ -1,0 +1,5 @@
+exit 0
+echo g first > one.g
+echo h of one > one.h
+cat one.g one.h > one.c
+rm one.h

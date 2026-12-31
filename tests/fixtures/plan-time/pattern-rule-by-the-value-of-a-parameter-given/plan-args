@@ -1,0 +1,2 @@
+MODE=fast
+env DEEP=2

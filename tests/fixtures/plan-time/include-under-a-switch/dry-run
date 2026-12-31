@@ -1,0 +1,5 @@
+exit 0
+echo made > made.txt
+cat made.txt > part.txt
+echo "[fast] [long]" > out.txt
+cat part.txt >> out.txt

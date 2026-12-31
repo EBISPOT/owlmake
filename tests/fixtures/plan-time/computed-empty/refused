@@ -1,1 +1,0 @@
-what `$(foreach p,$(shell ls pieces/*.txt),<$(p)>)` makes of a listing

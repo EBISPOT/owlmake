@@ -1,0 +1,4 @@
+PREFIX : <http://example.org/r#>
+PREFIX owl: <http://www.w3.org/2002/07/owl#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?v (GROUP_CONCAT(STR(?c); SEPARATOR=" ") AS ?cs) WHERE { ?c rdfs:comment ?v } GROUP BY ?v ORDER BY ?v

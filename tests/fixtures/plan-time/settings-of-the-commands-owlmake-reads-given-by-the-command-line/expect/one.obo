@@ -1,0 +1,18 @@
+format-version: 1.2
+ontology: http://example.org/in.owl
+owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)\nPrefix(xml:=<http://www.w3.org/XML/1998/namespace>)\nPrefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\n\nOntology(\nDeclaration(Class(<http://example.org/A>))\nDeclaration(Class(<http://example.org/B>))\nDeclaration(ObjectProperty(<http://example.org/p>))\n\n############################\n#   Classes\n############################\n\n# Class: <http://example.org/B> (<http://example.org/B>)\n\nEquivalentClasses(<http://example.org/B> ObjectSomeValuesFrom(<http://example.org/p> <http://example.org/A>))\n\n\n)
+
+[Term]
+id: http://example.org/A
+name: a
+comment: one
+
+[Term]
+id: http://example.org/B
+is_a: http://example.org/A ! a
+
+[Term]
+id: http://example.org/C
+is_a: http://example.org/A ! a
+is_a: http://example.org/B
+

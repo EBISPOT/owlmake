@@ -1,0 +1,2 @@
+PREFIX : <http://example.org/>
+SELECT ?s (MIN(?v) AS ?min) (MAX(?v) AS ?max) (GROUP_CONCAT(?v; separator="|") AS ?all) WHERE { ?s :p|:q|:r ?v FILTER(isNumeric(?v)) } GROUP BY ?s ORDER BY ?s

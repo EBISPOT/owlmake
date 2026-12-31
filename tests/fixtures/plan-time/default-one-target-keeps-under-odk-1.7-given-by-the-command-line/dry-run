@@ -1,0 +1,5 @@
+exit 0
+echo "own.part: AT=${AT-none} NAME=${NAME-none}, reads 'cli'" > own.part
+echo "keeps.part: AT=${AT-none} NAME=${NAME-none}, reads ''" > keeps.part
+echo "other.part: AT=${AT-none} NAME=${NAME-none}, reads ''" > other.part
+cat own.part keeps.part other.part in.txt > out.txt

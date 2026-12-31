@@ -1,0 +1,14 @@
+pattern_name: collisions
+pattern_iri: http://purl.obolibrary.org/obo/ex/patterns/collisions.yaml
+classes:
+  widget: EX:0000001
+relations:
+  has_part: BFO:0000051
+vars:
+  part: "'widget'"
+name:
+  text: "widget with %s"
+  vars: [part]
+equivalentTo:
+  text: "'widget' and ('has_part' some %s)"
+  vars: [part]

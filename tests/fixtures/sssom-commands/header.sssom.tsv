@@ -1,0 +1,18 @@
+#curie_map:
+#  X: http://example.org/x_
+#  Y: http://example.org/y_
+#  orcid: https://orcid.org/
+#mapping_set_id: https://example.org/v
+#license: https://example.org/lic
+#mapping_set_version: 1.10
+#mapping_date: 2020-01-02
+#creator_label: Jane|Joe
+#see_also: https://example.org/see
+#mapping_set_description: "A long description of a mapping set that goes on and on, beyond eighty columns, so that a writer that folds its lines folds this one: here and there."
+#mapping_set_title: "Café — the set"
+#comment: "yes"
+#mapping_set_confidence: 0.90
+#other: "a: b # c"
+subject_id	predicate_id	object_id	mapping_justification
+X:1	skos:exactMatch	Y:1	semapv:LexicalMatching
+X:2	skos:exactMatch	Y:2	semapv:LexicalMatching

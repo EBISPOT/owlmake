@@ -1,0 +1,212 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/as-stated#"
+     xml:base="http://example.org/as-stated"
+     xmlns:ex="http://example.org/t#"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/as-stated"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotation properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/t#r -->
+
+    <owl:AnnotationProperty rdf:about="http://example.org/t#r"/>
+    
+
+
+    <!-- http://example.org/t#s -->
+
+    <owl:AnnotationProperty rdf:about="http://example.org/t#s"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/t#p -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/t#p">
+        <rdfs:subPropertyOf rdf:resource="http://example.org/t#q"/>
+    </owl:ObjectProperty>
+    <owl:Annotation>
+        <owl:annotatedSource rdf:nodeID="genid1"/>
+        <owl:annotatedProperty rdf:resource="http://example.org/t#s"/>
+        <owl:annotatedTarget>d</owl:annotatedTarget>
+        <ex:r>n</ex:r>
+    </owl:Annotation>
+    <owl:Axiom rdf:nodeID="genid1">
+        <owl:annotatedSource rdf:resource="http://example.org/t#p"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subPropertyOf"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/t#q"/>
+        <ex:s>d</ex:s>
+    </owl:Axiom>
+    <owl:Annotation>
+        <owl:annotatedSource rdf:nodeID="genid1"/>
+        <owl:annotatedProperty rdf:resource="http://example.org/t#s"/>
+        <owl:annotatedTarget>d</owl:annotatedTarget>
+        <ex:r>m</ex:r>
+    </owl:Annotation>
+    
+
+
+    <!-- http://example.org/t#q -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/t#q"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/t#A -->
+
+    <owl:Class rdf:about="http://example.org/t#A">
+        <rdfs:subClassOf rdf:resource="http://example.org/t#B"/>
+        <ex:s>a (b), &quot;c&quot; # d</ex:s>
+    </owl:Class>
+    <owl:Annotation>
+        <owl:annotatedSource rdf:nodeID="genid10"/>
+        <owl:annotatedProperty rdf:resource="http://example.org/t#s"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/t#B"/>
+        <ex:r>n</ex:r>
+    </owl:Annotation>
+    <owl:Axiom rdf:nodeID="genid10">
+        <owl:annotatedSource rdf:resource="http://example.org/t#A"/>
+        <owl:annotatedProperty rdf:resource="http://example.org/t#s"/>
+        <owl:annotatedTarget>a (b), &quot;c&quot; # d</owl:annotatedTarget>
+        <ex:s rdf:resource="http://example.org/t#B"/>
+    </owl:Axiom>
+    <owl:Annotation>
+        <owl:annotatedSource rdf:nodeID="genid10"/>
+        <owl:annotatedProperty rdf:resource="http://example.org/t#s"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/t#B"/>
+        <ex:r>m</ex:r>
+    </owl:Annotation>
+    <owl:Annotation>
+        <owl:annotatedSource rdf:nodeID="genid4"/>
+        <owl:annotatedProperty rdf:resource="http://example.org/t#s"/>
+        <owl:annotatedTarget>a</owl:annotatedTarget>
+        <ex:r>n</ex:r>
+    </owl:Annotation>
+    <owl:Axiom rdf:nodeID="genid4">
+        <owl:annotatedSource rdf:resource="http://example.org/t#A"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:resource="http://www.w3.org/2002/07/owl#Class"/>
+        <ex:s>a</ex:s>
+    </owl:Axiom>
+    <owl:Annotation>
+        <owl:annotatedSource rdf:nodeID="genid4"/>
+        <owl:annotatedProperty rdf:resource="http://example.org/t#s"/>
+        <owl:annotatedTarget>a</owl:annotatedTarget>
+        <ex:r>m</ex:r>
+    </owl:Annotation>
+    <owl:Annotation>
+        <owl:annotatedSource rdf:nodeID="genid7"/>
+        <owl:annotatedProperty rdf:resource="http://example.org/t#s"/>
+        <owl:annotatedTarget>b</owl:annotatedTarget>
+        <ex:r>o</ex:r>
+    </owl:Annotation>
+    <owl:Axiom rdf:nodeID="genid7">
+        <owl:annotatedSource rdf:resource="http://example.org/t#A"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/t#B"/>
+        <ex:s>a</ex:s>
+        <ex:s>b</ex:s>
+    </owl:Axiom>
+    <owl:Annotation>
+        <owl:annotatedSource rdf:nodeID="genid7"/>
+        <owl:annotatedProperty rdf:resource="http://example.org/t#s"/>
+        <owl:annotatedTarget>b</owl:annotatedTarget>
+        <ex:r>n</ex:r>
+    </owl:Annotation>
+    
+
+
+    <!-- http://example.org/t#B -->
+
+    <owl:Class rdf:about="http://example.org/t#B"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // General axioms
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    <owl:Annotation>
+        <owl:annotatedSource>
+            <owl:Annotation>
+                <owl:annotatedSource rdf:nodeID="genid14"/>
+                <owl:annotatedProperty rdf:resource="http://example.org/t#s"/>
+                <owl:annotatedTarget>c</owl:annotatedTarget>
+                <ex:s>a</ex:s>
+            </owl:Annotation>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://example.org/t#s"/>
+        <owl:annotatedTarget>a</owl:annotatedTarget>
+        <ex:r>n</ex:r>
+    </owl:Annotation>
+    <owl:Axiom rdf:nodeID="genid14">
+        <owl:annotatedSource>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/t#p"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/t#B"/>
+                <rdfs:subClassOf rdf:resource="http://example.org/t#B"/>
+            </owl:Restriction>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/t#B"/>
+        <ex:s>c</ex:s>
+    </owl:Axiom>
+    <owl:Annotation>
+        <owl:annotatedSource>
+            <owl:Annotation>
+                <owl:annotatedSource rdf:nodeID="genid14"/>
+                <owl:annotatedProperty rdf:resource="http://example.org/t#s"/>
+                <owl:annotatedTarget>c</owl:annotatedTarget>
+                <ex:s>a</ex:s>
+            </owl:Annotation>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://example.org/t#s"/>
+        <owl:annotatedTarget>a</owl:annotatedTarget>
+        <ex:r>m</ex:r>
+    </owl:Annotation>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

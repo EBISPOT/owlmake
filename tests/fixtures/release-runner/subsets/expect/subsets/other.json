@@ -1,0 +1,70 @@
+{
+  "graphs" : [ {
+    "nodes" : [ {
+      "id" : "http://purl.obolibrary.org/obo/BFO_0000050",
+      "meta" : {
+        "xrefs" : [ {
+          "val" : "BFO:0000050"
+        } ],
+        "basicPropertyValues" : [ {
+          "pred" : "http://www.geneontology.org/formats/oboInOwl#shorthand",
+          "val" : "part_of"
+        } ]
+      },
+      "type" : "PROPERTY",
+      "lbl" : "part of"
+    }, {
+      "id" : "http://www.geneontology.org/formats/oboInOwl#shorthand",
+      "type" : "PROPERTY",
+      "lbl" : "shorthand"
+    }, {
+      "id" : "http://www.geneontology.org/formats/oboInOwl#inSubset",
+      "type" : "PROPERTY",
+      "lbl" : "in_subset"
+    }, {
+      "id" : "http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion",
+      "type" : "PROPERTY",
+      "lbl" : "has_obo_format_version"
+    }, {
+      "id" : "http://www.geneontology.org/formats/oboInOwl#hasDbXref",
+      "type" : "PROPERTY",
+      "lbl" : "database_cross_reference"
+    }, {
+      "id" : "http://www.geneontology.org/formats/oboInOwl#SubsetProperty",
+      "type" : "PROPERTY",
+      "lbl" : "subset_property"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/TINY_0000003",
+      "meta" : {
+        "subsets" : [ "http://purl.obolibrary.org/obo/tiny#other", "http://purl.obolibrary.org/obo/tiny#slim" ]
+      },
+      "type" : "CLASS",
+      "lbl" : "c"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/tiny#near",
+      "type" : "PROPERTY",
+      "lbl" : "near"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/TINY_0000006",
+      "meta" : {
+        "subsets" : [ "http://purl.obolibrary.org/obo/tiny#slim", "http://purl.obolibrary.org/obo/tiny#other" ]
+      },
+      "type" : "CLASS",
+      "lbl" : "f"
+    } ],
+    "edges" : [ ],
+    "id" : "http://purl.obolibrary.org/obo/tiny/subsets/other.owl",
+    "meta" : {
+      "subsets" : [ ],
+      "xrefs" : [ ],
+      "basicPropertyValues" : [ ]
+    },
+    "equivalentNodesSets" : [ ],
+    "logicalDefinitionAxioms" : [ ],
+    "domainRangeAxioms" : [ ],
+    "propertyChainAxioms" : [ {
+      "predicateId" : "http://purl.obolibrary.org/obo/tiny#near",
+      "chainPredicateIds" : [ "http://purl.obolibrary.org/obo/tiny#near", "http://purl.obolibrary.org/obo/BFO_0000050" ]
+    } ]
+  } ]
+}

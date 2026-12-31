@@ -1,0 +1,11 @@
+pattern_name: complexrange
+classes:
+  acquired: MONDO:0021141
+  disease: MONDO:0000001
+relations:
+  has characteristic: RO:0000053
+vars:
+  disease: "'disease' and 'has characteristic' some 'acquired'"
+equivalentTo:
+  text: "%s and 'has characteristic' some 'acquired'"
+  vars: [disease]

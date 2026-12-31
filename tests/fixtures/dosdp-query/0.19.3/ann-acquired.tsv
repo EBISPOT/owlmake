@@ -1,0 +1,4 @@
+defined_class	defined_class_label	disease	disease_label	disease_match_property
+http://purl.obolibrary.org/obo/MONDO_2000001	acquired anemia	http://purl.obolibrary.org/obo/MONDO_1000001	anemia	http://www.w3.org/2000/01/rdf-schema#label
+http://purl.obolibrary.org/obo/MONDO_2000001	acquired anemia	http://purl.obolibrary.org/obo/MONDO_1000003	anemia	http://www.w3.org/2000/01/rdf-schema#label
+http://purl.obolibrary.org/obo/MONDO_2000003	acquired zeta	http://purl.obolibrary.org/obo/MONDO_1000004	zeta	http://www.w3.org/2000/01/rdf-schema#label

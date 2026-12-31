@@ -1,0 +1,8 @@
+exit 0
+make below.txt
+echo "imports off, asked by caller" > below.txt
+echo "[$ZED] [$TAG] [here]" >> below.txt
+make deeper.txt PLACE=there
+echo "[$ZED] [$TAG] [there] asked by caller" > deeper.txt
+cat deeper.txt >> below.txt
+cp below.txt out.txt

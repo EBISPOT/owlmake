@@ -1,0 +1,25 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Term]
+id: X:1
+synonym: "both" EXACT []
+synonym: "iri type" EXACT T []
+synonym: "literal and comment" RELATED [] {comment="c"}
+synonym: "literal type" EXACT []
+synonym: "two iris" EXACT B []
+
+[Term]
+id: X:2
+replaced_by: X:1 {comment="c"}
+consider: X:3 {xref="Y:1", comment="c"}
+
+[Term]
+id: X:3
+replaced_by: X:1 {comment="c"}
+
+[Term]
+id: X:4
+replaced_by: X:1 {xref="Y:1", comment="c"}
+

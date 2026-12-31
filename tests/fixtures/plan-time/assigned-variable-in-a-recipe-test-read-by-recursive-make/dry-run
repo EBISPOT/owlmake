@@ -1,0 +1,4 @@
+exit 0
+make inner.txt
+if [ true = false ]; then echo "thorough" > inner.txt; else echo "quick" > inner.txt; fi
+cat inner.txt > out.txt

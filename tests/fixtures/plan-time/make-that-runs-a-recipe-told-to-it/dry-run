@@ -1,0 +1,6 @@
+exit 0
+if [ "$MAKELEVEL" = 1 ]; then echo "asked by caller" > out.txt; else echo "under $MAKELEVEL makes" > out.txt; fi
+if [ -n "$MAKEOVERRIDES" ]; then echo "with assignments" >> out.txt; fi
+make below.txt
+echo "[$MAKELEVEL] [$MAKEOVERRIDES] [${MFLAGS+has flags}]" > below.txt
+cat below.txt >> out.txt

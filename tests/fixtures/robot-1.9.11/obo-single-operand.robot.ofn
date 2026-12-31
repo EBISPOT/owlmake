@@ -1,0 +1,118 @@
+Prefix(:=<http://purl.obolibrary.org/obo/single-operand.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/single-operand.owl>
+Annotation(<http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion> "1.2")
+
+Declaration(Class(<http://purl.obolibrary.org/obo/X_1>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_10>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_11>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_12>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_13>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_14>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_15>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_2>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_3>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_4>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_5>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_6>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_7>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_8>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_9>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/single-operand#part_of>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/single-operand#r1>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/single-operand#r2>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/single-operand#r3>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#id>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#source>))
+Declaration(AnnotationProperty(rdfs:label))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion> (has_obo_format_version)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion> "has_obo_format_version")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#id> (id)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#id> "id")
+
+
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://purl.obolibrary.org/obo/single-operand#part_of> (part of)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/single-operand#part_of> "part_of")
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/single-operand#part_of> "part of")
+
+# Object Property: <http://purl.obolibrary.org/obo/single-operand#r1> (<http://purl.obolibrary.org/obo/single-operand#r1>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/single-operand#r1> "r1")
+
+# Object Property: <http://purl.obolibrary.org/obo/single-operand#r2> (<http://purl.obolibrary.org/obo/single-operand#r2>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/single-operand#r2> "r2")
+
+# Object Property: <http://purl.obolibrary.org/obo/single-operand#r3> (<http://purl.obolibrary.org/obo/single-operand#r3>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/single-operand#r3> "r3")
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/X_1> (<http://purl.obolibrary.org/obo/X_1>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/X_1> "X:1")
+EquivalentClasses(<http://purl.obolibrary.org/obo/X_1> <http://purl.obolibrary.org/obo/X_2>)
+
+# Class: <http://purl.obolibrary.org/obo/X_11> (<http://purl.obolibrary.org/obo/X_11>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/X_11> "X:11")
+EquivalentClasses(<http://purl.obolibrary.org/obo/X_11> <http://purl.obolibrary.org/obo/X_12>)
+SubClassOf(<http://purl.obolibrary.org/obo/X_11> <http://purl.obolibrary.org/obo/X_12>)
+SubClassOf(<http://purl.obolibrary.org/obo/X_11> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/single-operand#part_of> <http://purl.obolibrary.org/obo/X_13>))
+
+# Class: <http://purl.obolibrary.org/obo/X_14> (<http://purl.obolibrary.org/obo/X_14>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/X_14> "X:14")
+EquivalentClasses(<http://purl.obolibrary.org/obo/X_14> <http://purl.obolibrary.org/obo/X_14>)
+
+# Class: <http://purl.obolibrary.org/obo/X_15> (<http://purl.obolibrary.org/obo/X_15>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/X_15> "X:15")
+EquivalentClasses(Annotation(<http://www.geneontology.org/formats/oboInOwl#source> "b") <http://purl.obolibrary.org/obo/X_15> ObjectExactCardinality(2 <http://purl.obolibrary.org/obo/single-operand#part_of> <http://purl.obolibrary.org/obo/X_15>))
+
+# Class: <http://purl.obolibrary.org/obo/X_3> (<http://purl.obolibrary.org/obo/X_3>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/X_3> "X:3")
+EquivalentClasses(<http://purl.obolibrary.org/obo/X_3> <http://purl.obolibrary.org/obo/X_4>)
+
+# Class: <http://purl.obolibrary.org/obo/X_5> (<http://purl.obolibrary.org/obo/X_5>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/X_5> "X:5")
+EquivalentClasses(<http://purl.obolibrary.org/obo/X_5> <http://purl.obolibrary.org/obo/X_6>)
+
+# Class: <http://purl.obolibrary.org/obo/X_7> (<http://purl.obolibrary.org/obo/X_7>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/X_7> "X:7")
+EquivalentClasses(Annotation(<http://www.geneontology.org/formats/oboInOwl#source> "a") <http://purl.obolibrary.org/obo/X_7> <http://purl.obolibrary.org/obo/X_8>)
+
+# Class: <http://purl.obolibrary.org/obo/X_9> (<http://purl.obolibrary.org/obo/X_9>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/X_9> "X:9")
+EquivalentClasses(<http://purl.obolibrary.org/obo/X_9> <http://purl.obolibrary.org/obo/X_10>)
+
+
+)

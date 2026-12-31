@@ -1,0 +1,29 @@
+t1.ofn	extract -i x.ofn --method BOT --term obo:BB_4 --annotate-with-source true -o t1.ofn
+t2.ofn	extract -i x.ofn --method STAR --term obo:BB_4 --annotate-with-source true --intermediates none -o t2.ofn
+t3.ofn	extract -i x.ofn --method STAR --term obo:BB_4 --annotate-with-source true --intermediates minimal -o t3.ofn
+t4.ofn	extract -i x.ofn --method TOP --term obo:BB_3 --annotate-with-source true --individuals exclude -o t4.ofn
+t5.ofn	extract -i x.ofn --method BOT --term obo:BB_4 --annotate-with-source true --sources s.tsv -o t5.ofn
+t6.ofn	extract -i x.ofn --method BOT --term obo:BB_4 --annotate-with-source true --sources s.csv --output-iri http://e.org/out.owl -o t6.ofn
+t7.ofn	extract -i x.ofn --method BOT --term obo:BB_4 --annotate-with-source true --sources s.txt -o t7.ofn
+t8.ofn	extract -i x.ofn --method BOT --term obo:BB_4 --annotate-with-source true --sources nofile.tsv -o t8.ofn
+t9.ofn	extract -i x.ofn --method BOT --term obo:BB_4 --imports exclude -o t9.ofn
+t10.ofn	extract -i x.ofn --method BOT --term obo:CC_1 --imports exclude -o t10.ofn
+t11.ofn	extract -i x.ofn --method TOP --term obo:CC_1 --imports exclude --force true -o t11.ofn
+t12.owl	extract -i x.ofn --method STAR --term-file terms.txt --imports exclude --output-iri http://e.org/out.owl -o t12.owl
+t13.ofn	extract -i x.ofn --method STAR --term obo:BB_4 -o t13.ofn
+t14.owl	extract -i x.ofn --method TOP --term obo:CC_1 -o t14.owl
+t15.ofn	extract -i x.ofn --method BOT --term obo:BB_4 -O http://e.org/out.owl -c true -o t15.ofn
+t16.ofn	extract -i x.ofn --method MIREOT --lower-term obo:BB_4 --annotate-with-source true --imports exclude -o t16.ofn
+t17.ofn	extract -i x.ofn --method MIREOT --lower-term obo:BB_4 --upper-term obo:CC_1 -o t17.ofn
+t18.ofn	extract -i x.ofn --method MIREOT --branch-from-term obo:AA_2 --sources s.tsv --output-iri http://e.org/out.owl -o t18.ofn
+t19.ofn	extract -i x.ofn --method subset --term obo:BB_4 --term obo:BB_3 --term obo:RO_1 -o t19.ofn
+t20.ofn	extract -i x.ofn --method subset --term obo:BB_4 --term obo:BB_3 --annotate-with-source true -o t20.ofn
+t21.ofn	merge -i x.ofn --collapse-import-closure false extract --method BOT --term obo:BB_4 --imports exclude -o t21.ofn
+t22.ofn	annotate --catalog other.xml -i x.ofn --ontology-iri http://e.org/q -o t22.ofn
+t23.ofn	merge --catalog other.xml -i x.ofn -o t23.ofn
+t24.ofn	extract --catalog other.xml -i x.ofn --method BOT --term obo:BB_4 -o t24.ofn
+t25.ofn	merge --catalog other.xml -i x.ofn extract --method BOT --term obo:BB_4 -o t25.ofn
+t26.ofn	annotate --catalog other.xml -i x.ofn --ontology-iri http://e.org/q reason -r ELK -o t26.ofn
+t27.ofn	annotate --catalog other.xml -i x.ofn --ontology-iri http://e.org/q merge -i imp.ofn -o t27.ofn
+t29.ofn	merge -i x.ofn --catalog catalog-v001.xml -o t29.ofn
+t30.csv	query --catalog other.xml -i x.ofn --use-graphs true --query cnt.rq t30.csv

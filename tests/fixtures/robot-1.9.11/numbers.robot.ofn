@@ -1,0 +1,61 @@
+Prefix(:=<http://example.org/x#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/x>
+
+Declaration(Class(:A))
+Declaration(DataProperty(:d))
+Declaration(AnnotationProperty(rdfs:label))
+Declaration(Datatype(:Big))
+Declaration(Datatype(:Quoted))
+Declaration(Datatype(:Range))
+Declaration(Datatype(:Short))
+Declaration(Datatype(xsd:decimal))
+Declaration(Datatype(xsd:float))
+Declaration(Datatype(xsd:integer))
+Declaration(Datatype(xsd:string))
+
+
+############################
+#   Datatypes
+############################
+
+# Datatype: :Big (:Big)
+
+DatatypeDefinition(:Big DatatypeRestriction(xsd:integer xsd:minInclusive "3000000000"^^xsd:integer xsd:maxExclusive "4000000000"^^xsd:integer))
+
+# Datatype: :Quoted (:Quoted)
+
+DatatypeDefinition(:Quoted DatatypeRestriction(xsd:integer xsd:minExclusive "007"^^xsd:integer))
+
+# Datatype: :Range (not [>= 007] a facet)
+
+AnnotationAssertion(rdfs:label :Range "not [>= 007] a facet")
+DatatypeDefinition(:Range DatatypeRestriction(xsd:integer xsd:minInclusive "0"^^xsd:integer xsd:maxInclusive "0099999"^^xsd:integer))
+
+# Datatype: :Short (:Short)
+
+DatatypeDefinition(:Short DatatypeRestriction(xsd:string xsd:length "05"))
+
+
+############################
+#   Classes
+############################
+
+# Class: :A (:A)
+
+SubClassOf(:A DataSomeValuesFrom(:d DatatypeRestriction(xsd:decimal xsd:maxInclusive "1.50"^^xsd:decimal)))
+SubClassOf(:A DataSomeValuesFrom(:d DatatypeRestriction(xsd:float xsd:maxExclusive "2.5"^^xsd:float)))
+SubClassOf(:A DataSomeValuesFrom(:d DatatypeRestriction(xsd:integer xsd:minExclusive "-5"^^xsd:integer)))
+SubClassOf(:A DataHasValue(:d "1.50"^^xsd:decimal))
+SubClassOf(:A DataHasValue(:d "3000000000"^^xsd:decimal))
+SubClassOf(:A DataHasValue(:d "1.5"^^xsd:float))
+SubClassOf(:A DataHasValue(:d "7"^^xsd:integer))
+
+
+)

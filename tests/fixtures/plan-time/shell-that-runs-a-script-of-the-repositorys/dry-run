@@ -1,0 +1,11 @@
+exit 0
+robot annotate -i up/ro.ofn --ontology-iri http://x.org/TWO -o x.owl
+cp x.owl z.owl
+if [ -f up/note.txt ]; then echo yes > y.txt; else echo no > y.txt; fi
+mkdir -p made && touch made/t.txt && mv made/t.txt made/u.txt
+echo "saying so" && true
+echo "made for me by two" > out.txt
+cat y.txt >> out.txt; echo "it's line $STAMPED" >> out.txt
+grep -h IRI x.owl | sort >> out.txt
+cat missing >> out.txt
+cat lines.txt | wc -l | tr -d ' ' >> out.txt

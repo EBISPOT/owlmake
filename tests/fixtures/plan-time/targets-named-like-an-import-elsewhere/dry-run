@@ -1,0 +1,7 @@
+exit 0
+mkdir -p mirror && cp a.ofn mirror/a.owl
+sed s/one/twin/ mirror/a.owl > other/imports/a_import.owl
+sed s/one/component/ a.ofn > components/a.owl
+sed s/one/othermirror/ a.ofn > other/mirror/a.owl
+sed s/one/plain/ a.ofn > a.owl
+mkdir -p imports && sed s/one/module/ mirror/a.owl > imports/a_import.owl

@@ -1,0 +1,78 @@
+Prefix(:=<http://example.org/equivalent-kinds#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/equivalent-kinds>
+
+Declaration(Class(ex:b1))
+Declaration(Class(ex:c1))
+Declaration(Class(ex:e1))
+Declaration(Class(ex:e2))
+Declaration(Class(ex:f1))
+Declaration(Class(ex:f2))
+Declaration(Class(ex:g1))
+Declaration(Class(ex:h1))
+Declaration(Class(ex:h3))
+Declaration(ObjectProperty(ex:d1))
+Declaration(ObjectProperty(ex:e1))
+Declaration(NamedIndividual(ex:c1))
+Declaration(NamedIndividual(ex:f1))
+Declaration(AnnotationProperty(ex:g1))
+Declaration(Datatype(ex:a1))
+Declaration(Datatype(ex:a2))
+Declaration(Datatype(ex:b2))
+Declaration(Datatype(ex:d1))
+Declaration(Datatype(ex:d2))
+Declaration(Datatype(ex:h2))
+
+
+############################
+#   Datatypes
+############################
+
+# Datatype: ex:a1 (ex:a1)
+
+DatatypeDefinition(ex:a1 ex:a2)
+
+# Datatype: ex:c1 (ex:c1)
+
+DatatypeDefinition(Annotation(rdfs:comment "c") ex:c1 xsd:string)
+
+# Datatype: ex:d1 (ex:d1)
+
+DatatypeDefinition(ex:d1 ex:d2)
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:b1 (ex:b1)
+
+EquivalentClasses(ex:b1 ex:b2)
+
+# Class: ex:e1 (ex:e1)
+
+EquivalentClasses(ex:e1 ex:e2)
+
+# Class: ex:f1 (ex:f1)
+
+EquivalentClasses(ex:f1 ex:f2)
+
+# Class: ex:g1 (ex:g1)
+
+EquivalentClasses(ex:g1 ObjectSomeValuesFrom(ex:e1 ex:e2))
+
+# Class: ex:h1 (ex:h1)
+
+EquivalentClasses(ex:h1 ex:h2)
+EquivalentClasses(ex:h1 ex:h3)
+
+
+
+)

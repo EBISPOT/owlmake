@@ -1,0 +1,15 @@
+exit 0
+make -f Makefile made.txt
+echo made > made.txt
+cp made.txt a.txt
+make -sfMakefile in.txt && cp in.txt b.txt
+make --file=./Makefile again.txt -B WORD=c
+echo c > again.txt
+cp again.txt c.txt
+make --makefile Makefile in.txt; cp in.txt d.txt
+make -f {tree}/Makefile in.txt
+cp in.txt e.txt
+for name in in one; do make -s -f Makefile $name.txt; done; cat in.txt one.txt > f.txt
+make -f Makefile picked.txt FROM=other.csv
+cp other.csv picked.txt
+cp picked.txt g.txt

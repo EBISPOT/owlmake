@@ -1,0 +1,5 @@
+NAME=cli
+WHO=you
+FORCED=cli
+env DEFAULTED=envd
+env LATER=envl

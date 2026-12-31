@@ -1,0 +1,14 @@
+exit 0
+echo "[a b] [a  - b] [a-b] [a b!]" > blanks.txt
+echo "[ a.o   b.o ] [a.c]" >> blanks.txt
+echo "[3] [b]" >> blanks.txt
+echo "[-i  src/one.txt -i  src/two.txt] [one|two|three]" >> blanks.txt
+echo "[one,two,three] [one; two]" > commas.txt
+echo "[a,x,c] [x-a x-b,c] [a b]" >> commas.txt
+echo "[one, two, three,] [one,.x two.x] [one, two]" >> commas.txt
+mkdir -p made
+echo "made/list.txt after made" > made/list.txt
+echo "[src/one.txt] [made made/list.txt] [made list.txt] [2]" > order-only.txt
+echo "made/x.y.txt after made" > made/x.y.txt
+echo "[x.y] [made/x.y.txt] [a b]" > note-x.y.txt
+rm made/x.y.txt

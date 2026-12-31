@@ -8,9 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use horned_owl::model::{
-    AnnotatedComponent, ClassExpression as CE, Component, DataRange as DR, RcStr,
-};
+use horned_owl::model::{AnnotatedComponent, Component, RcStr};
 
 use crate::model::Model;
 
@@ -18,91 +16,6 @@ use crate::model::Model;
 /// ontology content, and therefore should not affect semantic comparison.
 fn is_locational(c: &Component<RcStr>) -> bool {
     matches!(c, Component::DocIRI(_) | Component::OntologyID(_))
-}
-
-/// Recursively put a data range into canonical form by sorting the operands of
-/// its commutative constructors.
-fn canon_dr(dr: &mut DR<RcStr>) {
-    match dr {
-        DR::DataIntersectionOf(v) | DR::DataUnionOf(v) => {
-            v.iter_mut().for_each(canon_dr);
-            v.sort();
-        }
-        DR::DataComplementOf(b) => canon_dr(b.as_mut()),
-        DR::DataOneOf(v) => v.sort(),
-        _ => {}
-    }
-}
-
-/// Recursively put a class expression into canonical form. `ObjectIntersectionOf`,
-/// `ObjectUnionOf` and `ObjectOneOf` are *sets* in OWL 2 — their operand order
-/// carries no meaning — but horned-owl stores them as `Vec`, so two equal
-/// expressions whose operands were emitted in a different order (a different
-/// serialization, or a `relax`/`reduce` rewrite) would otherwise compare unequal.
-/// Sort the operands of those constructors after canonicalizing their children.
-fn canon_ce(ce: &mut CE<RcStr>) {
-    match ce {
-        CE::ObjectIntersectionOf(v) | CE::ObjectUnionOf(v) => {
-            v.iter_mut().for_each(canon_ce);
-            v.sort();
-        }
-        CE::ObjectComplementOf(b) => canon_ce(b.as_mut()),
-        CE::ObjectOneOf(v) => v.sort(),
-        CE::ObjectSomeValuesFrom { bce, .. }
-        | CE::ObjectAllValuesFrom { bce, .. }
-        | CE::ObjectMinCardinality { bce, .. }
-        | CE::ObjectMaxCardinality { bce, .. }
-        | CE::ObjectExactCardinality { bce, .. } => canon_ce(bce.as_mut()),
-        CE::DataSomeValuesFrom { dr, .. } | CE::DataAllValuesFrom { dr, .. } => canon_dr(dr),
-        CE::DataMinCardinality { dr, .. }
-        | CE::DataMaxCardinality { dr, .. }
-        | CE::DataExactCardinality { dr, .. } => canon_dr(dr),
-        _ => {}
-    }
-}
-
-/// Put a component into canonical form so that order-insensitive constructs
-/// (set-like class/property/individual lists and the class expressions they
-/// contain) compare equal regardless of operand order, following OWL 2's set
-/// semantics rather than horned-owl's incidental `Vec` ordering.
-fn canon_component(c: &mut Component<RcStr>) {
-    match c {
-        Component::SubClassOf(a) => {
-            canon_ce(&mut a.sup);
-            canon_ce(&mut a.sub);
-        }
-        Component::EquivalentClasses(a) => {
-            a.0.iter_mut().for_each(canon_ce);
-            a.0.sort();
-        }
-        Component::DisjointClasses(a) => {
-            a.0.iter_mut().for_each(canon_ce);
-            a.0.sort();
-        }
-        Component::DisjointUnion(a) => {
-            a.1.iter_mut().for_each(canon_ce);
-            a.1.sort();
-        }
-        Component::ObjectPropertyDomain(a) => canon_ce(&mut a.ce),
-        Component::ObjectPropertyRange(a) => canon_ce(&mut a.ce),
-        Component::DataPropertyDomain(a) => canon_ce(&mut a.ce),
-        Component::DataPropertyRange(a) => canon_dr(&mut a.dr),
-        Component::DatatypeDefinition(a) => canon_dr(&mut a.range),
-        Component::ClassAssertion(a) => canon_ce(&mut a.ce),
-        Component::HasKey(a) => canon_ce(&mut a.ce),
-        Component::EquivalentObjectProperties(a) => a.0.sort(),
-        Component::DisjointObjectProperties(a) => a.0.sort(),
-        Component::EquivalentDataProperties(a) => a.0.sort(),
-        Component::DisjointDataProperties(a) => a.0.sort(),
-        Component::InverseObjectProperties(a) => {
-            if a.1 < a.0 {
-                std::mem::swap(&mut a.0, &mut a.1);
-            }
-        }
-        Component::SameIndividual(a) => a.0.sort(),
-        Component::DifferentIndividuals(a) => a.0.sort(),
-        _ => {}
-    }
 }
 
 /// The difference between two ontologies: components only in `left` and only in
@@ -118,9 +31,9 @@ impl Diff {
     }
 }
 
-/// Compute the component-level diff between two models. A component compares
-/// with a literal typed `xsd:string` as the untyped literal it equals, and is
-/// reported as its side states it ([`stated_components`]).
+/// Compute the component-level diff between two models. A component is in both where
+/// the two state one axiom ([`crate::identity`]), and is reported as its side states
+/// it ([`stated_components`]).
 pub fn diff(left: &Model, right: &Model) -> Diff {
     let l = stated_components(left);
     let r = stated_components(right);
@@ -130,50 +43,26 @@ pub fn diff(left: &Model, right: &Model) -> Diff {
     Diff { only_left: only(&l, &r), only_right: only(&r, &l) }
 }
 
-const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
-
-/// The comparable components of a model, each keyed by the form it compares
-/// in, every literal typed `xsd:string` untyped, to the form the model states
-/// it in, every untyped literal typed `xsd:string` where the model's untyped
-/// literals are ([`Model::plain_literals_typed`]). Both are in canonical form
-/// ([`canon_component`]).
+/// The comparable components of a model, each keyed by the form it compares in, to the
+/// form the model states it in: every untyped literal typed `xsd:string` where the
+/// model's untyped literals are ([`Model::plain_literals_typed`]), and the members of
+/// its sets in the order a set is written in.
 fn stated_components(model: &Model) -> BTreeMap<AnnotatedComponent<RcStr>, AnnotatedComponent<RcStr>> {
-    use horned_owl::model::{Build, Literal};
-    use horned_owl::visitor::mutable::{VisitMut, WalkMut};
-
-    struct Untype;
-    impl VisitMut<RcStr> for Untype {
-        fn visit_literal(&mut self, l: &mut Literal<RcStr>) {
-            if let Literal::Datatype { literal, datatype_iri } = l {
-                if datatype_iri.as_ref() as &str == XSD_STRING {
-                    *l = Literal::Simple { literal: std::mem::take(literal) };
-                }
-            }
-        }
-    }
-    struct Type(horned_owl::model::IRI<RcStr>);
-    impl VisitMut<RcStr> for Type {
-        fn visit_literal(&mut self, l: &mut Literal<RcStr>) {
-            if let Literal::Simple { literal } = l {
-                *l = Literal::Datatype { literal: std::mem::take(literal), datatype_iri: self.0.clone() };
-            }
-        }
-    }
-    let mut untype = WalkMut::new(Untype);
-    let mut typed = model.plain_literals_typed.then(|| WalkMut::new(Type(Build::new().iri(XSD_STRING))));
     model
         .ont
         .iter()
         .filter(|ac| !is_locational(&ac.component))
         .map(|ac| {
-            let mut key = ac.clone();
-            untype.annotated_component(&mut key);
-            canon_component(&mut key.component);
-            let mut stated = ac.clone();
-            if let Some(typed) = typed.as_mut() {
-                typed.annotated_component(&mut stated);
+            let mut stated = match model.plain_literals_typed {
+                true => crate::strings::typed(ac).into_owned(),
+                false => ac.clone(),
+            };
+            let key = crate::identity::compared(&stated).into_owned();
+            if crate::identity::has_a_set(&stated.component) {
+                if let Some(component) = crate::io::canonical_component(&stated.component) {
+                    stated.component = component;
+                }
             }
-            canon_component(&mut stated.component);
             (key, stated)
         })
         .collect()

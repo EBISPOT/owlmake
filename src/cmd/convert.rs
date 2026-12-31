@@ -18,7 +18,9 @@ pub struct Args {
     #[arg(short, long)]
     pub output: Option<PathBuf>,
 
-    /// Output format (overrides inference from the output extension).
+    /// Output format: `obo`, `owl` (RDF/XML), `ttl` (Turtle), `owx` (OWL/XML),
+    /// `omn` (Manchester), `ofn` (functional syntax), `json` (OBO Graphs) or
+    /// `nt` (N-Triples). Without it the extension of the output names one of these.
     #[arg(short, long)]
     pub format: Option<String>,
 
@@ -38,6 +40,9 @@ pub struct Args {
     #[command(flatten)]
     pub common: crate::cmd::CommonArgs,
 }
+
+/// What a `convert` given no `--output` is refused with.
+pub(crate) const NO_OUTPUT: &str = "OUTPUT ERROR an output file is required";
 
 pub fn run(args: Args) -> anyhow::Result<()> {
     step(None, &args)?;
@@ -59,6 +64,10 @@ pub fn step(
     // closure is whatever the earlier steps established.
     let mut model = crate::cmd::take_or_load_no_imports(piped, args.input.as_deref(), &args.common)?;
     args.common.apply(&mut model)?;
+    // A conversion is the file it writes, wherever it stands in a chain.
+    if args.output.is_none() {
+        anyhow::bail!(NO_OUTPUT);
+    }
 
     // `--check` (default true): run OBO document-structure checks when the
     // output is OBO, reporting issues to stderr. `--check false` skips them. The
@@ -70,10 +79,10 @@ pub fn step(
     if args.check.unwrap_or(true) {
         let writing_obo = match (args.format.as_deref(), args.output.as_deref()) {
             (Some(name), _) => {
-                crate::io::Format::from_name(name).map(|f| f == crate::io::Format::Obo).unwrap_or(false)
+                crate::io::Format::from_option(name).map(|f| f == crate::io::Format::Obo).unwrap_or(false)
             }
             (None, Some(path)) => {
-                crate::io::Format::from_path(path).map(|f| f == crate::io::Format::Obo).unwrap_or(false)
+                crate::io::Format::of_output(path).map(|f| f == crate::io::Format::Obo).unwrap_or(false)
             }
             (None, None) => false,
         };
@@ -82,14 +91,14 @@ pub fn step(
         }
     }
 
-    // `--clean-obo`: drop axioms that don't translate to OBO before writing OBO
-    // output. Cleaning only applies when the output format is OBO.
+    // `--clean-obo`: what the OBO document leaves out. Cleaning only applies when
+    // the output format is OBO.
     if let Some(spec) = &args.clean_obo {
         let writing_obo = match (args.format.as_deref(), args.output.as_deref()) {
-            (Some(name), _) => crate::io::Format::from_name(name)
+            (Some(name), _) => crate::io::Format::from_option(name)
                 .map(|f| f == crate::io::Format::Obo)
                 .unwrap_or(false),
-            (None, Some(path)) => crate::io::Format::from_path(path)
+            (None, Some(path)) => crate::io::Format::of_output(path)
                 .map(|f| f == crate::io::Format::Obo)
                 .unwrap_or(false),
             (None, None) => false,
@@ -156,7 +165,8 @@ struct CleanOptions {
     drop_extra_comments: bool,
     /// Join a subject's comments into one.
     merge_comments: bool,
-    /// Drop the axioms that would otherwise go to the `owl-axioms:` header.
+    /// Leave the `owl-axioms:` header out of the document, and with it the axioms
+    /// it would carry. The ontology keeps them.
     drop_untranslatable: bool,
     /// Drop general concept inclusion axioms.
     drop_gci: bool,
@@ -221,19 +231,16 @@ pub fn apply_clean_obo(model: &mut crate::model::Model, spec: &str) {
         }
     }
     let o = clean_options(spec);
-    // Supernumerary single-valued annotations go FIRST, and in particular before
-    // the untranslatable drop. Which of a subject's two `rdfs:comment`s survives
-    // is decided over EVERY value the subject carries — including the ones that
-    // write nothing. A `def:`/`comment:`/`synonym:` whose value is the empty
-    // string is untranslatable, but it still occupies its frame's one slot, and
-    // being the lexically smallest value it is the one that wins it: `CEPH:0000138`
-    // holds `rdfs:comment ""` beside `rdfs:comment "The siphon of Cephalopoda"`,
-    // and the frame ends up with no `comment:` line at all. Dropping the empty
-    // value first hands the slot to the other one and writes a line the frame
-    // should not have.
+    // Which of a subject's two `rdfs:comment`s survives is decided over EVERY
+    // value the subject carries, the ones that write nothing included: a
+    // `def:`/`comment:`/`synonym:` whose value is the empty string has no clause,
+    // but it still occupies its frame's one slot, and being the lexically
+    // smallest value it is the one that wins it. `CEPH:0000138` holds
+    // `rdfs:comment ""` beside `rdfs:comment "The siphon of Cephalopoda"`, and its
+    // frame has no `comment:` line at all.
     //
-    // It also goes before the comment merge: a subject left with one comment has
-    // nothing to merge.
+    // The extras go before the comments are merged: a subject left with one
+    // comment has nothing to merge.
     let mut single: Vec<&str> = Vec::new();
     if o.drop_extra_labels {
         single.push(RDFS_LABEL);
@@ -250,8 +257,11 @@ pub fn apply_clean_obo(model: &mut crate::model::Model, spec: &str) {
     if o.merge_comments {
         merge_comments(model);
     }
-    clean_obo(model, o.drop_untranslatable, o.drop_gci);
+    if o.drop_gci {
+        drop_gci_axioms(model);
+    }
     model.obo_drop_untranslatable |= o.drop_untranslatable;
+    model.obo_cleaned = true;
 }
 
 const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
@@ -268,14 +278,17 @@ const IAO_DEFINITION: &str = "http://purl.obolibrary.org/obo/IAO_0000115";
 /// language-agnostic — a non-literal value, or a literal with no language tag —
 /// that one is kept whatever the values say, which is what makes a
 /// multi-lingual ontology keep its untagged English label. Otherwise the
-/// assertions are put in axiom order and the first is kept, so two untagged
-/// definitions resolve to the lexically smaller one.
+/// assertions are put in the natural order of axioms and the first is kept: of two
+/// untagged definitions the one whose text comes first, and of a tagged and an untagged
+/// one of a document whose untagged literals have no datatype too. A definition stated
+/// twice with other annotations resolves to the first of those annotation sets.
 ///
 /// Dropping the axiom rather than filtering at write time also fixes the `!
 /// label` comments, which must name the surviving label: `is_a: BFO:0000017 !
 /// realizable`, not `! realizable entity`.
 fn drop_single_valued_extras(model: &mut crate::model::Model, properties: &[&str]) {
     use horned_owl::model::MutableOntology;
+    let order = model.natural_order();
     let mut groups: std::collections::BTreeMap<
         String,
         Vec<horned_owl::model::AnnotatedComponent<horned_owl::model::RcStr>>,
@@ -299,9 +312,7 @@ fn drop_single_valued_extras(model: &mut crate::model::Model, properties: &[&str
         let keep = if agnostic.len() == 1 {
             agnostic[0]
         } else {
-            (0..acs.len())
-                .min_by_key(|&i| (axiom_order(value_of(&acs[i])), annotation_order(&acs[i])))
-                .unwrap_or(0)
+            (0..acs.len()).min_by(|&i, &j| order.axiom(&acs[i], &acs[j])).unwrap_or(0)
         };
         for (i, ac) in acs.iter().enumerate() {
             if i != keep {
@@ -330,47 +341,6 @@ fn is_language_tagged(v: &AnnotationValue<horned_owl::model::RcStr>) -> bool {
     )
 }
 
-/// The sort key that orders two annotation assertions sharing a subject and a
-/// property: an IRI value before a literal before an anonymous individual, and
-/// literals by (datatype, lexical form, language).
-fn axiom_order(v: &AnnotationValue<horned_owl::model::RcStr>) -> (u8, String, String, String) {
-    use horned_owl::model::Literal;
-    const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
-    const PLAIN_LITERAL: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#PlainLiteral";
-    match v {
-        AnnotationValue::IRI(i) => (0, String::new(), i.as_ref().to_string(), String::new()),
-        AnnotationValue::Literal(l) => {
-            let (dt, lang) = match l {
-                Literal::Simple { .. } => (XSD_STRING.to_string(), String::new()),
-                Literal::Language { lang, .. } => (PLAIN_LITERAL.to_string(), lang.clone()),
-                Literal::Datatype { datatype_iri, .. } => {
-                    (datatype_iri.as_ref().to_string(), String::new())
-                }
-            };
-            (1, dt, l.literal().clone(), lang)
-        }
-        AnnotationValue::AnonymousIndividual(a) => {
-            (2, String::new(), a.0.as_ref().to_string(), String::new())
-        }
-    }
-}
-
-/// The tie-break when two assertions carry the SAME value: their own axiom
-/// annotations, in order. A definition reified twice — once `hasDbXref
-/// "GOC:curators"` and once `"GOC:go_curators"` — resolves to the first of those
-/// annotation sets, so the `def:` clause stays put across runs.
-fn annotation_order(
-    ac: &horned_owl::model::AnnotatedComponent<horned_owl::model::RcStr>,
-) -> Vec<(String, (u8, String, String, String))> {
-    let mut v: Vec<(String, (u8, String, String, String))> = ac
-        .ann
-        .iter()
-        .map(|a| (a.ap.0.as_ref().to_string(), axiom_order(&a.av)))
-        .collect();
-    v.sort();
-    v
-}
-
 /// `--clean-obo merge-comments`: every `rdfs:comment` on a subject becomes one
 /// assertion whose value is the comments joined by a single space in axiom order,
 /// unioning their axiom annotations. A subject with a non-literal comment is left
@@ -378,6 +348,7 @@ fn annotation_order(
 fn merge_comments(model: &mut crate::model::Model) {
     use horned_owl::model::{Annotation, AnnotationAssertion, Literal};
 
+    let order = model.natural_order();
     let acs: Vec<_> = model.ont.iter().cloned().collect();
     let mut by_subject: std::collections::BTreeMap<String, Vec<usize>> = Default::default();
     for (i, ac) in acs.iter().enumerate() {
@@ -397,7 +368,7 @@ fn merge_comments(model: &mut crate::model::Model) {
             continue;
         }
         let mut parts: Vec<usize> = idxs.clone();
-        parts.sort_by_key(|&i| (axiom_order(value_of(&acs[i])), annotation_order(&acs[i])));
+        parts.sort_by(|&i, &j| order.axiom(&acs[i], &acs[j]));
         let joined = parts
             .iter()
             .map(|&i| lexical(value_of(&acs[i])))
@@ -456,43 +427,15 @@ fn lexical(v: &AnnotationValue<crate::model::Str>) -> String {
     }
 }
 
-/// Drop axioms that the OBO writer cannot represent (and, when requested, GCI
-/// axioms whose SubClassOf subject is a class expression rather than a named
-/// class) — the work behind `--clean-obo drop-untranslatable-axioms` /
-/// `drop-gci-axioms`. The set of OBO-translatable axioms tracks what
-/// [`crate::io::obo::save`] actually renders.
-fn clean_obo(model: &mut crate::model::Model, drop_untranslatable: bool, drop_gci: bool) {
+/// Drop every general concept inclusion — a SubClassOf whose subject is a class
+/// expression rather than a named class — which is `--clean-obo drop-gci-axioms`.
+fn drop_gci_axioms(model: &mut crate::model::Model) {
     let before = model.ont.iter().count();
-    // `drop-untranslatable-axioms` removes exactly what the OBO writer would
-    // otherwise divert into the `owl-axioms:` header — NOT everything with no
-    // dedicated OBO tag. Use the writer's own collector as the authority.
-    let untranslatable = if drop_untranslatable {
-        crate::io::obo::untranslatable_axioms(model)
-    } else {
-        Default::default()
-    };
-    let kept: Vec<_> = model
-        .ont
-        .iter()
-        .filter(|ac| {
-            // A GCI is a SubClassOf whose subject is a non-named class expression.
-            let is_gci = matches!(
-                &ac.component,
-                Component::SubClassOf(sc) if !matches!(sc.sub, CE::Class(_))
-            );
-            if drop_gci && is_gci {
-                return false;
-            }
-            if drop_untranslatable && untranslatable.contains(*ac) {
-                return false;
-            }
-            true
-        })
-        .cloned()
-        .collect();
     let mut ont = horned_owl::ontology::set::SetOntology::new();
-    for ac in kept {
-        ont.insert(ac);
+    for ac in model.ont.iter() {
+        if !matches!(&ac.component, Component::SubClassOf(sc) if !matches!(sc.sub, CE::Class(_))) {
+            ont.insert(ac.clone());
+        }
     }
     let after = ont.iter().count();
     model.ont = ont;

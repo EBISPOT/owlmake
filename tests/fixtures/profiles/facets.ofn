@@ -1,0 +1,10 @@
+Prefix(:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Ontology(<http://example.org/facets.owl> <http://www.w3.org/2002/07/owl#facets>
+Declaration(Class(:A))
+Declaration(DataProperty(:d))
+SubClassOf(:A DataSomeValuesFrom(:d DatatypeRestriction(xsd:integer xsd:length "2"^^xsd:integer xsd:minInclusive "1"^^xsd:integer)))
+)

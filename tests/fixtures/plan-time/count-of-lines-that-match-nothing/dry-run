@@ -1,0 +1,5 @@
+exit 0
+grep -c missing in.txt > none.txt || echo "status $?" >> none.txt
+grep -c other in.txt other.txt > two.txt
+cat in.txt | grep -c missing > read.txt
+n=$(grep -vc missing in.txt); echo "n=$n" > some.txt

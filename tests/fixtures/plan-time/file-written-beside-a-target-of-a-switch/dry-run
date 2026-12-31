@@ -1,0 +1,3 @@
+exit 2
+cp in.txt switched.side.txt
+cp in.txt switched.txt

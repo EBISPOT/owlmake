@@ -1,0 +1,8 @@
+pattern_name: eqgene
+classes:
+  disease: MONDO:0000001
+vars:
+  gene: "'disease'"
+equivalentTo:
+  text: "%s"
+  vars: [gene]

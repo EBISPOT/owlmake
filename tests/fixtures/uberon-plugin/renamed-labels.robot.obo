@@ -1,0 +1,8 @@
+format-version: 1.2
+import: http://example.org/renamed-labels-leaf.ofn
+ontology: http://example.org/renamed-labels.ofn
+
+[Term]
+id: ZFA:1
+is_a: ZFA:427 ! ma_8509834 4
+

@@ -1,0 +1,66 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     xmlns:ex="http://example.org/v#">
+  <owl:Ontology rdf:about="http://example.org/v"/>
+  <owl:Class rdf:about="http://example.org/v#A">
+    <!-- A property only an anonymous inverse is of. -->
+    <rdfs:subClassOf>
+      <owl:Restriction>
+        <owl:onProperty>
+          <rdf:Description>
+            <owl:inverseOf rdf:resource="http://example.org/v#holds"/>
+          </rdf:Description>
+        </owl:onProperty>
+        <owl:someValuesFrom rdf:resource="http://example.org/v#A"/>
+      </owl:Restriction>
+    </rdfs:subClassOf>
+  </owl:Class>
+  <!-- Used ahead of the statement that says what it is. -->
+  <rdf:Description rdf:about="http://example.org/v#x">
+    <ex:near rdf:resource="http://example.org/v#y"/>
+    <ex:beside rdf:resource="http://example.org/v#z"/>
+    <ex:holds rdf:resource="http://example.org/v#y"/>
+    <ex:above rdf:resource="http://example.org/v#y"/>
+    <ex:below rdf:resource="http://example.org/v#y"/>
+    <ex:seen rdf:resource="http://example.org/v#y"/>
+    <ex:seenBy rdf:resource="http://example.org/v#y"/>
+    <ex:seenBy>a word</ex:seenBy>
+    <ex:like rdf:resource="http://example.org/v#y"/>
+    <ex:rated rdf:resource="http://example.org/v#y"/>
+    <ex:rated>5</ex:rated>
+  </rdf:Description>
+  <rdf:Description rdf:about="http://example.org/v#near">
+    <rdfs:label>near</rdfs:label>
+    <owl:inverseOf rdf:resource="http://example.org/v#beside"/>
+    <!-- Of a property nothing says the kind of, so it relates nothing. -->
+    <owl:propertyDisjointWith rdf:resource="http://example.org/v#like"/>
+  </rdf:Description>
+  <!-- One end declared, an annotation property among them, whichever comes first. -->
+  <rdf:Description rdf:about="http://example.org/v#above">
+    <owl:inverseOf rdf:resource="http://example.org/v#below"/>
+  </rdf:Description>
+  <owl:Axiom>
+    <owl:annotatedSource rdf:resource="http://example.org/v#below"/>
+    <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+    <owl:annotatedTarget rdf:resource="http://www.w3.org/2002/07/owl#ObjectProperty"/>
+    <rdfs:comment>declared</rdfs:comment>
+  </owl:Axiom>
+  <owl:ObjectProperty rdf:about="http://example.org/v#below"/>
+  <owl:AnnotationProperty rdf:about="http://example.org/v#seenBy">
+    <owl:inverseOf rdf:resource="http://example.org/v#seen"/>
+  </owl:AnnotationProperty>
+  <!-- A data property too: each value is of the kind it is itself. -->
+  <owl:DatatypeProperty rdf:about="http://example.org/v#rated">
+    <owl:inverseOf rdf:resource="http://example.org/v#rates"/>
+  </owl:DatatypeProperty>
+  <!-- What an inverse is below. -->
+  <rdf:Description>
+    <owl:inverseOf rdf:resource="http://example.org/v#near"/>
+    <rdfs:subPropertyOf rdf:resource="http://example.org/v#touches"/>
+  </rdf:Description>
+  <rdf:Description rdf:about="http://example.org/v#z">
+    <ex:touches rdf:resource="http://example.org/v#x"/>
+  </rdf:Description>
+</rdf:RDF>

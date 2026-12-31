@@ -1,0 +1,1 @@
+out.txt of [out.txt last.txt] both more default

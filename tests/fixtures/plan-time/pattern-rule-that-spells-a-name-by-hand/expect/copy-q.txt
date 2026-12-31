@@ -1,0 +1,2 @@
+a, changed
+by hand copy-q.txt from-q.src xqy

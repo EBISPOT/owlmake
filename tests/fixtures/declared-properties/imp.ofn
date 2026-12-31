@@ -1,0 +1,8 @@
+Prefix(x:=<http://example.org/x#>)
+Ontology(<http://example.org/imp.owl>
+Declaration(DataProperty(x:impd))
+Declaration(ObjectProperty(x:impo))
+Declaration(Class(x:Unused))
+AnnotationAssertion(x:d x:m "in the import, declared by the root")
+AnnotationAssertion(x:impd x:m "in the import")
+)

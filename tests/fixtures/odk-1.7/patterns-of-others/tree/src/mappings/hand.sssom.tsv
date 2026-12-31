@@ -1,0 +1,7 @@
+#mapping_set_id: https://example.org/hand
+#license: https://example.org/license
+#curie_map:
+#  PMAP: http://purl.obolibrary.org/obo/PMAP_
+#  EX: https://example.org/
+subject_id	predicate_id	object_id	mapping_justification
+PMAP:0000001	skos:exactMatch	EX:1	semapv:ManualMappingCuration

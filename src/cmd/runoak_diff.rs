@@ -1,632 +1,789 @@
 //! `runoak diff` — the KGCL change report between two OBO documents.
 //!
 //! `runoak -i simpleobo:OLD diff -X simpleobo:NEW` compares the two documents
-//! term by term and writes the transition from OLD to NEW as KGCL change
-//! objects: created and deleted classes, renames, definition changes, synonym
-//! and mapping and subset membership changes, and edge (is_a / relationship)
-//! changes. Three output shapes:
+//! stanza by stanza and writes the transition from OLD to NEW as KGCL change
+//! objects: nodes created, deleted, renamed and obsoleted, and the definitions,
+//! synonyms, mappings, subset memberships and edges they gained and lost. The
+//! shapes of the output:
 //!
 //! - `--output-type yaml`: one YAML document per change, `---`-separated, each
 //!   with a content-derived `uuid:` id — the same two documents always produce
 //!   the same bytes.
-//! - `--output-type csv` with `--statistics`: a tab-separated count-per-type
-//!   table, one row per `--group-by-property` value (`__RESIDUAL__` collects
-//!   terms without one), plus the `All_Obsoletion` / `All_Synonym` aggregates.
-//! - `--output-type md`: a human summary, one collapsible section per change
-//!   kind with a table of the affected terms.
+//! - `--output-type kgcl`: one line of the KGCL language per change. A mapping
+//!   gained or lost has no sentence there and is counted on standard error.
+//! - `--output-type csv` (`tsv` is the same): one tab-separated row per change.
+//! - `--output-type md`: one collapsible section per kind of change, with a table
+//!   of the terms it affects. A row stands in its table once.
 //!
-//! Ordering is deterministic everywhere: changes sort by kind, then subject,
-//! then the changed values.
+//! `--statistics` counts instead, in `csv` a row and in `yaml` a mapping for each
+//! value of `--group-by-property`: `__RESIDUAL__` holds the changes to terms
+//! without one, and `All_Obsoletion` and `All_Synonym` add up the kinds that belong
+//! together.
+//!
+//! Ordering is deterministic everywhere: changes sort by kind, then by what they
+//! say.
 
-use anyhow::Result;
-use std::collections::{BTreeMap, BTreeSet};
+use anyhow::{bail, Context, Result};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fmt::Write as _;
 
-/// Everything the diff reads from one term stanza.
+const IS_A: &str = "rdfs:subClassOf";
+const HAS_DBXREF: &str = "oio:hasDbXref";
+const RESIDUAL: &str = "__RESIDUAL__";
+
+/// One `[Term]` or `[Typedef]`: its lines as they stand, each a tag and what
+/// follows it.
 #[derive(Default)]
-struct Term {
+struct Stanza {
     typedef: bool,
-    name: Option<String>,
-    /// The first `def` tag's quoted text — what a definition change reports.
-    def: Option<String>,
-    /// Every raw `def` line — the equality the change detection runs on, so a
-    /// provenance-only edit still registers as a definition change.
-    def_raw: BTreeSet<String>,
-    obsolete: bool,
-    replaced_by: Option<String>,
-    /// (predicate CURIE, synonym text)
-    synonyms: BTreeSet<(String, String)>,
-    /// (predicate CURIE, object) — xrefs carry `oio:hasDbXref`.
-    mappings: BTreeSet<(String, String)>,
-    subsets: BTreeSet<String>,
-    /// (predicate CURIE, object id) — `is_a` is `rdfs:subClassOf`.
-    edges: BTreeSet<(String, String)>,
-    /// Values of the `--group-by-property` annotation, when asked for.
-    group: Option<String>,
+    id: String,
+    tags: Vec<(String, String)>,
+}
+
+impl Stanza {
+    fn values<'a>(&'a self, tag: &'a str) -> impl Iterator<Item = &'a str> {
+        self.tags.iter().filter(move |(t, _)| t == tag).map(|(_, v)| v.as_str())
+    }
+
+    /// What a tag that names one thing holds — an `xref:`, a `subset:`, an `is_a:`
+    /// — which is the text up to the first blank.
+    fn names<'a>(&'a self, tag: &'a str) -> Vec<&'a str> {
+        self.values(tag).map(first_word).collect()
+    }
+
+    fn name(&self) -> Option<&str> {
+        self.values("name").next()
+    }
+
+    /// The text of the first `def:`, as it is escaped there.
+    fn definition(&self) -> Result<Option<String>> {
+        let Some(value) = self.values("def").next() else { return Ok(None) };
+        if !value.contains('[') {
+            return Ok(Some(value.to_string()));
+        }
+        let text = regex(r#"^"(.*)"\s+\["#)
+            .captures(value)
+            .with_context(|| format!("{}: no quoted text in `def: {value}`", self.id))?;
+        Ok(Some(text[1].to_string()))
+    }
+
+    /// The (text, scope) of each `synonym:`.
+    fn synonyms(&self) -> Result<Vec<(String, String)>> {
+        self.values("synonym")
+            .map(|value| {
+                let parts = regex(r#"^"(.*)"\s+(\w+)\s+(\S)+\s\[(.*)\](?:\s+\{(.*)\})?$"#)
+                    .captures(value)
+                    .or_else(|| regex(r#"^"(.*)"\s+(\w+)\s+\[(.*)\](?:\s+\{(.*)\})?$"#).captures(value))
+                    .with_context(|| format!("{}: cannot read `synonym: {value}`", self.id))?;
+                Ok((parts[1].to_string(), parts[2].to_string()))
+            })
+            .collect()
+    }
+
+    /// The (predicate, object) of each `relationship:`.
+    fn relationships(&self) -> Result<Vec<(&str, &str)>> {
+        self.values("relationship")
+            .map(|value| {
+                let mut words = value.split(' ');
+                match (words.next(), words.next()) {
+                    (Some(predicate), Some(object)) => Ok((predicate, object)),
+                    _ => bail!("{}: `relationship: {value}` has no object", self.id),
+                }
+            })
+            .collect()
+    }
+}
+
+fn first_word(value: &str) -> &str {
+    value.split(' ').next().unwrap_or_default()
+}
+
+/// A pattern compiled once in a run.
+fn regex(pattern: &'static str) -> &'static regex::Regex {
+    use std::sync::{Mutex, OnceLock};
+    static MADE: OnceLock<Mutex<HashMap<&'static str, &'static regex::Regex>>> = OnceLock::new();
+    let mut made = MADE.get_or_init(Default::default).lock().unwrap();
+    made.entry(pattern).or_insert_with(|| Box::leak(Box::new(regex::Regex::new(pattern).unwrap())))
 }
 
 struct Doc {
-    terms: BTreeMap<String, Term>,
-    /// Typedef id → CURIE it stands for (its `xref:` when one is given).
-    typedef_curie: BTreeMap<String, String>,
-    /// Typedef CURIE → label, for rendering predicates in the md tables.
-    typedef_label: BTreeMap<String, String>,
+    stanzas: BTreeMap<String, Stanza>,
+    /// The typedef that stands for each identifier a typedef's `xref:` gives.
+    shorthand: HashMap<String, String>,
 }
 
-fn unquote(v: &str) -> String {
-    // `"text" rest` → text, with backslash escapes resolved.
-    let v = v.trim();
-    let Some(rest) = v.strip_prefix('"') else { return v.to_string() };
-    let mut out = String::new();
-    let mut chars = rest.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' => {
-                if let Some(n) = chars.next() {
-                    out.push(match n {
-                        'n' => '\n',
-                        't' => '\t',
-                        other => other,
-                    });
+impl Doc {
+    fn read(path: &str) -> Result<Doc> {
+        let text = std::fs::read_to_string(path).with_context(|| format!("reading {path}"))?;
+        Doc::parse(&text).with_context(|| format!("reading {path}"))
+    }
+
+    fn parse(text: &str) -> Result<Doc> {
+        let mut read: Vec<Stanza> = Vec::new();
+        for line in text.lines() {
+            let line = line.trim_end();
+            if line.starts_with('!') {
+                continue;
+            }
+            if line.starts_with('[') {
+                let typedef = match line {
+                    "[Term]" => false,
+                    "[Typedef]" => true,
+                    _ => bail!("`{line}` is neither a [Term] nor a [Typedef]"),
+                };
+                read.push(Stanza { typedef, ..Stanza::default() });
+                continue;
+            }
+            // The tag is all of the first word up to its last colon.
+            let word = line.split(char::is_whitespace).next().unwrap_or_default();
+            match word.rfind(':').filter(|at| *at > 0) {
+                Some(at) => {
+                    let Some(stanza) = read.last_mut() else { continue };
+                    let (tag, value) = (&line[..at], line[at + 1..].trim_start());
+                    if tag == "id" {
+                        stanza.id = value.to_string();
+                    }
+                    stanza.tags.push((tag.to_string(), value.to_string()));
+                }
+                None if word.len() == line.len() => {}
+                None => bail!("cannot read `{line}`"),
+            }
+        }
+        let mut shorthand = HashMap::new();
+        for stanza in read.iter().filter(|s| s.typedef) {
+            for xref in stanza.names("xref") {
+                let core = xref.starts_with("BFO:") || xref.starts_with("RO:");
+                if core || !stanza.id.contains(':') {
+                    shorthand.entry(xref.to_string()).or_insert_with(|| stanza.id.clone());
                 }
             }
-            '"' => break,
-            other => out.push(other),
+        }
+        let stanzas = read.into_iter().map(|s| (s.id.clone(), s)).collect();
+        Ok(Doc { stanzas, shorthand })
+    }
+
+    /// The stanza of an identifier, or of the typedef that stands for it.
+    fn stanza(&self, id: &str) -> Option<&Stanza> {
+        self.stanzas.get(id).or_else(|| self.stanzas.get(self.shorthand.get(id)?))
+    }
+
+    /// The identifier a relationship's predicate stands for.
+    fn predicate<'a>(&'a self, code: &'a str) -> &'a str {
+        let xrefs = self.stanza(code).map(|s| s.names("xref")).unwrap_or_default();
+        xrefs
+            .into_iter()
+            .find(|x| {
+                x.starts_with("BFO:") || x.starts_with("RO:") || (!code.contains(':') && x.contains(':'))
+            })
+            .unwrap_or(code)
+    }
+
+    /// `label (id)`, or the identifier alone where this document has no label for it.
+    fn labelled(&self, id: &str) -> String {
+        let label = match self.stanza(id) {
+            Some(stanza) => stanza.name().filter(|n| !n.is_empty()),
+            None => (id == IS_A).then_some("subClassOf"),
+        };
+        match label {
+            Some(label) => format!("{label} ({id})"),
+            None => id.to_string(),
         }
     }
-    out
-}
 
-fn strip_comment(v: &str) -> &str {
-    // A trailing ` ! label` comment is display text, and a trailing
-    // `{qualifier=...}` block is axiom annotation — neither is the value.
-    let v = match v.find(" !") {
-        Some(i) => v[..i].trim(),
-        None => v.trim(),
-    };
-    match (v.rfind('{'), v.ends_with('}')) {
-        (Some(i), true) => v[..i].trim(),
-        _ => v,
-    }
-}
-
-fn scope_predicate(scope: &str) -> &'static str {
-    match scope {
-        "EXACT" => "oio:hasExactSynonym",
-        "BROAD" => "oio:hasBroadSynonym",
-        "NARROW" => "oio:hasNarrowSynonym",
-        _ => "oio:hasRelatedSynonym",
-    }
-}
-
-fn parse(path: &str, group_by: Option<&str>) -> Result<Doc> {
-    let text = std::fs::read_to_string(path)
-        .map_err(|e| anyhow::anyhow!("reading {path}: {e}"))?;
-    let mut terms: BTreeMap<String, Term> = BTreeMap::new();
-    let mut typedef_curie = BTreeMap::new();
-    let mut typedef_label = BTreeMap::new();
-
-    #[derive(PartialEq)]
-    enum Kind {
-        None,
-        Term,
-        Typedef,
-    }
-    let mut kind = Kind::None;
-    let mut id = String::new();
-    let mut cur = Term::default();
-    let mut td_xref: Option<String> = None;
-    let mut td_name: Option<String> = None;
-
-    let mut flush = |kind: &Kind,
-                     id: &mut String,
-                     cur: &mut Term,
-                     td_xref: &mut Option<String>,
-                     td_name: &mut Option<String>,
-                     terms: &mut BTreeMap<String, Term>,
-                     typedef_curie: &mut BTreeMap<String, String>,
-                     typedef_label: &mut BTreeMap<String, String>| {
-        if id.is_empty() {
-            return;
-        }
-        match kind {
-            Kind::Term => {
-                terms.insert(std::mem::take(id), std::mem::take(cur));
-            }
-            Kind::Typedef => {
-                let curie = td_xref.take().unwrap_or_else(|| id.clone());
-                if let Some(n) = td_name.clone() {
-                    typedef_label.insert(curie.clone(), n);
-                }
-                cur.typedef = true;
-                cur.name = td_name.take();
-                typedef_curie.insert(id.clone(), curie);
-                terms.insert(std::mem::take(id), std::mem::take(cur));
-            }
-            Kind::None => {}
-        }
-    };
-
-    for line in text.lines() {
-        let line = line.trim_end();
-        if line == "[Term]" || line == "[Typedef]" || line.starts_with('[') {
-            flush(&kind, &mut id, &mut cur, &mut td_xref, &mut td_name, &mut terms, &mut typedef_curie, &mut typedef_label);
-            kind = match line {
-                "[Term]" => Kind::Term,
-                "[Typedef]" => Kind::Typedef,
-                _ => Kind::None,
+    /// What a term has for the property changes are counted by.
+    fn group(&self, id: &str, property: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        if let Some(stanza) = self.stanza(id) {
+            let tag = match property {
+                "IAO:0100001" => "replaced_by",
+                "oio:consider" => "consider",
+                "oio:hasOBONamespace" => "namespace",
+                "oio:creation_date" => "creation_date",
+                "oio:created_by" => "created_by",
+                _ => "",
             };
-            continue;
-        }
-        if kind == Kind::None {
-            continue;
-        }
-        let Some((tag, value)) = line.split_once(':') else { continue };
-        let value = value.trim();
-        match tag {
-            "id" => id = value.to_string(),
-            "name" => {
-                if kind == Kind::Typedef {
-                    td_name = Some(value.to_string());
-                } else {
-                    cur.name = Some(value.to_string());
+            out.extend(stanza.names(tag).into_iter().map(str::to_string));
+            for value in stanza.values("property_value") {
+                let Some(parts) = regex(r"^(\S+)\s+(.*)\s+(\S+)(?:\s+\{(.*)\})?$")
+                    .captures(value)
+                    .or_else(|| regex(r"^(\S+)\s+(\S+)(?:\s+\{(.*)\})?$").captures(value))
+                else {
+                    continue;
+                };
+                if self.predicate(&parts[1]) == property {
+                    out.push(parts[2].to_string());
                 }
             }
-            "xref" if kind == Kind::Typedef => td_xref = Some(strip_comment(value).to_string()),
-            "def" => {
-                if cur.def.is_none() {
-                    cur.def = Some(unquote(value));
-                }
-                cur.def_raw.insert(value.to_string());
-            }
-            "is_obsolete" => cur.obsolete = value == "true",
-            "replaced_by" => cur.replaced_by = Some(strip_comment(value).to_string()),
-            "synonym" => {
-                let text = unquote(value);
-                // The scope is the first token after the quote that closes the
-                // synonym text — found by walking the escapes, because later
-                // qualifier values carry quotes of their own.
-                let mut close = None;
-                let bytes = value.as_bytes();
-                if bytes.first() == Some(&b'"') {
-                    let mut i = 1;
-                    while i < bytes.len() {
-                        match bytes[i] {
-                            b'\\' => i += 1,
-                            b'"' => {
-                                close = Some(i);
-                                break;
-                            }
-                            _ => {}
-                        }
-                        i += 1;
-                    }
-                }
-                let after = close.map(|i| value[i + 1..].trim()).unwrap_or("");
-                let scope = after.split_whitespace().next().unwrap_or("RELATED");
-                cur.synonyms.insert((scope_predicate(scope).to_string(), text));
-            }
-            "xref" => {
-                let mut v = strip_comment(value);
-                // `X "label"` keeps only the identifier.
-                if let Some(i) = v.find(" \"") {
-                    v = v[..i].trim();
-                }
-                cur.mappings.insert(("oio:hasDbXref".to_string(), v.to_string()));
-            }
-            "subset" => {
-                cur.subsets.insert(strip_comment(value).to_string());
-            }
-            "is_a" => {
-                cur.edges.insert(("rdfs:subClassOf".to_string(), strip_comment(value).to_string()));
-            }
-            "relationship" => {
-                let v = strip_comment(value);
-                if let Some((p, o)) = v.split_once(' ') {
-                    cur.edges.insert((p.trim().to_string(), o.trim().to_string()));
-                }
-            }
-            "property_value" => {
-                if let Some(gp) = group_by {
-                    let v = strip_comment(value);
-                    if let Some(rest) = v.strip_prefix(gp) {
-                        cur.group = Some(unquote(rest.trim()));
-                    }
-                }
-            }
-            _ => {}
         }
-    }
-    flush(&kind, &mut id, &mut cur, &mut td_xref, &mut td_name, &mut terms, &mut typedef_curie, &mut typedef_label);
-    Ok(Doc { terms, typedef_curie, typedef_label })
-}
-
-/// One change, as (kind, ordered field list). The field list is exactly what
-/// the YAML document prints after `id:` and `type:`.
-struct Change {
-    kind: &'static str,
-    fields: Vec<(&'static str, String)>,
-    /// The term whose `--group-by-property` value buckets this change.
-    group_term: String,
-}
-
-impl Change {
-    fn new(kind: &'static str, group_term: &str, fields: Vec<(&'static str, String)>) -> Self {
-        Change { kind, fields, group_term: group_term.to_string() }
-    }
-    fn sort_key(&self) -> (String, String) {
-        (self.kind.to_string(), self.fields.iter().map(|(k, v)| format!("{k}={v};")).collect())
-    }
-}
-
-fn resolve_pred<'a>(doc: &'a Doc, p: &'a str) -> &'a str {
-    doc.typedef_curie.get(p).map(|s| s.as_str()).unwrap_or(p)
-}
-
-fn diff_docs(old: &Doc, new: &Doc) -> Vec<Change> {
-    let mut out: Vec<Change> = Vec::new();
-    let empty = Term::default();
-    let mut all_ids: BTreeSet<&String> = old.terms.keys().collect();
-    all_ids.extend(new.terms.keys());
-
-    for id in all_ids {
-        let a0 = old.terms.get(id.as_str());
-        let b0 = new.terms.get(id.as_str());
-        let created = a0.is_none();
-        let deleted = b0.is_none();
-        let a = a0.unwrap_or(&empty);
-        let b = b0.unwrap_or(&empty);
-        if created {
-            let kind = if b.typedef { "NodeCreation" } else { "ClassCreation" };
-            let mut fields = vec![("about_node", id.clone())];
-            if let Some(n) = &b.name {
-                fields.push(("name", n.clone()));
-            }
-            out.push(Change::new(kind, id, fields));
-        }
-        if deleted {
-            out.push(Change::new("NodeDeletion", id, vec![("about_node", id.clone())]));
-        }
-
-        // Name: a rename only when the node exists on both sides.
-        if !created && !deleted && a.name != b.name {
-            if a.name.is_some() && b.name.is_some() {
-                out.push(Change::new(
-                    "NodeRename",
-                    id,
-                    vec![
-                        ("old_value", a.name.clone().unwrap_or_default()),
-                        ("new_value", b.name.clone().unwrap_or_default()),
-                        ("about_node", id.clone()),
-                    ],
-                ));
-            }
-        }
-
-        // Definition: a deleted node keeps only its deletion. Change detection
-        // runs on the raw lines (provenance included); the reported values are
-        // the quoted texts.
-        if !deleted && a.def_raw != b.def_raw {
-            match (&a.def, &b.def) {
-                (Some(o), Some(n)) => out.push(Change::new(
-                    "NodeTextDefinitionChange",
-                    id,
-                    vec![("old_value", o.clone()), ("new_value", n.clone()), ("about_node", id.clone())],
-                )),
-                (None, Some(n)) => out.push(Change::new(
-                    "NewTextDefinition",
-                    id,
-                    vec![("new_value", n.clone()), ("about_node", id.clone())],
-                )),
-                (Some(o), None) if !created => out.push(Change::new(
-                    "RemoveTextDefinition",
-                    id,
-                    vec![("old_value", o.clone()), ("about_node", id.clone())],
-                )),
+        if out.is_empty() {
+            match property {
+                "id" => out.push(id.to_string()),
+                "sh:prefix" => out.extend(id.split_once(':').map(|(prefix, _)| prefix.to_string())),
                 _ => {}
             }
         }
+        out
+    }
+}
 
-        // Obsoletion state.
-        if !deleted && a.obsolete != b.obsolete {
-            if a.obsolete {
-                out.push(Change::new("NodeUnobsoletion", id, vec![("about_node", id.clone())]));
-            } else if let Some(rb) = &b.replaced_by {
-                out.push(Change::new(
-                    "NodeObsoletionWithDirectReplacement",
-                    id,
-                    vec![("about_node", id.clone()), ("has_direct_replacement", rb.clone())],
-                ));
-            } else {
-                out.push(Change::new("NodeObsoletion", id, vec![("about_node", id.clone())]));
+/// One change: its kind, and its fields in the order they are written.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Change {
+    kind: &'static str,
+    fields: Vec<(&'static str, String)>,
+}
+
+/// The UUID of what `content` was given.
+pub(super) fn uuid_of(content: sha1::Sha1) -> String {
+    use sha1::Digest;
+    let s: String = content.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    format!("{}-{}-4{}-8{}-{}", &s[0..8], &s[8..12], &s[13..16], &s[17..20], &s[20..32])
+}
+
+impl Change {
+    fn field(&self, name: &str) -> &str {
+        self.fields.iter().find(|(f, _)| *f == name).map(|(_, v)| v.as_str()).unwrap_or("None")
+    }
+
+    /// The term the change is to.
+    fn subject(&self) -> &str {
+        match self.kind {
+            "EdgeCreation" | "EdgeDeletion" | "MappingCreation" => self.field("subject"),
+            _ => self.field("about_node"),
+        }
+    }
+
+    /// A stable `uuid:` id derived from the change's content, shaped like a
+    /// version-4 UUID so the id namespace is uniform.
+    fn id(&self) -> String {
+        use sha1::{Digest, Sha1};
+        let mut h = Sha1::new();
+        h.update(self.kind.as_bytes());
+        for (k, v) in &self.fields {
+            h.update([1u8]);
+            h.update(k.as_bytes());
+            h.update([2u8]);
+            h.update(v.as_bytes());
+        }
+        format!("uuid:{}", uuid_of(h))
+    }
+}
+
+fn synonym_predicate(scope: &str) -> Result<&'static str> {
+    Ok(match scope {
+        "EXACT" => "oio:hasExactSynonym",
+        "BROAD" => "oio:hasBroadSynonym",
+        "NARROW" => "oio:hasNarrowSynonym",
+        "RELATED" => "oio:hasRelatedSynonym",
+        other => bail!("`{other}` is no scope of a synonym"),
+    })
+}
+
+/// What each of `these` holds that is not among `those`.
+fn without<'a, T: PartialEq>(these: &'a [T], those: &'a [T]) -> impl Iterator<Item = &'a T> {
+    these.iter().filter(move |t| !those.contains(t))
+}
+
+fn compare(old: &Doc, new: &Doc) -> Result<Vec<Change>> {
+    let mut out: Vec<Change> = Vec::new();
+    let nothing = Stanza::default();
+    let ids: BTreeSet<&String> = old.stanzas.keys().chain(new.stanzas.keys()).collect();
+    for id in ids {
+        let (was, is) = (old.stanzas.get(id), new.stanzas.get(id));
+        if let (Some(was), Some(is)) = (was, is) {
+            if was.typedef != is.typedef {
+                bail!("{id} is a [Term] in one document and a [Typedef] in the other");
+            }
+        }
+        let (created, deleted) = (was.is_none(), is.is_none());
+        let (was, is) = (was.unwrap_or(&nothing), is.unwrap_or(&nothing));
+        let about = || ("about_node", id.clone());
+        let mut say = |kind, fields| out.push(Change { kind, fields });
+
+        if created {
+            let kind = if is.typedef { "NodeCreation" } else { "ClassCreation" };
+            let name = is.name().map(|name| ("name", name.to_string()));
+            say(kind, std::iter::once(about()).chain(name).collect());
+        }
+        if deleted {
+            say("NodeDeletion", vec![about()]);
+        }
+
+        // A tag is looked into where the lines it has differ, in anything.
+        let differs = |tag| {
+            let lines = |s: &Stanza| s.values(tag).map(str::to_string).collect::<BTreeSet<_>>();
+            lines(was) != lines(is)
+        };
+
+        if !created && !deleted && differs("name") {
+            match (was.name(), is.name()) {
+                (before, Some(after)) => {
+                    let mut fields: Vec<_> =
+                        before.map(|b| ("old_value", b.to_string())).into_iter().collect();
+                    fields.push(("new_value", after.to_string()));
+                    fields.push(about());
+                    say("NodeRename", fields);
+                }
+                (Some(before), None) => {
+                    say("NodeDeletion", vec![("old_value", before.to_string()), about()])
+                }
+                (None, None) => {}
+            }
+        }
+
+        if !deleted && differs("def") {
+            match (was.definition()?, is.definition()?) {
+                (Some(before), Some(after)) => say(
+                    "NodeTextDefinitionChange",
+                    vec![("old_value", before), ("new_value", after), about()],
+                ),
+                (Some(before), None) => say("RemoveTextDefinition", vec![("old_value", before), about()]),
+                (None, Some(after)) => say("NewTextDefinition", vec![("new_value", after), about()]),
+                (None, None) => {}
             }
         }
 
         if !deleted {
-            for sub in b.subsets.difference(&a.subsets) {
-                out.push(Change::new(
-                    "AddNodeToSubset",
-                    id,
-                    vec![("about_node", id.clone()), ("in_subset", sub.clone())],
-                ));
+            let obsolete = |s: &Stanza| s.values("is_obsolete").next().is_some();
+            match (obsolete(was), obsolete(is)) {
+                (true, false) => say("NodeUnobsoletion", vec![about()]),
+                (false, true) => match is.names("replaced_by").first() {
+                    Some(by) => say(
+                        "NodeObsoletionWithDirectReplacement",
+                        vec![about(), ("has_direct_replacement", by.to_string())],
+                    ),
+                    None => say("NodeObsoletion", vec![about()]),
+                },
+                _ => {}
             }
-            for sub in a.subsets.difference(&b.subsets) {
-                out.push(Change::new(
-                    "RemoveNodeFromSubset",
-                    id,
-                    vec![("about_node", id.clone()), ("in_subset", sub.clone())],
-                ));
+
+            let (before, after) = (was.names("subset"), is.names("subset"));
+            for subset in without(&before, &after) {
+                say("RemoveNodeFromSubset", vec![about(), ("in_subset", subset.to_string())]);
             }
-            for (pred, text) in a.synonyms.difference(&b.synonyms) {
-                out.push(Change::new(
-                    "RemoveSynonym",
-                    id,
-                    vec![("old_value", text.clone()), ("about_node", id.clone())],
-                ));
-                let _ = pred;
+            for subset in without(&after, &before) {
+                say("AddNodeToSubset", vec![about(), ("in_subset", subset.to_string())]);
             }
-            for (pred, text) in b.synonyms.difference(&a.synonyms) {
-                out.push(Change::new(
-                    "NewSynonym",
-                    id,
-                    vec![("new_value", text.clone()), ("about_node", id.clone()), ("predicate", pred.clone())],
-                ));
+
+            if differs("synonym") {
+                let (before, after) = (was.synonyms()?, is.synonyms()?);
+                for (text, _) in without(&before, &after) {
+                    say("RemoveSynonym", vec![("old_value", text.clone()), about()]);
+                }
+                for (text, scope) in without(&after, &before) {
+                    let predicate = synonym_predicate(scope).with_context(|| id.clone())?.to_string();
+                    say(
+                        "NewSynonym",
+                        vec![("new_value", text.clone()), about(), ("predicate", predicate)],
+                    );
+                }
             }
-            for (pred, obj) in a.mappings.difference(&b.mappings) {
-                out.push(Change::new(
-                    "RemoveMapping",
-                    id,
-                    vec![("about_node", id.clone()), ("object", obj.clone()), ("predicate", pred.clone())],
-                ));
+
+            let (before, after) = (was.names("xref"), is.names("xref"));
+            let xref = || ("predicate", HAS_DBXREF.to_string());
+            for object in without(&before, &after) {
+                say("RemoveMapping", vec![about(), ("object", object.to_string()), xref()]);
             }
-            for (pred, obj) in b.mappings.difference(&a.mappings) {
-                out.push(Change::new(
+            for object in without(&after, &before) {
+                say(
                     "MappingCreation",
-                    id,
-                    vec![("subject", id.clone()), ("predicate", pred.clone()), ("object", obj.clone())],
-                ));
+                    vec![("subject", id.clone()), xref(), ("object", object.to_string())],
+                );
             }
         }
 
-        // Edges diff on both sides — a deleted node's edges are deletions too.
-        for (pred, obj) in a.edges.difference(&b.edges) {
-            out.push(Change::new(
-                "EdgeDeletion",
-                id,
-                vec![
-                    ("subject", id.clone()),
-                    ("predicate", resolve_pred(old, pred).to_string()),
-                    ("object", obj.clone()),
-                ],
-            ));
+        // The edges of a deleted node are deleted with it. Predicates are read as
+        // the document compared from has them, on both sides.
+        let edge = |predicate: &str, object: &str| {
+            vec![
+                ("subject", id.clone()),
+                ("predicate", predicate.to_string()),
+                ("object", object.to_string()),
+            ]
+        };
+        let (before, after) = (was.names("is_a"), is.names("is_a"));
+        for object in without(&before, &after) {
+            say("EdgeDeletion", edge(IS_A, object));
         }
-        for (pred, obj) in b.edges.difference(&a.edges) {
-            out.push(Change::new(
-                "EdgeCreation",
-                id,
-                vec![
-                    ("subject", id.clone()),
-                    ("predicate", resolve_pred(new, pred).to_string()),
-                    ("object", obj.clone()),
-                ],
-            ));
+        for object in without(&after, &before) {
+            say("EdgeCreation", edge(IS_A, object));
+        }
+        if differs("relationship") {
+            let (before, after) = (was.relationships()?, is.relationships()?);
+            for (predicate, object) in without(&before, &after) {
+                say("EdgeDeletion", edge(old.predicate(predicate), object));
+            }
+            for (predicate, object) in without(&after, &before) {
+                say("EdgeCreation", edge(old.predicate(predicate), object));
+            }
         }
     }
-    out.sort_by_key(|c| c.sort_key());
-    out
+    out.sort();
+    Ok(out)
 }
 
-/// A stable `uuid:` id derived from the change's content, shaped like a
-/// version-4 UUID so the id namespace is uniform.
-fn content_uuid(c: &Change) -> String {
-    use sha1::{Digest, Sha1};
-    let mut h = Sha1::new();
-    h.update(c.kind.as_bytes());
-    for (k, v) in &c.fields {
-        h.update([1u8]);
-        h.update(k.as_bytes());
-        h.update([2u8]);
-        h.update(v.as_bytes());
+/// The line a mapping is broken after, where a blank allows it.
+const WIDTH: usize = 80;
+
+/// Write `key: text` as a line of a YAML mapping `indent` deep: the text plain
+/// where a reader takes it for the same text, in single quotes where it would not,
+/// and in double quotes where it holds a character outside printable ASCII. A text
+/// that runs past the line's width goes on in the next, two deeper.
+fn yaml_field(out: &mut String, indent: usize, key: &str, text: &str) {
+    let _ = write!(out, "{:indent$}{key}:", "");
+    let mut column = indent + key.chars().count() + 1;
+    let next_line = format!("\n{:1$}", "", indent + 2);
+    let chars: Vec<char> = text.chars().collect();
+    if chars.iter().any(|c| !(' '..='~').contains(c)) {
+        out.push_str(" \"");
+        column += 2;
+        let mut start = 0;
+        for end in 0..=chars.len() {
+            let c = chars.get(end).copied();
+            if c.is_none_or(|c| c == '"' || c == '\\' || !(' '..='~').contains(&c)) {
+                out.extend(&chars[start..end]);
+                column += end - start;
+                start = end;
+                if let Some(c) = c {
+                    let written = escaped(c);
+                    out.push_str(&written);
+                    column += written.len();
+                    start = end + 1;
+                }
+            }
+            let may_break = 0 < end && end + 1 < chars.len() && (c == Some(' ') || start >= end);
+            if may_break && column + end.saturating_sub(start) > WIDTH {
+                if start < end {
+                    out.extend(&chars[start..end]);
+                    start = end;
+                }
+                out.push('\\');
+                out.push_str(&next_line);
+                column = indent + 2;
+                if chars[start] == ' ' {
+                    out.push('\\');
+                    column += 1;
+                }
+            }
+        }
+        out.push_str("\"\n");
+        return;
     }
-    let d = h.finalize();
-    let hex: Vec<String> = d.iter().map(|b| format!("{b:02x}")).collect();
-    let s: String = hex.concat();
-    format!(
-        "uuid:{}-{}-4{}-8{}-{}",
-        &s[0..8],
-        &s[8..12],
-        &s[13..16],
-        &s[17..20],
-        &s[20..32]
-    )
+    let quoted = !is_plain(text);
+    out.push_str(if quoted { " '" } else { " " });
+    column += 1 + usize::from(quoted);
+    let mut at = 0;
+    while at < chars.len() {
+        let blanks = chars[at..].iter().take_while(|c| **c == ' ').count();
+        let ends = quoted && (at == 0 || at + blanks == chars.len());
+        if blanks == 1 && column > WIDTH && !ends {
+            out.push_str(&next_line);
+            column = indent + 2;
+        } else {
+            out.extend(std::iter::repeat_n(' ', blanks));
+            column += blanks;
+        }
+        at += blanks;
+        while let Some(c) = chars.get(at).filter(|c| **c != ' ') {
+            out.push(*c);
+            column += 1;
+            if quoted && *c == '\'' {
+                out.push('\'');
+                column += 1;
+            }
+            at += 1;
+        }
+    }
+    out.push_str(if quoted { "'\n" } else { "\n" });
 }
 
-/// YAML block-scalar quoting for a single-line value: plain when safe, quoted
-/// when the text starts with a marker or contains a character YAML would
-/// re-parse.
-fn yaml_value(v: &str) -> String {
-    let needs = v.is_empty()
-        || v.contains(": ")
-        || v.ends_with(':')
-        || v.contains('#')
-        || v.contains('\n')
-        || v.starts_with(['"', '\'', '-', '?', '[', ']', '{', '}', '&', '*', '!', '|', '>', '%', '@', '`', ' '])
-        || v.ends_with(' ');
-    if !needs {
-        return v.to_string();
-    }
-    let esc = v.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n");
-    format!("\"{esc}\"")
+/// A character of a text in double quotes, by its escape.
+fn escaped(c: char) -> String {
+    let short = match c {
+        '\0' => '0',
+        '\u{7}' => 'a',
+        '\u{8}' => 'b',
+        '\t' => 't',
+        '\n' => 'n',
+        '\u{b}' => 'v',
+        '\u{c}' => 'f',
+        '\r' => 'r',
+        '\u{1b}' => 'e',
+        '"' | '\\' => c,
+        '\u{85}' => 'N',
+        '\u{a0}' => '_',
+        '\u{2028}' => 'L',
+        '\u{2029}' => 'P',
+        _ => {
+            return match c as u32 {
+                n @ 0..=0xff => format!("\\x{n:02X}"),
+                n @ 0x100..=0xffff => format!("\\u{n:04X}"),
+                n => format!("\\U{n:08X}"),
+            }
+        }
+    };
+    format!("\\{short}")
+}
+
+/// Whether a text of printable ASCII is read as itself with no quotes about it.
+fn is_plain(text: &str) -> bool {
+    // What a reader takes for something other than text: a switch, a number, a
+    // date, nothing.
+    let other = regex(concat!(
+        r"^(?:yes|Yes|YES|no|No|NO|true|True|TRUE|false|False|FALSE|on|On|ON|off|Off|OFF",
+        r"|~|null|Null|NULL|<<|=|!|&|\*",
+        r"|[-+]?[0-9][0-9_]*\.[0-9_]*(?:[eE][-+][0-9]+)?",
+        r"|\.[0-9][0-9_]*(?:[eE][-+][0-9]+)?",
+        r"|[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+\.[0-9_]*",
+        r"|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN)",
+        r"|[-+]?0b[0-1_]+|[-+]?0[0-7_]+|[-+]?(?:0|[1-9][0-9_]*)|[-+]?0x[0-9a-fA-F_]+",
+        r"|[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+",
+        r"|[0-9]{4}-[0-9]{2}-[0-9]{2}",
+        r"|[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(?:[Tt]|[ \t]+)[0-9]{1,2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]*)?",
+        r"(?:[ \t]*(?:Z|[-+][0-9]{1,2}(?::[0-9]{2})?))?)$",
+    ));
+    let first = text.chars().next();
+    !(text.is_empty()
+        || text.starts_with(' ')
+        || text.ends_with(' ')
+        || text.starts_with("---")
+        || text.starts_with("...")
+        || first.is_some_and(|c| "#,[]{}&*!|>'\"%@`".contains(c))
+        || (first.is_some_and(|c| "?:-".contains(c)) && matches!(text.as_bytes().get(1), None | Some(b' ')))
+        || text.contains(": ")
+        || text.ends_with(':')
+        || text.contains(" #")
+        || other.is_match(text))
 }
 
 fn render_yaml(changes: &[Change]) -> String {
     let mut out = String::new();
-    for (i, c) in changes.iter().enumerate() {
+    for (i, change) in changes.iter().enumerate() {
         if i > 0 {
-            out.push_str("---\n");
+            out.push_str("\n---\n");
         }
-        out.push_str(&format!("id: {}\n", content_uuid(c)));
-        out.push_str(&format!("type: {}\n", c.kind));
-        for (k, v) in &c.fields {
-            if k == &"name" {
-                continue; // ClassCreation prints the node only.
+        yaml_field(&mut out, 0, "id", &change.id());
+        yaml_field(&mut out, 0, "type", change.kind);
+        for (field, value) in &change.fields {
+            yaml_field(&mut out, 0, field, value);
+        }
+    }
+    out
+}
+
+/// One line of the KGCL language per change that has a sentence there.
+fn render_kgcl(changes: &[Change]) -> String {
+    let mut out = String::new();
+    let mut unsaid = 0;
+    for change in changes {
+        let is = |field: &str| change.field(field);
+        let said = |field: &str| match change.fields.iter().any(|(f, _)| *f == field) {
+            true => super::kgx::py_str(change.field(field)),
+            false => "None".to_string(),
+        };
+        let about = is("about_node").replace('\'', "");
+        let line = match change.kind {
+            "NodeRename" => format!("rename {about} from {} to {}", said("old_value"), said("new_value")),
+            "NodeObsoletion" => format!("obsolete {about}"),
+            "NodeObsoletionWithDirectReplacement" => {
+                format!("obsolete {about} with replacement {}", is("has_direct_replacement"))
             }
-            out.push_str(&format!("{k}: {}\n", yaml_value(v)));
-        }
+            "NodeUnobsoletion" => format!("unobsolete {about}"),
+            "NodeDeletion" => format!("delete {about}"),
+            "NodeCreation" if change.fields.iter().any(|(f, _)| *f == "name") => {
+                format!("create node {about} {}", said("name"))
+            }
+            "NodeCreation" | "ClassCreation" => format!("create {about}"),
+            "NewSynonym" => format!("create synonym {} for {about}", said("new_value")),
+            "RemoveSynonym" => format!("remove synonym {} for {about}", said("old_value")),
+            "EdgeCreation" => {
+                format!("create edge {} {} {}", is("subject"), is("predicate"), is("object"))
+            }
+            "EdgeDeletion" => {
+                format!("delete edge {} {} {}", is("subject"), is("predicate"), is("object"))
+            }
+            "NewTextDefinition" => format!("add definition {} to {about}", said("new_value")),
+            "NodeTextDefinitionChange" if is("old_value").is_empty() => {
+                format!("change definition of {about} to {}", said("new_value"))
+            }
+            "NodeTextDefinitionChange" => {
+                format!("change definition of {about} from {} to {}", said("old_value"), said("new_value"))
+            }
+            "RemoveTextDefinition" => format!("remove definition for {about}"),
+            "AddNodeToSubset" => format!("add {about} to subset {}", is("in_subset")),
+            "RemoveNodeFromSubset" => format!("remove {about} from subset {}", is("in_subset")),
+            _ => {
+                unsaid += 1;
+                continue;
+            }
+        };
+        out.push_str(&line);
         out.push('\n');
     }
+    if unsaid > 0 {
+        eprintln!("runoak: {unsaid} changes of mappings have no KGCL sentence and are not in the output");
+    }
     out
 }
 
-fn render_stats(changes: &[Change], old: &Doc, group_by: Option<&str>) -> String {
-    // Count per (group value, kind). Terms without a group value fall into
-    // `__RESIDUAL__`; when no group property was named everything does.
-    let mut kinds: BTreeSet<&'static str> = BTreeSet::new();
-    let mut rows: BTreeMap<String, BTreeMap<&'static str, u64>> = BTreeMap::new();
-    for c in changes {
-        kinds.insert(c.kind);
-        let group = group_by
-            .and_then(|_| old.terms.get(&c.group_term).and_then(|t| t.group.clone()))
-            .unwrap_or_else(|| "__RESIDUAL__".to_string());
-        *rows.entry(group).or_default().entry(c.kind).or_insert(0) += 1;
-    }
-    let kind_cols: Vec<&'static str> = kinds.into_iter().collect();
-    let mut out = String::from("group");
-    for k in &kind_cols {
-        out.push('\t');
-        out.push_str(k);
-    }
-    out.push_str("\tAll_Obsoletion\tAll_Synonym\n");
-    for (group, counts) in rows {
-        out.push_str(&group);
-        let mut obsoletion = 0u64;
-        let mut synonym = 0u64;
-        for k in &kind_cols {
-            let n = counts.get(k).copied().unwrap_or(0);
-            if k.contains("Obsoletion") || k.contains("Unobsoletion") {
-                obsoletion += n;
-            }
-            if k.contains("Synonym") {
-                synonym += n;
-            }
-            out.push('\t');
-            out.push_str(&n.to_string());
+/// Tab-separated rows under the fields they have, in the order the fields are first
+/// met. A row without a field has nothing there. Lines end in CR LF.
+fn table(rows: &[Vec<(String, String)>]) -> String {
+    let mut fields: Vec<&str> = Vec::new();
+    for (field, _) in rows.iter().flatten() {
+        if !fields.contains(&field.as_str()) {
+            fields.push(field);
         }
-        out.push_str(&format!("\t{obsoletion}\t{synonym}\n"));
+    }
+    let cell = |text: &str| match text.contains(['\t', '"', '\r', '\n']) {
+        true => format!("\"{}\"", text.replace('"', "\"\"")),
+        false => text.to_string(),
+    };
+    let line = |cells: Vec<String>| cells.join("\t") + "\r\n";
+    let mut out = line(fields.iter().map(|f| cell(f)).collect());
+    for row in rows {
+        let of = |field: &str| row.iter().find(|(f, _)| f == field).map(|(_, v)| cell(v));
+        out.push_str(&line(fields.iter().map(|f| of(f).unwrap_or_default()).collect()));
     }
     out
 }
 
-fn label_for(id: &str, old: &Doc, new: &Doc) -> String {
-    let name = new
-        .terms
-        .get(id)
-        .and_then(|t| t.name.clone())
-        .or_else(|| old.terms.get(id).and_then(|t| t.name.clone()));
-    match name {
-        Some(n) => format!("{n} ({id})"),
-        None => id.to_string(),
-    }
+fn render_rows(changes: &[Change]) -> String {
+    let rows: Vec<Vec<(String, String)>> = changes
+        .iter()
+        .map(|change| {
+            let mut row = vec![("id".to_string(), change.id()), ("type".to_string(), change.kind.to_string())];
+            row.extend(change.fields.iter().map(|(f, v)| (f.to_string(), v.clone())));
+            // The two lists an obsoletion has beside its replacement, which hold nothing.
+            if matches!(change.kind, "NodeObsoletion" | "NodeObsoletionWithDirectReplacement") {
+                row.push(("has_nondirect_replacement".to_string(), String::new()));
+                row.push(("associated_change_set".to_string(), String::new()));
+            }
+            row
+        })
+        .collect();
+    table(&rows)
 }
 
-fn pred_label(p: &str, old: &Doc, new: &Doc) -> String {
-    if p == "rdfs:subClassOf" {
-        return p.to_string();
+/// How many changes of each kind there are, for each value of the property they are
+/// counted by. A term's value is the one it has in the document compared from, else
+/// in the other.
+fn counted(
+    changes: &[Change],
+    old: &Doc,
+    new: &Doc,
+    property: Option<&str>,
+) -> BTreeMap<String, Vec<(&'static str, u64)>> {
+    let mut groups: HashMap<&str, String> = HashMap::new();
+    let mut counts: BTreeMap<String, BTreeMap<&'static str, u64>> = BTreeMap::new();
+    for change in changes {
+        let subject = change.subject();
+        let group = groups.entry(subject).or_insert_with(|| {
+            let values = property.map(|p| {
+                let before = old.group(subject, p);
+                if before.is_empty() { new.group(subject, p) } else { before }
+            });
+            match values.unwrap_or_default().as_slice() {
+                [one] => one.clone(),
+                [] => RESIDUAL.to_string(),
+                many => {
+                    eprintln!("runoak: {subject} has more than one {}: {many:?}", property.unwrap_or_default());
+                    RESIDUAL.to_string()
+                }
+            }
+        });
+        *counts.entry(group.clone()).or_default().entry(change.kind).or_insert(0) += 1;
     }
-    let name = new.typedef_label.get(p).or_else(|| old.typedef_label.get(p));
-    match name {
-        Some(n) => format!("{n} ({p})"),
-        None => p.to_string(),
-    }
+    counts
+        .into_iter()
+        .map(|(group, kinds)| {
+            let sum = |of: &[&str]| of.iter().filter_map(|k| kinds.get(k)).sum::<u64>();
+            let obsoletion = sum(&["NodeObsoletion", "NodeObsoletionWithDirectReplacement"]);
+            let synonym = sum(&["NewSynonym", "RemoveSynonym"]);
+            let mut row: Vec<(&'static str, u64)> = kinds.into_iter().collect();
+            row.push(("All_Obsoletion", obsoletion));
+            row.push(("All_Synonym", synonym));
+            (group, row)
+        })
+        .collect()
 }
 
-fn render_md(changes: &[Change], old: &Doc, new: &Doc) -> String {
-    // (kind, section title, table headers)
-    const SECTIONS: &[(&str, &str, &[&str])] = &[
-        ("ClassCreation", "Classes added", &["Term"]),
-        ("NodeDeletion", "Classes removed", &["Term"]),
-        ("NodeRename", "Nodes renamed", &["ID", "Old Label", "New Label"]),
-        ("NewTextDefinition", "Text definitions added", &["Term", "New Text Definition"]),
-        ("RemoveTextDefinition", "Text definitions removed", &["Term", "Old Text Definition"]),
+fn render_md(changes: &[Change], new: &Doc) -> String {
+    /// (kind, title, header)
+    const SECTIONS: &[(&str, &str, &str)] = &[
+        ("ClassCreation", "Classes added", "| Term |"),
+        ("NodeCreation", "Other nodes added", "| Term |"),
+        ("NodeDeletion", "Nodes removed", "| Term |"),
+        ("NodeRename", "Nodes renamed", "| ID | Old Label | New Label |"),
+        ("NewTextDefinition", "Text definitions added", "| Term | New Text Definition |"),
+        ("RemoveTextDefinition", "Text definitions removed", "| Term | Removed Text Definition |"),
         (
             "NodeTextDefinitionChange",
             "Text definitions changed",
-            &["Term", "Old Text Definition", "New Text Definition"],
+            "| Term | Old Text Definition | New Text Definition |",
         ),
-        ("NewSynonym", "Synonyms added", &["Term", "New Synonym", "Predicate"]),
-        ("RemoveSynonym", "Synonyms removed", &["Term", "Removed Synonym"]),
-        ("MappingCreation", "Mappings added", &["Subject", "Predicate", "Object"]),
-        ("RemoveMapping", "Mappings removed", &["Subject", "Predicate", "Object"]),
-        ("AddNodeToSubset", "Nodes added to subset", &["Term", "Subset"]),
-        ("RemoveNodeFromSubset", "Nodes removed from subset", &["Term", "Subset"]),
-        ("EdgeCreation", "Relationships added", &["Subject", "Predicate", "Object"]),
-        ("EdgeDeletion", "Relationships removed", &["Subject", "Predicate", "Object"]),
-        ("NodeObsoletion", "Nodes obsoleted", &["Term"]),
-        ("NodeUnobsoletion", "Nodes unobsoleted", &["Term"]),
+        ("NewSynonym", "Synonyms added", "| Term | New Synonym | Predicate |"),
+        ("RemoveSynonym", "Synonyms removed", "| Term | Removed Synonym |"),
+        ("MappingCreation", "Mappings added", "| Subject | Predicate | Object |"),
+        ("RemoveMapping", "Mappings removed", "| Subject | Predicate | Object |"),
+        ("AddNodeToSubset", "Nodes added to subset", "| Term | Subset |"),
+        ("RemoveNodeFromSubset", "Nodes removed from subset", "| Term | Subset |"),
+        ("EdgeCreation", "Relationships added", "| Subject | Predicate | Object|"),
+        ("EdgeDeletion", "Relationships removed", "| Subject| Predicate| Object|"),
+        ("NodeObsoletionWithDirectReplacement", "Nodes obsoleted with replacement", "| Term | Replacement |"),
+        ("NodeObsoletion", "Nodes obsoleted without replacement", "| Term |"),
+        ("NodeUnobsoletion", "Nodes unobsoleted", "| Term |"),
     ];
-    let field = |c: &Change, k: &str| -> String {
-        c.fields.iter().find(|(f, _)| *f == k).map(|(_, v)| v.clone()).unwrap_or_default()
-    };
+    // Some rows have a run of blanks ahead of their last cell, which a table shows
+    // as none.
+    let (wide, wider) = (" ".repeat(16), " ".repeat(18));
     let mut out = String::new();
-    for (kind, title, headers) in SECTIONS {
-        let rows: Vec<&Change> = changes.iter().filter(|c| c.kind == *kind).collect();
+    for (kind, title, header) in SECTIONS {
+        let rows: BTreeSet<String> = changes
+            .iter()
+            .filter(|c| c.kind == *kind)
+            .map(|c| {
+                let term = new.labelled(c.subject());
+                let is = |field: &str| c.field(field);
+                match *kind {
+                    "NodeRename" => {
+                        format!("| {} | {} | {} |", c.subject(), is("old_value"), is("new_value"))
+                    }
+                    "NewTextDefinition" => format!("| {term} | {} |", is("new_value")),
+                    "RemoveTextDefinition" | "RemoveSynonym" => format!("| {term} | {} |", is("old_value")),
+                    "NodeTextDefinitionChange" => {
+                        format!("| {term} | {} |{wider}{} |", is("old_value"), is("new_value"))
+                    }
+                    "NewSynonym" => format!("| {term} | {} | {} |", is("new_value"), is("predicate")),
+                    "MappingCreation" | "RemoveMapping" => {
+                        format!("| {term} | {} | {} |", is("predicate"), new.labelled(is("object")))
+                    }
+                    "AddNodeToSubset" | "RemoveNodeFromSubset" => format!("| {term} | {} |", is("in_subset")),
+                    "EdgeCreation" | "EdgeDeletion" => format!(
+                        "| {term} | {} |{wide}{} |",
+                        new.labelled(is("predicate")),
+                        new.labelled(is("object"))
+                    ),
+                    "NodeObsoletionWithDirectReplacement" => {
+                        format!("| {term} |{wider}{} |", new.labelled(is("has_direct_replacement")))
+                    }
+                    _ => format!("| {term} |"),
+                }
+            })
+            .collect();
         if rows.is_empty() {
             continue;
         }
-        out.push_str(&format!("<details>\n<summary>{title}: {}</summary>\n\n", rows.len()));
-        out.push_str(&format!("| {} |\n", headers.join(" | ")));
-        out.push_str(&format!("{}|\n", "----|".repeat(headers.len())));
-        for c in rows {
-            let cells: Vec<String> = match *kind {
-                "ClassCreation" | "NodeDeletion" | "NodeObsoletion" | "NodeUnobsoletion" => {
-                    vec![label_for(&field(c, "about_node"), old, new)]
-                }
-                "NodeRename" => vec![
-                    field(c, "about_node"),
-                    field(c, "old_value"),
-                    field(c, "new_value"),
-                ],
-                "NewTextDefinition" => {
-                    vec![label_for(&field(c, "about_node"), old, new), field(c, "new_value")]
-                }
-                "RemoveTextDefinition" => {
-                    vec![label_for(&field(c, "about_node"), old, new), field(c, "old_value")]
-                }
-                "NodeTextDefinitionChange" => vec![
-                    label_for(&field(c, "about_node"), old, new),
-                    field(c, "old_value"),
-                    field(c, "new_value"),
-                ],
-                "NewSynonym" => vec![
-                    label_for(&field(c, "about_node"), old, new),
-                    field(c, "new_value"),
-                    field(c, "predicate"),
-                ],
-                "RemoveSynonym" => {
-                    vec![label_for(&field(c, "about_node"), old, new), field(c, "old_value")]
-                }
-                "MappingCreation" => vec![
-                    label_for(&field(c, "subject"), old, new),
-                    field(c, "predicate"),
-                    field(c, "object"),
-                ],
-                "RemoveMapping" => vec![
-                    label_for(&field(c, "about_node"), old, new),
-                    field(c, "predicate"),
-                    field(c, "object"),
-                ],
-                "AddNodeToSubset" | "RemoveNodeFromSubset" => {
-                    vec![label_for(&field(c, "about_node"), old, new), field(c, "in_subset")]
-                }
-                "EdgeCreation" | "EdgeDeletion" => vec![
-                    label_for(&field(c, "subject"), old, new),
-                    pred_label(&field(c, "predicate"), old, new),
-                    label_for(&field(c, "object"), old, new),
-                ],
-                _ => vec![],
-            };
-            let cells: Vec<String> =
-                cells.into_iter().map(|s| s.replace('|', "\\|").replace('\n', " ")).collect();
-            out.push_str(&format!("| {} |\n", cells.join(" | ")));
+        let columns = header.matches('|').count() - 1;
+        let _ = write!(
+            out,
+            "<details>\n<summary>{title}: {}</summary>\n\n{header}\n{}\n",
+            rows.len(),
+            "----|".repeat(columns)
+        );
+        for row in rows {
+            out.push_str(&row);
+            out.push('\n');
         }
         out.push_str("\n</details>\n\n");
     }
@@ -643,19 +800,146 @@ pub struct DiffArgs {
 }
 
 pub fn run(args: &DiffArgs) -> Result<()> {
-    let old = parse(&args.old_path, args.group_by.as_deref())?;
-    let new = parse(&args.new_path, args.group_by.as_deref())?;
-    let changes = diff_docs(&old, &new);
-    let rendered = match args.output_type.as_str() {
-        "yaml" => render_yaml(&changes),
-        "csv" if args.statistics => render_stats(&changes, &old, args.group_by.as_deref()),
-        "csv" => render_stats(&changes, &old, None),
-        "md" => render_md(&changes, &old, &new),
-        other => anyhow::bail!("unsupported --output-type `{other}` (yaml, csv, md)"),
-    };
+    let report = report(args)?;
     match &args.output {
-        Some(p) => std::fs::write(p, rendered)?,
-        None => print!("{rendered}"),
+        Some(p) => std::fs::write(p, report).with_context(|| format!("writing {p}"))?,
+        None => print!("{report}"),
     }
     Ok(())
+}
+
+fn report(args: &DiffArgs) -> Result<String> {
+    let old = Doc::read(&args.old_path)?;
+    let new = Doc::read(&args.new_path)?;
+    let changes = compare(&old, &new)?;
+    Ok(match (args.output_type.as_str(), args.statistics) {
+        ("yaml", false) => render_yaml(&changes),
+        ("kgcl", false) => render_kgcl(&changes),
+        ("md", false) => render_md(&changes, &new),
+        ("csv" | "tsv", false) => render_rows(&changes),
+        ("csv" | "tsv", true) => {
+            let rows: Vec<Vec<(String, String)>> = counted(&changes, &old, &new, args.group_by.as_deref())
+                .into_iter()
+                .map(|(group, kinds)| {
+                    std::iter::once(("group".to_string(), group))
+                        .chain(kinds.into_iter().map(|(k, n)| (k.to_string(), n.to_string())))
+                        .collect()
+                })
+                .collect();
+            table(&rows)
+        }
+        ("yaml", true) => {
+            let mut out = String::new();
+            for (group, kinds) in counted(&changes, &old, &new, args.group_by.as_deref()) {
+                let _ = writeln!(out, "{group}:");
+                for (kind, n) in kinds {
+                    let _ = writeln!(out, "  {kind}: {n}");
+                }
+            }
+            if out.is_empty() { "{}\n".to_string() } else { out }
+        }
+        (other, true) => bail!("unsupported --output-type `{other}` with --statistics (yaml, csv, tsv)"),
+        (other, false) => bail!("unsupported --output-type `{other}` (yaml, kgcl, csv, tsv, md)"),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/runoak-diff");
+
+    fn recorded(name: &str) -> String {
+        std::fs::read_to_string(format!("{DIR}/{name}")).unwrap()
+    }
+
+    /// What the command writes of the two documents of the fixture.
+    fn written(output_type: &str, statistics: bool) -> String {
+        report(&DiffArgs {
+            old_path: format!("{DIR}/before.obo"),
+            new_path: format!("{DIR}/after.obo"),
+            output: None,
+            output_type: output_type.to_string(),
+            statistics,
+            group_by: statistics.then(|| "oio:hasOBONamespace".to_string()),
+        })
+        .unwrap()
+    }
+
+    /// The parts of a text in alphabetical order, since a recording has them in the
+    /// order of the run that made it.
+    fn sorted<'a>(parts: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
+        let mut parts: Vec<&str> = parts.collect();
+        parts.sort_unstable();
+        parts
+    }
+
+    #[test]
+    fn the_yaml_report_has_every_change_as_recorded() {
+        // The id of a change is its own in every recording.
+        let changes = |text: &'static str| {
+            sorted(text.split("\n---\n").map(|change| {
+                let (id, change) = change.split_once('\n').unwrap();
+                assert!(id.starts_with("id: uuid:"), "{id}");
+                change
+            }))
+        };
+        let (ours, theirs) = (written("yaml", false).leak(), recorded("report.yaml").leak());
+        assert_eq!(changes(ours), changes(theirs));
+    }
+
+    #[test]
+    fn the_kgcl_report_has_every_sentence_as_recorded() {
+        let (ours, theirs) = (written("kgcl", false), recorded("report.kgcl"));
+        assert_eq!(sorted(ours.split_inclusive('\n')), sorted(theirs.split_inclusive('\n')));
+    }
+
+    #[test]
+    fn the_markdown_report_has_every_section_as_recorded() {
+        let sections = |text: &'static str| {
+            let mut sections: Vec<(&str, Vec<&str>, &str)> = text
+                .split_inclusive("</details>\n\n")
+                .map(|section| {
+                    let (head, rows) = section.split_once("----|\n").unwrap();
+                    let (rows, end) = rows.split_at(rows.find("\n\n").unwrap());
+                    (head, sorted(rows.lines()), end)
+                })
+                .collect();
+            sections.sort();
+            sections
+        };
+        let (ours, theirs) = (written("md", false).leak(), recorded("report.md").leak());
+        assert_eq!(sections(ours), sections(theirs));
+    }
+
+    /// The fields of a table, and its rows by the fields each has something under.
+    fn rows(text: &str) -> (BTreeSet<&str>, Vec<BTreeMap<&str, &str>>) {
+        let mut lines = text.split_terminator("\r\n").map(|line| line.split('\t').collect::<Vec<_>>());
+        let fields = lines.next().unwrap();
+        let mut rows: Vec<BTreeMap<&str, &str>> = lines
+            .map(|cells| {
+                assert_eq!(cells.len(), fields.len(), "{cells:?}");
+                let row = fields.iter().copied().zip(cells);
+                row.filter(|(field, cell)| !cell.is_empty() && *field != "id").collect()
+            })
+            .collect();
+        rows.sort();
+        (fields.into_iter().collect(), rows)
+    }
+
+    #[test]
+    fn the_tables_have_every_row_as_recorded() {
+        for (output_type, statistics, name) in
+            [("csv", false, "report.csv"), ("tsv", false, "report.csv"), ("csv", true, "counts.csv")]
+        {
+            let (ours, theirs) = (written(output_type, statistics), recorded(name));
+            assert_eq!(rows(&ours), rows(&theirs), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_counts_are_as_recorded_in_yaml() {
+        let read = |text: &str| serde_yaml::from_str::<BTreeMap<String, BTreeMap<String, u64>>>(text).unwrap();
+        assert_eq!(read(&written("yaml", true)), read(&recorded("counts.yaml")));
+    }
 }

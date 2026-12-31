@@ -1,0 +1,3 @@
+TABLE=data/a.tsv data/b.tsv :: exit 2 :: error: UNKNOWN ARG ERROR unknown command or option: data/b.tsv  Usage: owlmake template [OPTIONS]  For more information, try '--help'.  make: *** [Makefile:9: merge_template] Error 1
+TABLE= :: exit 2 :: error: a value is required for '--template <FILE>' but none was supplied  For more information, try '--help'. make: *** [Makefile:9: merge_template] Error 1
+TABLE=data/none.tsv :: exit 2 :: make: *** No rule to make target 'data/none.tsv', needed by 'merge_template'.  Stop.

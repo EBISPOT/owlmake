@@ -1,0 +1,2 @@
+<?xml version="1.0"?>
+<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog"><uri name="http://example.org/imp1.owl" uri="imp1.ofn"/><uri name="http://example.org/imp2.owl" uri="imp2.owl"/><uri name="http://example.org/deep.owl" uri="deep.owl"/></catalog>

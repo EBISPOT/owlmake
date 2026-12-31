@@ -1,0 +1,14 @@
+Makefile
+get.sh
+imports/c_import.owl
+imports/c_terms.txt
+imports/d_import.owl
+imports/s_import.owl
+mirror/c.owl
+mirror/d.owl
+mirror/s.owl
+out.txt
+runs.txt
+tmp/keep
+tmp/mirror-d.owl
+upstream.ofn

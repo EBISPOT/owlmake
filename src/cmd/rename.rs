@@ -10,21 +10,23 @@
 //! renames before it left ([`Renamer::change_iri`]). The prefix renames come
 //! after, over the same map with the prefix pairs put into it.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use clap::Args as ClapArgs;
 use horned_owl::model::{
     AnnotatedComponent, Annotation, AnnotationAssertion, AnnotationProperty, AnnotationSubject,
-    AnnotationValue, Build, Class, Component, DataProperty, Datatype, Literal, MutableOntology,
+    AnnotationValue, Build, Class, ClassExpression, Component, DataProperty, Datatype, Literal, MutableOntology,
     NamedIndividual, ObjectProperty, RcStr, Variable, IRI,
 };
 use horned_owl::visitor::immutable::{Visit, Walk};
 use horned_owl::visitor::mutable::{VisitMut, WalkMut};
 
 use crate::cmd::select;
-use crate::model::Model;
+use crate::emulation::Behaviour;
+use crate::io::lone_members;
+use crate::model::{BannerDoc, DocLabel, DocLabels, Model};
 use crate::owlapi_hash::{hashset_order, iri_hash, java_hashset_capacity, java_string_hash};
 
 #[derive(ClapArgs)]
@@ -51,8 +53,8 @@ pub struct Args {
     #[arg(short = 'd', long, num_args = 1, default_missing_value = "true", value_parser = crate::cmd::BoolParser)]
     pub allow_duplicates: Option<bool>,
     /// A table of `old base`, `new base` columns under a header row: every
-    /// entity whose IRI starts with an old base gets the IRI with each
-    /// occurrence of that base replaced by the new one.
+    /// entity whose IRI starts with an old base gets the IRI that starts with the
+    /// new one in its place.
     #[arg(short = 'r', long = "prefix-mappings", value_name = "FILE")]
     pub prefix_mappings: Option<PathBuf>,
 
@@ -66,7 +68,7 @@ pub fn run(args: Args) -> anyhow::Result<()> {
 }
 
 pub fn step(piped: Option<Model>, args: &Args) -> anyhow::Result<Option<Model>> {
-    let mut model = crate::cmd::take_or_load(piped, args.input.as_deref(), &args.common)?;
+    let mut model = crate::cmd::take_or_load_no_imports(piped, args.input.as_deref(), &args.common)?;
     args.common.apply(&mut model)?;
     if args.mappings.is_none() && args.prefix_mappings.is_none() && args.mapping.is_empty() {
         bail!("MISSING MAPPINGS ERROR either a --mappings or a --prefix-mappings file must be specified.");
@@ -104,7 +106,7 @@ pub fn step(piped: Option<Model>, args: &Args) -> anyhow::Result<Option<Model>> 
 /// Rename each pair's entity, in the map's order: the old IRI must name an
 /// entity of the ontology, unless `allow_missing`; a pair with a label then
 /// replaces the renamed entity's `rdfs:label`s with it.
-fn rename_full(
+pub(crate) fn rename_full(
     model: &mut Model,
     mappings: &JavaMap,
     labels: &HashMap<String, String>,
@@ -134,11 +136,11 @@ fn rename_full(
 }
 
 /// Rename, for each pair of the map in its order, every entity whose IRI starts
-/// with the old base as written: to the IRI with each occurrence of the base
-/// replaced by the new one. The entities are those of the ontology before the
-/// first of these renames, taken in the order of a `java.util.HashSet` of
-/// their IRIs.
+/// with the old base as written: to the IRI that starts with the new one in its
+/// place. The entities are those of the ontology before the first of these
+/// renames, taken in the order of a `java.util.HashSet` of their IRIs.
 fn rename_prefixes(model: &mut Model, mappings: &JavaMap) {
+    let everywhere = Behaviour::RenameReplacesABaseAnywhere.is_reproduced();
     let mut renamer = Renamer::new(model);
     let all: Vec<String> = renamer.entity_iris();
     for (old_base, new_base) in mappings.entries() {
@@ -148,7 +150,11 @@ fn rename_prefixes(model: &mut Model, mappings: &JavaMap) {
             continue;
         }
         for iri in iri_set_order(&matched, all.len()) {
-            let new_iri = select::expand(model, &iri.replace(old_base.as_str(), new_base));
+            let renamed = match iri.strip_prefix(old_base.as_str()) {
+                Some(rest) if !everywhere => format!("{new_base}{rest}"),
+                _ => iri.replace(old_base.as_str(), new_base),
+            };
+            let new_iri = select::expand(model, &renamed);
             renamer.change_iri(iri, &new_iri);
         }
     }
@@ -177,12 +183,12 @@ fn iri_set_order<'a>(iris: &[&'a String], total: usize) -> Vec<&'a String> {
 /// The pairs of a `java.util.HashMap<String, String>`, in the order they were
 /// first put: putting a key again replaces its value and keeps its place.
 #[derive(Default)]
-struct JavaMap {
+pub(crate) struct JavaMap {
     pairs: Vec<(String, String)>,
 }
 
 impl JavaMap {
-    fn put(&mut self, key: &str, value: &str) {
+    pub(crate) fn put(&mut self, key: &str, value: &str) {
         match self.pairs.iter_mut().find(|(k, _)| k == key) {
             Some(pair) => pair.1 = value.to_string(),
             None => self.pairs.push((key.to_string(), value.to_string())),
@@ -221,7 +227,9 @@ fn read_table(path: &Path, allow_duplicates: bool) -> Result<Vec<Row>> {
         bail!("MISSING FILE ERROR mappings file '{name}' does not exist.");
     }
     let text = std::fs::read_to_string(path).with_context(|| format!("reading {name}"))?;
-    let mut records = crate::table::read_with_blank_lines(&text, delim).into_iter();
+    let mut records = crate::table::read_instructions(&text, delim)
+        .map_err(|e| anyhow::anyhow!("mappings file '{name}': {e}"))?
+        .into_iter();
     let header = records.next().unwrap_or_default();
     if !(2..=3).contains(&header.len()) {
         bail!("COLUMN COUNT ERROR file '{name}' must have 2 or 3 header values");
@@ -275,8 +283,14 @@ struct Renamer {
     signature: HashMap<(u8, String), BTreeSet<usize>>,
     /// Each rename made, in order.
     made: Vec<(String, String)>,
+    /// The slots a rename rewrote.
+    rewritten: BTreeSet<usize>,
     build: Build<RcStr>,
     order: crate::io::natural_order::NaturalOrder,
+    /// [`Model::stated_order`], each entry that of the axiom as it is renamed.
+    stated_order: crate::io::stated_order::StatedOrder,
+    /// The slots of [`Model::made_of_one`], and of what the renames have made of the kind.
+    made_of_one: HashSet<usize>,
 }
 
 impl Renamer {
@@ -288,13 +302,22 @@ impl Renamer {
             rewrites: HashMap::new(),
             signature: HashMap::new(),
             made: Vec::new(),
+            rewritten: BTreeSet::new(),
             build: Build::new(),
             order: model.natural_order(),
+            stated_order: std::mem::take(&mut model.stated_order),
+            made_of_one: HashSet::new(),
         };
+        let made = std::mem::take(&mut model.made_of_one);
         for ac in ont.into_iter() {
             match ac.component {
                 Component::OntologyID(_) | Component::DocIRI(_) | Component::Import(_) => renamer.fixed.push(ac),
-                _ => renamer.add(ac),
+                _ => {
+                    if !made.is_empty() && lone_members::once(&ac).is_some_and(|once| made.contains(&once)) {
+                        renamer.made_of_one.insert(renamer.slots.len());
+                    }
+                    renamer.add(ac);
+                }
             }
         }
         renamer
@@ -360,13 +383,27 @@ impl Renamer {
         for slot in slots {
             let Some(mut ac) = self.slots[slot].take() else { continue };
             self.index(slot, &ac, false);
+            let (place, annotations) = self.stated_order.take(&ac);
+            // An annotation is renamed as one of the axiom is.
+            let renamed = |a: Annotation<RcStr>| {
+                let mut alone = AnnotatedComponent { component: ac.component.clone(), ann: BTreeSet::from([a]) };
+                replace_iris(&mut alone, &rename, &self.build);
+                alone.ann
+            };
+            let annotations = annotations.into_iter().map(|list| list.into_iter().flat_map(renamed).collect()).collect();
+            let was_of_one = lone_members::once(&ac).is_some();
             replace_iris(&mut ac, &rename, &self.build);
-            if let Component::Rule(rule) = &mut ac.component {
-                rehash_atoms(&mut rule.body, self.order);
-                rehash_atoms(&mut rule.head, self.order);
+            if !was_of_one && lone_members::once(&ac).is_some() {
+                self.made_of_one.insert(slot);
             }
+            if let Component::Rule(rule) = &mut ac.component {
+                crate::owlapi_hash::rehash_atoms(&mut rule.body, self.order);
+                crate::owlapi_hash::rehash_atoms(&mut rule.head, self.order);
+            }
+            self.stated_order.put(&ac, place, annotations);
             self.index(slot, &ac, true);
             self.slots[slot] = Some(ac);
+            self.rewritten.insert(slot);
         }
     }
 
@@ -415,19 +452,31 @@ impl Renamer {
         Ok(())
     }
 
-    /// Put the renamed components back, each once, and rename what the model
-    /// keeps of its blank nodes by IRI with them.
+    /// Put the renamed components back, each once, and take from what the model
+    /// keeps of the blank nodes they shared what the renames ended.
     fn finish(self, model: &mut Model) {
+        let mut rewritten: HashSet<AnnotatedComponent<RcStr>> =
+            self.rewritten.iter().filter_map(|&slot| self.slots[slot].clone()).collect();
+        for (slot, ac) in self.slots.iter().enumerate() {
+            if let Some(ac) = ac.as_ref().filter(|_| !self.rewritten.contains(&slot)) {
+                rewritten.remove(ac);
+            }
+        }
+        if !self.made_of_one.is_empty() {
+            let (slots, by_a_rename) = (&self.slots, &self.made_of_one);
+            let of_one = |made: bool| {
+                let slots = slots.iter().enumerate().filter(move |(slot, _)| by_a_rename.contains(slot) == made);
+                slots.filter_map(|(_, ac)| lone_members::once(ac.as_ref()?))
+            };
+            model.made_of_one = of_one(true).collect();
+            of_one(false).for_each(|stated| _ = model.made_of_one.remove(&stated));
+        }
         for ac in self.fixed.into_iter().chain(self.slots.into_iter().flatten()) {
             model.ont.insert(ac);
         }
-        // The renames composed: where each IRI ends up after all of them.
-        let mut after: HashMap<String, String> = HashMap::new();
-        for (old, new) in self.made.iter().rev() {
-            let end = after.get(new).cloned().unwrap_or_else(|| new.clone());
-            after.insert(old.clone(), end);
-        }
-        rename_blank_node_keys(model, &after);
+        model.stated_order = self.stated_order;
+        let renamed: HashMap<String, String> = self.made.into_iter().filter(|(old, new)| old != new).collect();
+        separate_rewritten(model, &renamed, &rewritten);
     }
 }
 
@@ -515,15 +564,6 @@ impl Visit<RcStr> for Every {
     }
 }
 
-/// Put a rewritten rule's atoms in the order a `java.util.HashSet` holds the
-/// copies of them: a rule keeps its atoms in the order of the set it is made
-/// from.
-fn rehash_atoms(atoms: &mut Vec<horned_owl::model::Atom<RcStr>>, order: crate::io::natural_order::NaturalOrder) {
-    let hashes: Vec<i32> = atoms.iter().map(|a| crate::owlapi_hash::swrl_atom_hash(a, order)).collect();
-    let mut taken: Vec<Option<horned_owl::model::Atom<RcStr>>> = std::mem::take(atoms).into_iter().map(Some).collect();
-    *atoms = hashset_order(&hashes).into_iter().filter_map(|i| taken[i].take()).collect();
-}
-
 /// Replace every IRI of a component that `rename` maps, wherever it occurs.
 fn replace_iris(ac: &mut AnnotatedComponent<RcStr>, rename: &HashMap<String, String>, build: &Build<RcStr>) {
     struct Replace<'a> {
@@ -549,8 +589,7 @@ fn replace_iris(ac: &mut AnnotatedComponent<RcStr>, rename: &HashMap<String, Str
 /// when it is an annotation assertion about one, or when it is an ontology
 /// annotation that holds one of their IRIs; and then every IRI of it that `map`
 /// maps is replaced. A component `keep` holds is left as it is, and so are the
-/// ontology's IRI, version IRI and imports. What the model keeps of its blank
-/// nodes by IRI is renamed with them.
+/// ontology's IRI, version IRI and imports.
 pub(crate) fn rename_entities_at_once(
     model: &mut Model,
     map: &HashMap<String, String>,
@@ -569,22 +608,114 @@ pub(crate) fn rename_entities_at_once(
         .filter(|ac| Named::of(ac).rewrites.iter().any(|iri| map.contains_key(iri)))
         .cloned()
         .collect();
-    for mut ac in renamed {
-        model.ont.remove(&ac);
+    let mut rewritten = HashSet::new();
+    for before in renamed {
+        model.ont.remove(&before);
+        let mut ac = before.clone();
         replace_iris(&mut ac, &map, &model.build);
         if let Component::Rule(rule) = &mut ac.component {
-            rehash_atoms(&mut rule.body, order);
-            rehash_atoms(&mut rule.head, order);
+            crate::owlapi_hash::rehash_atoms(&mut rule.body, order);
+            crate::owlapi_hash::rehash_atoms(&mut rule.head, order);
         }
-        model.ont.insert(ac);
+        let is_new = model.assert_own(ac.clone());
+        lone_members::note_made(&mut model.made_of_one, &before, &ac, is_new);
+        if is_new {
+            rewritten.insert(ac);
+        }
     }
-    rename_blank_node_keys(model, &map);
+    separate_rewritten(model, &map, &rewritten);
+}
+
+/// How many labels `components` give each entity `map` renames another to.
+pub(crate) fn labels_of<'a>(
+    components: impl Iterator<Item = &'a AnnotatedComponent<RcStr>>,
+    map: &HashMap<String, String>,
+) -> HashMap<String, usize> {
+    let mut labels: HashMap<String, usize> = map.values().map(|new| (new.clone(), 0)).collect();
+    for ac in components {
+        if let Some(count) = crate::io::entities::label_subject(ac).and_then(|subject| labels.get_mut(subject)) {
+            *count += 1;
+        }
+    }
+    labels
+}
+
+/// Rename the entities `map` maps in what `model` holds of the ontologies it imports beside
+/// their axioms: the labels they give and the entities they name, which decide how the
+/// ontology is written.
+///
+/// Which of several labels an ontology names an entity by depends on what the entity is
+/// called. Where the imports have come to give an entity more than one, as `labels` counts
+/// them, the labels of the ontology that named it are those it has read again, with what
+/// `changes` says was done to it.
+pub(crate) fn rename_what_imports_say(
+    model: &mut Model,
+    map: &HashMap<String, String>,
+    labels: &HashMap<String, usize>,
+    changes: &crate::model::ImportsChanged,
+) {
+    let renamed = |labels: &DocLabels| -> HashMap<String, DocLabel> {
+        let mut out = (**labels).clone();
+        let mut old: Vec<&String> = labels.keys().filter(|iri| map.contains_key(*iri)).collect();
+        old.sort();
+        for iri in old {
+            if let Some(label) = out.remove(iri) {
+                out.entry(map[iri].clone()).or_insert(label);
+            }
+        }
+        out
+    };
+    let touched = |doc: &BannerDoc| !doc.root && doc.labels.keys().any(|iri| map.contains_key(iri));
+    let several = |iri: &String| map.get(iri).is_some_and(|new| labels.get(new).is_some_and(|&n| n > 1));
+    let changes = std::rc::Rc::new(changes.clone());
+    let mut opened: Vec<&mut BannerDoc> = model.banner_docs.iter_mut().filter(|doc| touched(doc)).collect();
+    let closure = model.imports_closure.iter_mut();
+    for (source, doc) in closure.flat_map(|closure| closure.documents.iter().zip(&mut closure.labels)) {
+        if !touched(doc) {
+            continue;
+        }
+        let carried = renamed(&doc.labels);
+        let new = if doc.labels.keys().any(several) {
+            let (source, changes) = (source.clone(), changes.clone());
+            DocLabels::later(move || match source.read() {
+                Ok(mut ontology) => {
+                    changes.give(&source, &mut ontology);
+                    crate::cmd::doc_labels(&ontology)
+                }
+                Err(e) => {
+                    status!("warning: the labels of <{}> are those it had before a rename: {e:#}", source.iri);
+                    carried
+                }
+            })
+        } else {
+            carried.into()
+        };
+        for same in opened.extract_if(.., |opened| **opened == *doc) {
+            same.labels = new.clone();
+        }
+        doc.labels = new;
+    }
+    for doc in opened {
+        doc.labels = renamed(&doc.labels).into();
+    }
+    let Some(mut closure) = model.imports_closure.take() else { return };
+    // Each entity stands under its kind and its IRI.
+    let named = |entity: String| match entity.split_once('\u{0}') {
+        Some((kind, iri)) if map.contains_key(iri) => format!("{kind}\u{0}{}", map[iri]),
+        _ => entity,
+    };
+    for entities in [&mut closure.signature, &mut closure.declared] {
+        *entities = std::mem::take(entities).into_iter().map(named).collect();
+    }
+    for ontology in &mut closure.naming {
+        ontology.undeclared = std::mem::take(&mut ontology.undeclared).into_iter().map(named).collect();
+    }
+    model.imports_closure = Some(closure);
 }
 
 /// Replace every IRI `map` maps, wherever it occurs in the ontology's axioms and
 /// ontology annotations, all at once; the ontology's IRI, version IRI and
-/// imports are kept. What the model keeps of its blank nodes by IRI is renamed
-/// with them.
+/// imports are kept.
 pub fn rename_model(mut model: Model, map: &HashMap<String, String>) -> Result<Model> {
     let map: HashMap<String, String> = map.iter().filter(|(old, new)| old != new).map(|(o, n)| (o.clone(), n.clone())).collect();
     if map.is_empty() {
@@ -601,28 +732,126 @@ pub fn rename_model(mut model: Model, map: &HashMap<String, String>) -> Result<M
         })
         .cloned()
         .collect();
-    for mut ac in renamed {
-        model.ont.remove(&ac);
+    let mut rewritten = HashSet::new();
+    for before in renamed {
+        model.ont.remove(&before);
+        let mut ac = before.clone();
         replace_iris(&mut ac, &map, &model.build);
-        model.ont.insert(ac);
+        let is_new = model.ont.insert(ac.clone());
+        lone_members::note_made(&mut model.made_of_one, &before, &ac, is_new);
+        if is_new {
+            rewritten.insert(ac);
+        }
     }
-    rename_blank_node_keys(&mut model, &map);
+    separate_rewritten(&mut model, &map, &rewritten);
     Ok(model)
 }
 
-/// Rename the model's blank-node evidence, which is keyed by IRIs — owners,
-/// and the property and filler parts of shared-node keys — so that a renamed
-/// entity's axioms keep the nodes they share.
-fn rename_blank_node_keys(model: &mut Model, map: &HashMap<String, String>) {
-    if map.is_empty() {
+/// Take from the model's evidence of blank nodes that axioms share what a rename
+/// ends. An axiom the rename rewrites holds copies of its expressions, with nodes
+/// of their own, and `rewritten` is each as it now is, but for one the ontology
+/// had already. `renamed` are the IRIs renamed, whose classes keep no axiom as it
+/// was.
+///
+/// A label a rename gives an entity is one the ontology has come to have
+/// ([`Model::labels_since`]).
+///
+/// A class shares a node within itself while two axioms that were not rewritten
+/// hold it. With other classes it shares the node its section writes, which is
+/// that of the first of its axioms to hold the expression: it does so while that
+/// axiom was not rewritten.
+fn separate_rewritten(
+    model: &mut Model,
+    renamed: &HashMap<String, String>,
+    rewritten: &HashSet<AnnotatedComponent<RcStr>>,
+) {
+    model.is_given_axioms(None);
+    model.has_come_to_have(rewritten.iter());
+    let none = model.owl_shared_owners.is_empty() && model.shared_anon.is_empty() && model.cross_shared.is_empty();
+    if renamed.is_empty() || none {
         return;
     }
-    let ren = |s: &str| -> String { map.get(s).cloned().unwrap_or_else(|| s.to_string()) };
-    let parts = |k: &str| -> String { k.split('\u{1}').map(&ren).collect::<Vec<_>>().join("\u{1}") };
-    model.owl_shared_owners = std::mem::take(&mut model.owl_shared_owners)
-        .into_iter()
-        .map(|(owner, keys)| (ren(&owner), keys.into_iter().map(|k| parts(&k)).collect()))
-        .collect();
-    model.shared_anon = std::mem::take(&mut model.shared_anon).into_iter().map(|(owner, v)| (ren(&owner), v)).collect();
-    model.cross_shared = std::mem::take(&mut model.cross_shared).into_iter().map(|(k, g)| (parts(&k), g)).collect();
+    let owners: HashSet<&str> = rewritten.iter().flat_map(|ac| owners(&ac.component)).collect();
+    // For each expression in the axioms of those classes, by class: how often the
+    // axioms left as they were hold it, under the key a source's nodes go by and
+    // by signature, and the first axiom to hold it.
+    let mut keys: HashMap<(&str, String), usize> = HashMap::new();
+    let mut signatures: HashMap<(&str, u64), usize> = HashMap::new();
+    let mut first: HashMap<(&str, String), &AnnotatedComponent<RcStr>> = HashMap::new();
+    for ac in model.ont.iter() {
+        let holders: Vec<&str> = self::owners(&ac.component).into_iter().filter(|o| owners.contains(o)).collect();
+        if holders.is_empty() {
+            continue;
+        }
+        let mut walk = Walk::new(Expressions::default());
+        walk.component(&ac.component);
+        for (key, signature) in walk.into_visit().0 {
+            for owner in &holders {
+                if !rewritten.contains(ac) {
+                    *keys.entry((owner, key.clone())).or_default() += 1;
+                    *signatures.entry((owner, signature)).or_default() += 1;
+                }
+                let before = first.entry((owner, key.clone())).or_insert(ac);
+                if crate::io::genid::cmp_annotated_axiom(ac, before).is_lt() {
+                    *before = ac;
+                }
+            }
+        }
+    }
+    let within = |owner: &str, key: &str| {
+        !renamed.contains_key(owner)
+            && (!owners.contains(owner) || keys.get(&(owner, key.to_string())).is_some_and(|&times| times >= 2))
+    };
+    let across = |owner: &str, key: &str| {
+        !renamed.contains_key(owner)
+            && (!owners.contains(owner)
+                || first.get(&(owner, key.to_string())).is_some_and(|ac| !rewritten.contains(*ac)))
+    };
+    model.owl_shared_owners.retain(|owner, shared| {
+        shared.retain(|key| within(owner, key));
+        !shared.is_empty()
+    });
+    model.shared_anon.retain(|owner, shared| {
+        shared.retain(|signature| {
+            !renamed.contains_key(owner)
+                && (!owners.contains(owner.as_str())
+                    || signatures.get(&(owner.as_str(), *signature)).is_some_and(|&times| times >= 2))
+        });
+        !shared.is_empty()
+    });
+    model.cross_shared.retain(|k, _| k.split_once('\u{1}').is_some_and(|(owner, key)| {
+        across(owner, crate::io::shared_key::of_entry(key))
+    }));
+}
+
+/// The classes whose sections state an axiom about classes.
+fn owners(component: &Component<RcStr>) -> Vec<&str> {
+    let operands: &[ClassExpression<RcStr>] = match component {
+        Component::SubClassOf(ax) => std::slice::from_ref(&ax.sub),
+        Component::EquivalentClasses(ax) => &ax.0,
+        Component::DisjointClasses(ax) => &ax.0,
+        Component::DisjointUnion(ax) => return vec![ax.0 .0.as_ref()],
+        _ => return Vec::new(),
+    };
+    operands
+        .iter()
+        .filter_map(|ce| match ce {
+            ClassExpression::Class(c) => Some(c.0.as_ref()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The anonymous class expressions of an axiom, at any depth: the key each has
+/// ([`crate::io::shared_key`]), `*` where its form has none, and its signature.
+#[derive(Default)]
+struct Expressions(Vec<(String, u64)>);
+
+impl Visit<RcStr> for Expressions {
+    fn visit_class_expression(&mut self, ce: &ClassExpression<RcStr>) {
+        if !matches!(ce, ClassExpression::Class(_)) {
+            let key = crate::io::shared_key::of(ce).unwrap_or_else(|| "*".to_string());
+            self.0.push((key, crate::io::anon_sig_hash(&crate::io::genid::ce_sig(ce))));
+        }
+    }
 }

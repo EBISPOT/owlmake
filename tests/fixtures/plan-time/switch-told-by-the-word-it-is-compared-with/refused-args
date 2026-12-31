@@ -1,0 +1,4 @@
+SLOW=true ; HELD=no :: HELD
+SLOW=true ; HELD= :: into its steps
+SLOW=true ; BOTH=maybe :: BOTH
+SLOW=true ; BOTH= :: compares

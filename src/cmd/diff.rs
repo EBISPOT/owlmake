@@ -13,10 +13,10 @@ use std::path::{Path, PathBuf};
 use clap::Args as ClapArgs;
 use horned_owl::model::{AnnotatedComponent, Component, RcStr};
 
-use super::manchester_markdown::{Dialect, Renderer};
+use super::manchester_markdown::{Dialect, Entities, Renderer};
 use crate::diff;
 use crate::io;
-use crate::model::DocLabel;
+use crate::model::{DocLabel, DocLabels};
 
 #[derive(ClapArgs)]
 pub struct Args {
@@ -41,8 +41,7 @@ pub struct Args {
     /// Output file for the diff report (defaults to stdout).
     #[arg(short, long)]
     pub output: Option<PathBuf>,
-    /// Diff output format: plain (default), pretty, or markdown. (html is
-    /// accepted but rendered as markdown.)
+    /// Diff output format: plain (default), pretty, markdown or html.
     #[arg(short = 'f', long = "format", default_value = "plain")]
     pub format: String,
     /// Comma-separated language tags, in priority order, for choosing the
@@ -51,10 +50,10 @@ pub struct Args {
     #[arg(long = "label-langs-priority")]
     pub label_langs_priority: Option<String>,
     /// The ontology to diff as the LEFT side when `--left`/`--left-iri` is absent.
-    /// `diff` is chainable — `om merge -i a.owl diff --right b.owl` compares the
-    /// merged ontology against `b.owl` — so the piped or `--input` ontology stands
-    /// in for the left. Accepted and unused when `--left` is given, which is how a
-    /// release diff invokes it.
+    /// Accepted and unused when either is given, which is how a release diff
+    /// invokes it. `diff` is chainable — `om merge -i a.owl diff --right b.owl`
+    /// compares the merged ontology against `b.owl` — and an ontology handed on by
+    /// the command before it is the left side whatever these options say.
     #[arg(short = 'i', long)]
     pub input: Option<PathBuf>,
     /// Write the report in the `pretty` format, which names entities by their
@@ -82,6 +81,13 @@ struct Side {
     source: Source,
 }
 
+impl Side {
+    /// How many axioms the ontology compared has, its imports' not among them.
+    fn axioms(&self) -> usize {
+        self.model.ont.iter().filter(|ac| crate::cmd::merge::is_axiom(&ac.component)).count()
+    }
+}
+
 /// Where a side's ontology was read from.
 enum Source {
     File(PathBuf),
@@ -91,13 +97,23 @@ enum Source {
 }
 
 impl Side {
+    /// The ontology the pipeline hands the command, apart from what its imports lent it.
+    fn piped(mut model: crate::model::Model) -> Side {
+        crate::cmd::set_imports_apart(&mut model);
+        let imports = model.imports_apart.as_ref().map(|apart| {
+            let mut imports = crate::model::Model::of_axioms(apart.components.iter().cloned().collect(), &model);
+            imports.banner_docs = model.banner_docs.clone();
+            imports
+        });
+        Side { model, imports, source: Source::Piped }
+    }
+
     /// The label each ontology of the side gives an entity, the compared
     /// ontology's first.
-    fn doc_labels(&self) -> Vec<std::sync::Arc<HashMap<String, DocLabel>>> {
-        let mut docs = vec![std::sync::Arc::new(crate::cmd::doc_labels(&self.model))];
-        if let Some(imports) = &self.imports {
-            docs.extend(imports.banner_docs.iter().filter(|d| !d.root).map(|d| d.labels.clone()));
-        }
+    fn doc_labels(&self) -> Vec<DocLabels> {
+        let mut docs = vec![crate::cmd::doc_labels(&self.model).into()];
+        let opened = self.imports.as_ref().unwrap_or(&self.model).banner_docs.iter();
+        docs.extend(opened.filter(|d| !d.root).map(|d| d.labels.clone()));
         docs
     }
 
@@ -122,6 +138,9 @@ impl Side {
     /// document and two for each document its imports read, with what reading
     /// each one mints itself ([`ids_read`]).
     fn ids_minted(&self) -> u32 {
+        if let Source::Piped = self.source {
+            return self.model.opened.named;
+        }
         let mut minted = 3 + ids_read(self.format(), diff::ontology_id(&self.model).0.is_none());
         if let Some(imports) = &self.imports {
             let docs = imports.banner_docs.iter().filter(|d| !d.root);
@@ -136,17 +155,16 @@ impl Side {
     /// The side's ontology ID as a report line: `OntologyID(OntologyIRI(<iri>)
     /// VersionIRI(<viri>))`, `<null>` standing for an absent version IRI, or
     /// `OntologyID(Anonymous-N)` for an unnamed ontology, `N` being the last ID
-    /// reading its own document minted when `before` IDs had been minted. A
-    /// piped ontology is numbered as if read by the command, in a format that
-    /// mints none itself.
+    /// reading its own document minted when `before` IDs had been minted, or the
+    /// one a command gave the ontology it made ([`crate::model::Opened`]).
     fn id_line(&self, before: u32) -> String {
-        match diff::ontology_id(&self.model) {
-            (Some(iri), viri) => {
-                let ver = viri.map(|v| format!("<{v}>")).unwrap_or_else(|| "<null>".to_string());
-                format!("OntologyID(OntologyIRI(<{iri}>) VersionIRI({ver}))")
-            }
-            (None, _) => format!("OntologyID(Anonymous-{})", before + 2 + ids_read(self.format(), true)),
-        }
+        let (iri, version) = diff::ontology_id(&self.model);
+        let unnamed = match self.source {
+            Source::Piped => self.model.opened.unnamed,
+            Source::File(_) | Source::Iri(_) => before + 2 + ids_read(self.format(), true),
+        };
+        let unnamed = format!("Anonymous-{unnamed}");
+        crate::profile::ontology_id_text(iri.as_deref(), version.as_deref(), &unnamed)
     }
 }
 
@@ -155,7 +173,7 @@ impl Side {
 /// unnamed ontology, Manchester syntax one for any ontology and one more for an
 /// unnamed one, and every other format none, an unnamed ontology keeping the
 /// last ID its load minted.
-fn ids_read(format: Option<io::Format>, unnamed: bool) -> u32 {
+pub(crate) fn ids_read(format: Option<io::Format>, unnamed: bool) -> u32 {
     match format {
         Some(io::Format::Functional) => u32::from(unnamed),
         Some(io::Format::Manchester) => 1 + u32::from(unnamed),
@@ -177,63 +195,76 @@ fn load_side(
     common: &crate::cmd::CommonArgs,
 ) -> anyhow::Result<Side> {
     let mut model = match (path, iri) {
-        (Some(p), None) => io::load(p)?,
-        (None, Some(i)) => io::load_iri(i, None)?,
+        (Some(p), None) => crate::cmd::load_before_imports(catalog, path, || io::load(p))?,
+        (None, Some(i)) => crate::cmd::load_before_imports(catalog, None, || io::load_iri(i, None))?,
         (Some(_), Some(_)) => {
             anyhow::bail!("diff: provide only one of --{which} or --{which}-iri")
         }
         (None, None) => anyhow::bail!("diff: --{which} or --{which}-iri is required"),
     };
+    let handed_on = model.opened != crate::model::Opened::default();
     let imports = crate::cmd::read_imports(&mut model, path, catalog, common)?;
     let source = match (path, iri) {
         (Some(p), _) => Source::File(p.to_path_buf()),
         (None, Some(i)) => Source::Iri(i.to_string()),
         (None, None) => Source::Piped,
     };
+    // A file a step of a build hands on stands for the ontology the step had.
+    let source = if handed_on { Source::Piped } else { source };
     Ok(Side { model, imports, source })
 }
 
-/// The document IRI reported as `Loaded from:`. For a file it is `file:` plus
-/// the ABSOLUTE path with a single slash, not three (`` `file:/work/src/ontology/cl.owl` ``),
-/// which is the spelling committed diff reports carry; a side loaded from an IRI
-/// reports that IRI unchanged.
-fn document_iri(path: Option<&std::path::Path>, iri: Option<&str>) -> String {
-    match (path, iri) {
-        (Some(p), _) => {
-            let abs = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-            match odk_work_path(&abs) {
-                Some(w) => format!("file:{w}"),
-                None => format!("file:{}", abs.display()),
-            }
-        }
-        (None, Some(i)) => i.to_string(),
-        (None, None) => String::new(),
+/// The document IRI reported as `Loaded from:` for `side`. One the pipeline hands the
+/// command has that of the document the pipeline read, or the IRI of the ontology a
+/// command made of it ([`crate::model::Opened`]).
+fn loaded_from(side: &Side) -> String {
+    use crate::model::ReadFrom;
+    match &side.source {
+        Source::File(path) => document_iri(Some(path), None),
+        Source::Iri(iri) => document_iri(None, Some(iri)),
+        Source::Piped => match &side.model.opened.from {
+            Some(ReadFrom::File(path)) => document_iri(Some(path), None),
+            Some(ReadFrom::Iri(iri)) => document_iri(None, Some(iri)),
+            None => String::new(),
+        },
     }
 }
 
-/// The path a document has inside the ODK container, where the repository is
-/// mounted at `/work`: for a file under a repository whose plan emulates an
-/// ODK release, `/work/<path from the repository root>`.
-fn odk_work_path(abs: &std::path::Path) -> Option<String> {
-    let mut dir = abs.parent()?;
-    loop {
-        let plan = dir.join("owlmake.yaml");
-        if plan.is_file() {
-            let text = std::fs::read_to_string(&plan).ok()?;
-            let emulates = text.lines().any(|l| l.starts_with("emulate_odk_version:"));
-            if !emulates {
-                return None;
-            }
-            let rel = abs.strip_prefix(dir).ok()?;
-            return Some(format!("/work/{}", rel.display()));
+/// The IRI of the document at `path` or `iri`. For a file it is its path as it was
+/// given, made absolute ([`crate::io::file_iri`]): CL's `--right ../../cl-base.obo` is
+/// `file:/work/src/ontology/../../cl-base.obo`. A side loaded from an IRI reports that
+/// IRI unchanged.
+fn document_iri(path: Option<&std::path::Path>, iri: Option<&str>) -> String {
+    let Some(path) = path else { return iri.unwrap_or_default().to_string() };
+    let of_the_file = crate::io::file_iri(path).unwrap_or_else(|| format!("file:{}", path.display()));
+    let in_the_repository = || {
+        let root = crate::io::file_iri(&odk_repository_of(path)?)?;
+        of_the_file.strip_prefix(&root).filter(|rest| rest.starts_with('/')).map(|rest| format!("file:/work{rest}"))
+    };
+    in_the_repository().unwrap_or(of_the_file)
+}
+
+/// The root of the repository the file at `path` is in, where its plan emulates an ODK
+/// release. A report names what is in it by the path it has inside the ODK container,
+/// where the repository is mounted at `/work`. A directory of the repository that has a
+/// build of its own has a plan file too, and is none.
+fn odk_repository_of(path: &std::path::Path) -> Option<std::path::PathBuf> {
+    let file = std::fs::canonicalize(path).ok()?;
+    let mut root = None;
+    for dir in file.ancestors().skip(1) {
+        root = Some(dir).filter(|dir| dir.join("owlmake.yaml").is_file()).or(root);
+        if dir.join(".git").exists() {
+            break;
         }
-        dir = dir.parent()?;
     }
+    let root = root?;
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).ok()?;
+    plan.lines().any(|l| l.starts_with("emulate_odk_version:")).then(|| root.to_path_buf())
 }
 
 /// The labels of the ontologies both sides read, as the report consults them:
 /// the left side's, the compared ontology first, then the right side's.
-fn label_docs(left: &Side, right: &Side) -> Vec<std::sync::Arc<HashMap<String, DocLabel>>> {
+fn label_docs(left: &Side, right: &Side) -> Vec<DocLabels> {
     let mut docs = left.doc_labels();
     docs.extend(right.doc_labels());
     docs
@@ -371,26 +402,27 @@ pub fn step(
     // diff loads directly (not via take_or_load), so activate the shared
     // `--strict`/`-v` options before parsing.
     args.common.activate();
-    // A chained `diff` takes its LEFT side from the pipeline, then `--input`, then
-    // `--left`/`--left-iri`.
-    let left = if args.left.is_none() && args.left_iri.is_none() {
+    // The left side is the ontology the command before this one hands on, whatever
+    // `--left` says: neither it, `--left-iri` nor `--left-catalog` is read then. With
+    // none handed on, it is `--left` or `--left-iri`, and then `--input`.
+    let named = args.left.is_some() || args.left_iri.is_some();
+    let left = match (&piped, &args.input) {
         // Cloned, not taken: `diff` leaves the chained ontology in place for
-        // whatever follows it, and `step` returns `piped` unchanged below.
-        match (&piped, &args.input) {
-            (Some(m), _) => Side { model: m.clone(), imports: None, source: Source::Piped },
-            (None, Some(p)) => {
-                load_side(Some(p), None, "left", args.left_catalog.as_deref(), &args.common)?
-            }
-            (None, None) => load_side(None, None, "left", None, &args.common)?,
+        // whatever follows it, and `step` returns `piped` unchanged below. What its
+        // imports lent it is no part of either side.
+        (Some(m), _) => Side::piped(m.clone()),
+        (None, Some(p)) if !named => {
+            // The catalog given with it is the one it finds its imports by.
+            let catalog = args.left_catalog.as_deref().or(args.common.catalog.as_deref());
+            load_side(Some(p), None, "left", catalog, &args.common)?
         }
-    } else {
-        load_side(
+        (None, _) => load_side(
             args.left.as_deref(),
             args.left_iri.as_deref(),
             "left",
             args.left_catalog.as_deref(),
             &args.common,
-        )?
+        )?,
     };
     let right = load_side(
         args.right.as_deref(),
@@ -454,7 +486,8 @@ pub fn step(
                     crate::io::owlfunc::render_component_named(ac, &names)
                 })
             }
-            "markdown" | "html" => render_markdown(args, &left, &right, &d)?,
+            "markdown" => render_markdown(&left, &right, &d)?,
+            "html" => render_html(&left, &right, &d)?,
             other => anyhow::bail!("Unknown diff format: {other}"),
         }
     };
@@ -521,7 +554,7 @@ fn render_basic(
 }
 
 // ---------------------------------------------------------------------------
-// markdown — one frame per axiom subject
+// markdown and html — one frame per axiom subject
 // ---------------------------------------------------------------------------
 
 /// The frame a change is listed under.
@@ -552,48 +585,31 @@ enum Subject {
     DataRange(horned_owl::model::DataRange<RcStr>),
 }
 
-/// Render the whole document: a header block for each side, then one frame per
-/// grouping.
-///
-/// The whitespace is load-bearing, because repos commit these reports and any
-/// drift rewrites the whole file: a trailing space follows every rendered object,
-/// every axiom bullet is followed by a blank line even when it carries no
-/// annotations, and two blank lines separate frames.
-fn render_markdown(args: &Args, left: &Side, right: &Side, d: &diff::Diff) -> anyhow::Result<String> {
-    // The markdown renderer ALWAYS resolves labels, over every ontology both
-    // sides read, independent of `--labels`.
-    let labels = label_map(left, right, crate::owlapi_hash::iri_short_form);
-    let order = crate::io::natural_order::NaturalOrder::default();
-    let links = Renderer { labels: &labels, order, dialect: Dialect::Diff, links: true };
-    let names = Renderer { labels: &labels, order, dialect: Dialect::Diff, links: false };
+/// A frame of a report: what the two sides say differently of one subject.
+struct Frame<'a> {
+    header: String,
+    /// The subject's IRI, when it is an entity or an IRI.
+    iri: Option<String>,
+    removed: Vec<&'a AnnotatedComponent<RcStr>>,
+    added: Vec<&'a AnnotatedComponent<RcStr>>,
+}
 
-    let (liri, lver) = diff::ontology_id(&left.model);
-    let (riri, rver) = diff::ontology_id(&right.model);
-    let mut out = String::new();
-    out.push_str("# Ontology comparison\n\n");
-    out.push_str("## Left\n");
-    out.push_str(&format!("- Ontology IRI: {}\n", optional_iri(liri.as_deref())));
-    out.push_str(&format!("- Version IRI: {}\n", optional_iri(lver.as_deref())));
-    out.push_str(&format!(
-        "- Loaded from: `{}`\n\n",
-        document_iri(args.left.as_deref(), args.left_iri.as_deref())
-    ));
-    out.push_str("## Right\n");
-    out.push_str(&format!("- Ontology IRI: {}\n", optional_iri(riri.as_deref())));
-    out.push_str(&format!("- Version IRI: {}\n", optional_iri(rver.as_deref())));
-    out.push_str(&format!(
-        "- Loaded from: `{}`\n",
-        document_iri(args.right.as_deref(), args.right_iri.as_deref())
-    ));
-
+/// The frames of a report, one per grouping, each headed as `names` names its
+/// subject and its changes in the order they are listed. Imports first, then
+/// ontology annotations, whether or not either changed, then every other frame
+/// sorted by its header; frames with the same header keep the order a hash map
+/// keyed by their groupings iterates ([`hash_map_order`]). `stated` is how many axioms
+/// each of the two ontologies has ([`ChangeSet::of`]).
+fn frames<'a>(d: &'a diff::Diff, stated: [usize; 2], names: &Renderer) -> anyhow::Result<Vec<Frame<'a>>> {
     // A rule with an empty head has no subject, and so no frame to list it in.
     let headless = |ac: &&AnnotatedComponent<RcStr>| matches!(&ac.component, Component::Rule(r) if r.head.is_empty());
     if d.only_left.iter().chain(&d.only_right).any(|ac| headless(&ac)) {
-        anyhow::bail!("diff: a rule with an empty head has no subject to list it under in a markdown report");
+        anyhow::bail!("diff: a rule with an empty head has no subject to list it under in a markdown or html report");
     }
 
     // Bucket every change, keeping removed and added apart.
     type Changes<'a> = (Vec<&'a AnnotatedComponent<RcStr>>, Vec<&'a AnnotatedComponent<RcStr>>);
+    let order = names.order;
     let mut groups: BTreeMap<Grouping, Changes> = BTreeMap::new();
     for ac in &d.only_left {
         groups.entry(grouping(&ac.component, order)).or_default().0.push(ac);
@@ -601,8 +617,6 @@ fn render_markdown(args: &Args, left: &Side, right: &Side, d: &diff::Diff) -> an
     for ac in &d.only_right {
         groups.entry(grouping(&ac.component, order)).or_default().1.push(ac);
     }
-    // A report opens with an imports frame and an ontology annotations frame
-    // whether or not either changed.
     groups.entry(Grouping::Imports).or_default();
     groups.entry(Grouping::Annotations).or_default();
 
@@ -631,41 +645,474 @@ fn render_markdown(args: &Args, left: &Side, right: &Side, d: &diff::Diff) -> an
         }
     };
 
-    // Imports first, then ontology annotations, then every other frame sorted
-    // by its header; frames with the same header keep the order a hash map
-    // keyed by their groupings iterates ([`hash_map_order`]).
-    let rest: Vec<&Grouping> = groups
+    let rest: Vec<Grouping> = groups
         .keys()
         .filter(|g| !matches!(g, Grouping::Imports | Grouping::Annotations))
+        .cloned()
         .collect();
     let hashes: Vec<i32> = rest.iter().map(|g| grouping_hash(g, order)).collect();
     let mut rest: Vec<(&Grouping, Utf16Order)> = hash_map_order(&hashes)
         .into_iter()
-        .map(|i| (rest[i], Utf16Order(header(rest[i]))))
+        .map(|i| (&rest[i], Utf16Order(header(&rest[i]))))
         .collect();
     rest.sort_by(|a, b| a.1.cmp(&b.1));
     let ordered = [&Grouping::Imports, &Grouping::Annotations].into_iter().chain(rest.into_iter().map(|(g, _)| g));
-
-    for g in ordered {
-        let (removed, added) = &groups[g];
-        let list = |name: &str, items: &[&AnnotatedComponent<RcStr>]| -> String {
-            if items.is_empty() {
-                return String::new();
+    let whole = early().then(|| ChangeSet::of(d, stated, order));
+    Ok(ordered
+        .map(|g| {
+            let (mut removed, mut added) = groups.remove(g).unwrap_or_default();
+            match &whole {
+                Some(whole) if !matches!(g, Grouping::Imports | Grouping::Annotations) => {
+                    (removed, added) = whole.listed_by_type(&removed, &added);
+                }
+                _ => {
+                    for items in [&mut removed, &mut added] {
+                        items.sort_by_cached_key(|ac| Utf16Order(sort_key(ac)));
+                    }
+                }
             }
+            let iri = match g {
+                Grouping::Iri(iri) => Some(iri.clone()),
+                _ => None,
+            };
+            Frame { header: header(g), iri, removed, added }
+        })
+        .collect())
+}
+
+/// Whether a Markdown and an HTML report list the changes of a frame by the type of their
+/// axioms alone ([`ChangeSet`]), and not by the axioms as they are written ([`sort_key`]).
+/// Such a Markdown report ends without the last of its newlines, and an HTML one is laid
+/// out otherwise ([`HtmlLayout::EARLY`]).
+fn early() -> bool {
+    crate::emulation::Behaviour::DiffListsByKind.is_reproduced()
+}
+
+/// Every change of a report in the order a set of them iterates in, for the frames
+/// that list their changes by the type of the axiom alone: those of one type stay in
+/// the order of the set.
+///
+/// The set is a hash trie of the changes, and one of up to four that was put together
+/// from single changes keeps them in the order they were put in. A side's changes are
+/// part of the set of its axioms, so they are a trie where the ontology has more than
+/// four, however few of them changed. The two sides together are one where the left
+/// side is or where they come to more than four, and the changes of one frame are what
+/// the whole is.
+///
+/// An axiom that restricts a datatype has no place of its own: the hash of a facet is
+/// one the runtime of the program gives it, and moves with the runtime. Nor have two
+/// of an ontology of up to four axioms that fall in one bucket of the table they are
+/// read from.
+struct ChangeSet<'a> {
+    /// Each change by its axiom's place in memory, with its rank in the whole set and
+    /// its hash there.
+    ranks: std::collections::HashMap<*const AnnotatedComponent<RcStr>, (usize, i32)>,
+    /// Whether the set is a hash trie.
+    hashed: bool,
+    of: std::marker::PhantomData<&'a ()>,
+}
+
+impl<'a> ChangeSet<'a> {
+    /// The most a set holds without hashing.
+    const SMALL: usize = 4;
+
+    /// The changes `d` of two ontologies that state so many axioms (`stated`, the left
+    /// one's first).
+    fn of(d: &'a diff::Diff, stated: [usize; 2], order: crate::io::natural_order::NaturalOrder) -> Self {
+        let mut changes: Vec<(&AnnotatedComponent<RcStr>, i32)> = Vec::new();
+        for ((side, added), stated) in [(&d.only_left, false), (&d.only_right, true)].into_iter().zip(stated) {
+            let hashes: Vec<(i32, i32)> = side.iter().map(|ac| change_hash(ac, added, order)).collect();
+            let places = match stated > Self::SMALL {
+                true => hash_map_order(&hashes.iter().map(|(_, change)| *change).collect::<Vec<i32>>()),
+                false => {
+                    let mut places: Vec<usize> = (0..side.len()).collect();
+                    places.sort_by_key(|&i| crate::cmd::explain_blackbox::bucket(hashes[i].0, 16));
+                    places
+                }
+            };
+            changes.extend(places.into_iter().map(|i| (&side[i], hashes[i].1)));
+        }
+        let hashed = stated[0] > Self::SMALL || changes.len() > Self::SMALL;
+        let places = match hashed {
+            true => hash_map_order(&changes.iter().map(|(_, h)| *h).collect::<Vec<i32>>()),
+            false => (0..changes.len()).collect(),
+        };
+        let ranks = places
+            .into_iter()
+            .enumerate()
+            .map(|(rank, i)| (std::ptr::from_ref(changes[i].0), (rank, changes[i].1)))
+            .collect();
+        ChangeSet { ranks, hashed, of: std::marker::PhantomData }
+    }
+
+    /// What one frame lists as `removed` and as `added`.
+    #[allow(clippy::type_complexity)]
+    fn listed_by_type(
+        &self,
+        removed: &[&'a AnnotatedComponent<RcStr>],
+        added: &[&'a AnnotatedComponent<RcStr>],
+    ) -> (Vec<&'a AnnotatedComponent<RcStr>>, Vec<&'a AnnotatedComponent<RcStr>>) {
+        let rank = |ac: &AnnotatedComponent<RcStr>| self.ranks[&std::ptr::from_ref(ac)];
+        let list = |items: &[&'a AnnotatedComponent<RcStr>]| {
             let mut items = items.to_vec();
-            items.sort_by_cached_key(|ac| Utf16Order(sort_key(ac)));
-            let rendered: Vec<String> = items.iter().map(|ac| markdown_item(&links, ac)).collect();
-            format!("#### {name}\n{}", rendered.join("\n"))
+            items.sort_by_key(|ac| rank(ac).0);
+            if self.hashed {
+                let hashes: Vec<i32> = items.iter().map(|ac| rank(ac).1).collect();
+                items = hash_map_order(&hashes).into_iter().map(|i| items[i]).collect();
+            }
+            items.sort_by_key(|ac| axiom_type(&ac.component));
+            items
         };
-        let iri = match g {
-            Grouping::Iri(iri) => format!("`{iri}`"),
-            _ => String::new(),
-        };
+        (list(removed), list(added))
+    }
+}
+
+/// The hash of the axiom, import or annotation that `ac` is, and that of the change that
+/// it was `added` or removed.
+fn change_hash(ac: &AnnotatedComponent<RcStr>, added: bool, order: crate::io::natural_order::NaturalOrder) -> (i32, i32) {
+    use crate::owlapi_hash::{annotation_assertion_of_hash, annotation_hash, axiom_hash, iri_hash, java_string_hash};
+    let (kind, own) = match &ac.component {
+        Component::Import(import) => ("ModifiedImport", iri_hash(import.0.as_ref())),
+        Component::OntologyAnnotation(a) => ("ModifiedAnnotation", annotation_hash(&a.0)),
+        Component::AnnotationAssertion(aa) => ("ModifiedAxiom", annotation_assertion_of_hash(aa, &ac.ann, order)),
+        c => ("ModifiedAxiom", axiom_hash(c, &ac.ann, order).unwrap_or(0)),
+    };
+    let h = scala_mix(0xcafe_babe_u32 as i32, java_string_hash(kind));
+    let h = scala_mix(scala_mix(h, own), if added { 1231 } else { 1237 });
+    (own, scala_finalize(h, 2))
+}
+
+/// The name of an axiom's type, by which the changes of a frame are listed
+/// ([`ChangeSet`]). An irreflexive property's is spelled as OWL API spells it.
+fn axiom_type(c: &Component<RcStr>) -> &'static str {
+    use Component as C;
+    match c {
+        C::DeclareClass(_)
+        | C::DeclareObjectProperty(_)
+        | C::DeclareDataProperty(_)
+        | C::DeclareAnnotationProperty(_)
+        | C::DeclareNamedIndividual(_)
+        | C::DeclareDatatype(_) => "Declaration",
+        C::SubClassOf(_) => "SubClassOf",
+        C::EquivalentClasses(_) => "EquivalentClasses",
+        C::DisjointClasses(_) => "DisjointClasses",
+        C::DisjointUnion(_) => "DisjointUnion",
+        C::SubObjectPropertyOf(p) => match p.sub {
+            horned_owl::model::SubObjectPropertyExpression::ObjectPropertyChain(_) => "SubPropertyChainOf",
+            _ => "SubObjectPropertyOf",
+        },
+        C::EquivalentObjectProperties(_) => "EquivalentObjectProperties",
+        C::DisjointObjectProperties(_) => "DisjointObjectProperties",
+        C::InverseObjectProperties(_) => "InverseObjectProperties",
+        C::ObjectPropertyDomain(_) => "ObjectPropertyDomain",
+        C::ObjectPropertyRange(_) => "ObjectPropertyRange",
+        C::FunctionalObjectProperty(_) => "FunctionalObjectProperty",
+        C::InverseFunctionalObjectProperty(_) => "InverseFunctionalObjectProperty",
+        C::ReflexiveObjectProperty(_) => "ReflexiveObjectProperty",
+        C::IrreflexiveObjectProperty(_) => "IrrefexiveObjectProperty",
+        C::SymmetricObjectProperty(_) => "SymmetricObjectProperty",
+        C::AsymmetricObjectProperty(_) => "AsymmetricObjectProperty",
+        C::TransitiveObjectProperty(_) => "TransitiveObjectProperty",
+        C::SubDataPropertyOf(_) => "SubDataPropertyOf",
+        C::EquivalentDataProperties(_) => "EquivalentDataProperties",
+        C::DisjointDataProperties(_) => "DisjointDataProperties",
+        C::DataPropertyDomain(_) => "DataPropertyDomain",
+        C::DataPropertyRange(_) => "DataPropertyRange",
+        C::FunctionalDataProperty(_) => "FunctionalDataProperty",
+        C::DatatypeDefinition(_) => "DatatypeDefinition",
+        C::HasKey(_) => "HasKey",
+        C::SameIndividual(_) => "SameIndividual",
+        C::DifferentIndividuals(_) => "DifferentIndividuals",
+        C::ClassAssertion(_) => "ClassAssertion",
+        C::ObjectPropertyAssertion(_) => "ObjectPropertyAssertion",
+        C::NegativeObjectPropertyAssertion(_) => "NegativeObjectPropertyAssertion",
+        C::DataPropertyAssertion(_) => "DataPropertyAssertion",
+        C::NegativeDataPropertyAssertion(_) => "NegativeDataPropertyAssertion",
+        C::AnnotationAssertion(_) => "AnnotationAssertion",
+        C::SubAnnotationPropertyOf(_) => "SubAnnotationPropertyOf",
+        C::AnnotationPropertyDomain(_) => "AnnotationPropertyDomain",
+        C::AnnotationPropertyRange(_) => "AnnotationPropertyRangeOf",
+        C::Rule(_) => "Rule",
+        // Nothing else is an axiom.
+        C::OntologyID(_) | C::DocIRI(_) | C::OntologyAnnotation(_) | C::Import(_) => "",
+    }
+}
+
+/// Render the whole document: a header block for each side, then one frame per
+/// grouping.
+///
+/// The whitespace is load-bearing, because repos commit these reports and any
+/// drift rewrites the whole file: a trailing space follows every rendered object,
+/// every axiom bullet is followed by a blank line even when it carries no
+/// annotations, and two blank lines separate frames.
+fn render_markdown(left: &Side, right: &Side, d: &diff::Diff) -> anyhow::Result<String> {
+    // The markdown renderer ALWAYS resolves labels, over every ontology both
+    // sides read, independent of `--labels`.
+    let labels = label_map(left, right, crate::owlapi_hash::iri_short_form);
+    let order = crate::io::natural_order::NaturalOrder::default();
+    let links = Renderer { labels: &labels, order, dialect: Dialect::Diff, entities: Entities::MarkdownLinks };
+    let names = Renderer { labels: &labels, order, dialect: Dialect::Diff, entities: Entities::Named };
+
+    let (liri, lver) = diff::ontology_id(&left.model);
+    let (riri, rver) = diff::ontology_id(&right.model);
+    let mut out = String::new();
+    out.push_str("# Ontology comparison\n\n");
+    out.push_str("## Left\n");
+    out.push_str(&format!("- Ontology IRI: {}\n", optional_iri(liri.as_deref())));
+    out.push_str(&format!("- Version IRI: {}\n", optional_iri(lver.as_deref())));
+    out.push_str(&format!(
+        "- Loaded from: `{}`\n\n",
+        loaded_from(left)
+    ));
+    out.push_str("## Right\n");
+    out.push_str(&format!("- Ontology IRI: {}\n", optional_iri(riri.as_deref())));
+    out.push_str(&format!("- Version IRI: {}\n", optional_iri(rver.as_deref())));
+    out.push_str(&format!(
+        "- Loaded from: `{}`\n",
+        loaded_from(right)
+    ));
+
+    let list = |name: &str, items: &[&AnnotatedComponent<RcStr>]| -> String {
+        if items.is_empty() {
+            return String::new();
+        }
+        let rendered: Vec<String> = items.iter().map(|ac| markdown_item(&links, ac)).collect();
+        format!("#### {name}\n{}", rendered.join("\n"))
+    };
+    for frame in frames(d, [left.axioms(), right.axioms()], &names)? {
+        let iri = frame.iri.map(|iri| format!("`{iri}`")).unwrap_or_default();
         // A blank line, then the frame itself: a `### <header> <iri>` line, the
         // removed list and the added list.
         out.push('\n');
-        out.push_str(&format!("### {} {iri}\n{}\n{}\n", header(g), list("Removed", removed), list("Added", added)));
+        out.push_str(&format!(
+            "### {} {iri}\n{}\n{}\n",
+            frame.header,
+            list("Removed", &frame.removed),
+            list("Added", &frame.added)
+        ));
     }
+    if early() {
+        out.pop();
+    }
+    Ok(out)
+}
+
+/// The texts an HTML report has around what it says. A side of the comparison, a frame,
+/// a list of changes and an item of one are each written between the texts of a field,
+/// which stand in the order of what goes between them.
+struct HtmlLayout {
+    /// All that comes ahead of the two sides.
+    page: &'static str,
+    /// Around a side's name, the IRI and the version IRI of its ontology and where that
+    /// was loaded from.
+    side: [&'static str; 5],
+    /// Between the two sides and the frames.
+    after_sides: &'static str,
+    /// Around a frame's header, its IRI, its list of what was removed and its list of
+    /// what was added.
+    frame: [&'static str; 5],
+    /// Around the name of a list and its items.
+    list: [&'static str; 3],
+    /// Around the text of an item, up to the list of its annotations.
+    item: [&'static str; 2],
+    /// What closes an item.
+    item_end: &'static str,
+    /// Between two frames.
+    between: &'static str,
+    /// What ends the page, which closes its `body` and not its `html`.
+    end: &'static str,
+}
+
+impl HtmlLayout {
+    const CURRENT: HtmlLayout = HtmlLayout {
+        page: r#"
+  <!DOCTYPE html>
+  <html>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+  div.frame {
+      margin-top: 2.5em;
+  }
+  .status-header {
+      font-style: italic;
+      margin-top: 0;
+      margin-bottom: 0;
+  }
+  .frame > ul {
+      margin-top: 0.3em;
+  }
+  h3 {
+      margin-bottom: 0.5em;
+  }
+  .frame-iri {
+      color: gray;
+      font-size: 80%;
+  }
+  </style>
+    <title>OWL diff</title>
+  </head>
+  <body>
+
+  <h2>Ontology comparison</h2>
+"#,
+        side: [
+            "  <h3>",
+            "</h3>\n  <ul>\n  <li>Ontology IRI: ",
+            "</li>\n  <li>Version IRI: ",
+            "</li>\n  <li>Loaded from: ",
+            "</li>\n  </ul>\n",
+        ],
+        after_sides: "  \n\n",
+        frame: [
+            "<div class=\"frame\">\n        <h3>",
+            "\n          <span class=\"frame-iri\">",
+            "</span>\n        </h3>\n      ",
+            "\n      ",
+            "\n      </div>\n      \n",
+        ],
+        list: ["\n      <h4 class=\"status-header\">", "</h4>\n        <ul>\n          ", "\n        </ul>\n      "],
+        item: ["<li><span class=\"axiom\"> ", " </span>"],
+        item_end: "</li>",
+        between: "\n",
+        end: "</body>\n",
+    };
+
+    /// The layout of the releases before 1.9.8 ([`early`]).
+    const EARLY: HtmlLayout = HtmlLayout {
+        page: r#"
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+div.frame {
+    margin-top: 2.5em;
+}
+.status-header {
+    font-style: italic;
+    margin-top: 0;
+    margin-bottom: 0;
+}
+.frame > ul {
+    margin-top: 0.3em;
+}
+h3 {
+    margin-bottom: 0.5em;
+}
+.frame-iri {
+    color: gray;
+    font-size: 80%;
+}
+</style>
+	<title>OWL diff</title>
+</head>
+<body>
+
+<h2>Ontology comparison</h2>
+"#,
+        side: [
+            "<h3>",
+            "</h3>\n<ul>\n<li>Ontology IRI: ",
+            "</li>\n<li>Version IRI: ",
+            "</li>\n<li>Loaded from: ",
+            "</li>\n</ul>\n",
+        ],
+        after_sides: "",
+        frame: [
+            "<div class=\"frame\">\n        <h3>",
+            " <span class=\"frame-iri\">",
+            "</span></h3>\n        ",
+            "\n        ",
+            "\n        </div>",
+        ],
+        list: ["\n        <h4 class=\"status-header\">", "</h4>\n        <ul>\n        ", "\n        </ul>\n        "],
+        item: ["<li><span class=\"axiom\">", "</span> "],
+        item_end: " </li>",
+        between: "\n\n",
+        end: "\n</body>\n      ",
+    };
+
+    /// What `parts` says, between `texts`.
+    fn between<const N: usize>(texts: &[&str; N], parts: &[&str]) -> String {
+        debug_assert_eq!(N, parts.len() + 1);
+        let mut out = texts[0].to_string();
+        for (part, text) in parts.iter().zip(&texts[1..]) {
+            out.push_str(part);
+            out.push_str(text);
+        }
+        out
+    }
+
+    /// One change as an item of a list: what it states, and a list of its annotations,
+    /// which an import has none of.
+    fn change(&self, r: &Renderer, ac: &AnnotatedComponent<RcStr>) -> String {
+        let body = r.axiom(&ac.component);
+        match &ac.component {
+            Component::Import(_) => format!("{}{body}{}{}", self.item[0], self.item[1], self.item_end),
+            // An ontology annotation's own annotations are on the annotation.
+            Component::OntologyAnnotation(oa) => self.annotated(r, &body, &oa.0.ann),
+            _ => self.annotated(r, &body, &ac.ann),
+        }
+    }
+
+    /// An item for `body` with the list of its annotations, each an item with the
+    /// list of its own, in the order [`annotated_item`] puts them in.
+    fn annotated(
+        &self,
+        r: &Renderer,
+        body: &str,
+        anns: &std::collections::BTreeSet<horned_owl::model::Annotation<RcStr>>,
+    ) -> String {
+        let annotation = |a| self.annotated(r, &r.annotation(a), &a.ann);
+        let nested: Vec<String> = r.order.sorted_annotations(anns).into_iter().map(annotation).collect();
+        let nested = hash_set_order(nested).join("\n");
+        format!("{}{body}{}<ul>{nested}</ul>{}", self.item[0], self.item[1], self.item_end)
+    }
+}
+
+/// The document [`render_markdown`] renders, as an HTML page: the same frames in
+/// the same order, each a `div` with a list of what was removed and one of what
+/// was added, and each entity a link to its IRI.
+fn render_html(left: &Side, right: &Side, d: &diff::Diff) -> anyhow::Result<String> {
+    use crate::html_escape::escape_html4;
+    // An IRI that stands for a label is escaped as an IRI, and again as a label.
+    let labels = label_map(left, right, |iri| escape_html4(&crate::owlapi_hash::iri_short_form(iri)));
+    let order = crate::io::natural_order::NaturalOrder::default();
+    let links = Renderer { labels: &labels, order, dialect: Dialect::Diff, entities: Entities::HtmlLinks };
+    let names = Renderer { labels: &labels, order, dialect: Dialect::Diff, entities: Entities::HtmlNamed };
+    let layout = if early() { HtmlLayout::EARLY } else { HtmlLayout::CURRENT };
+
+    let mut out = layout.page.to_string();
+    let quoted = |iri: Option<&str>| {
+        iri.map(|iri| escape_html4(&format!("<{iri}>"))).unwrap_or_else(|| "<i>None</i>".to_string())
+    };
+    for (name, side) in [("Left", left), ("Right", right)] {
+        let (ontology, version) = diff::ontology_id(&side.model);
+        let ids = [quoted(ontology.as_deref()), quoted(version.as_deref()), quoted(Some(&loaded_from(side)))];
+        out.push_str(&HtmlLayout::between(&layout.side, &[name, &ids[0], &ids[1], &ids[2]]));
+    }
+    out.push_str(layout.after_sides);
+
+    let list = |name: &str, items: &[&AnnotatedComponent<RcStr>]| -> String {
+        if items.is_empty() {
+            return String::new();
+        }
+        let rendered: Vec<String> = items.iter().map(|ac| layout.change(&links, ac)).collect();
+        HtmlLayout::between(&layout.list, &[name, &rendered.join("\n")])
+    };
+    let frames: Vec<String> = frames(d, [left.axioms(), right.axioms()], &names)?
+        .into_iter()
+        .map(|frame| {
+            let iri = frame.iri.map(|iri| format!("- {iri}")).unwrap_or_default();
+            let (removed, added) = (list("Removed", &frame.removed), list("Added", &frame.added));
+            HtmlLayout::between(&layout.frame, &[&frame.header, &iri, &removed, &added])
+        })
+        .collect();
+    out.push_str(&frames.join(layout.between));
+    out.push_str(layout.end);
     Ok(out)
 }
 
@@ -1020,23 +1467,9 @@ mod tests {
             m.ont.declare(b.class("http://x/A"));
         });
         let d = diff::diff(&left, &right);
-        let args = Args {
-            left: None,
-            right: None,
-            input: None,
-            left_iri: Some("http://x/left.owl".into()),
-            right_iri: Some("http://x/right.owl".into()),
-            left_catalog: None,
-            right_catalog: None,
-            output: None,
-            format: "markdown".into(),
-            label_langs_priority: None,
-            labels: None,
-            common: Default::default(),
-        };
-        let side = |model| Side { model, imports: None, source: Source::Piped };
-        let (left, right) = (side(left), side(right));
-        let out = render_markdown(&args, &left, &right, &d).unwrap();
+        let side = |model, iri: &str| Side { model, imports: None, source: Source::Iri(iri.to_string()) };
+        let (left, right) = (side(left, "http://x/left.owl"), side(right, "http://x/right.owl"));
+        let out = render_markdown(&left, &right, &d).unwrap();
         assert_eq!(
             out,
             "# Ontology comparison\n\

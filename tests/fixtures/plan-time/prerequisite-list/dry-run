@@ -1,0 +1,2 @@
+exit 0
+cat pieces/a.txt pieces/b.txt > out.txt

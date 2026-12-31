@@ -1,0 +1,8 @@
+Makefile
+data.txt
+hp-source.owl
+hp.txt
+mirror/data.txt
+mirror/hp.owl
+out.txt
+patterns.txt

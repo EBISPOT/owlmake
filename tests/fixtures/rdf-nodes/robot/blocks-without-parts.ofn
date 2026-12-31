@@ -1,0 +1,39 @@
+Prefix(:=<http://example.org/blocks-without-parts#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/blocks-without-parts>
+
+Declaration(Class(ex:A))
+Declaration(Class(ex:B))
+Declaration(Class(ex:class))
+Declaration(ObjectProperty(ex:p))
+Declaration(NamedIndividual(ex:classes))
+Declaration(NamedIndividual(ex:i))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A (ex:A)
+
+DisjointClasses(Annotation(rdfs:comment "lists its classes") ex:A ex:B)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: ex:i (ex:i)
+
+ObjectPropertyAssertion(ex:p ex:i ex:classes)
+
+
+)

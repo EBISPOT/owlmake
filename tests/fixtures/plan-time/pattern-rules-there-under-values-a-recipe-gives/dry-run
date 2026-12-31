@@ -1,0 +1,6 @@
+exit 0
+make q.sub X=b
+echo "b by its source: $(cat q.src)" > q.sub
+make r.sub X=c
+echo "c, r by any: $(cat src.txt)" > r.sub
+cat q.sub r.sub > out.txt

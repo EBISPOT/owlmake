@@ -1,0 +1,16 @@
+exit 0
+mkdir made
+cat in.txt other.txt > out.txt
+echo "a;b" >> out.txt
+echo "a # b" > none.txt # this comment is the shell's
+echo close > close.txt
+cp x.in x.out
+cat in.txt other.txt > listed.txt
+cat in.txt > brought.txt
+echo brought >> brought.txt
+cp in.txt noted.txt
+cat in.txt > quoted.txt && \
+echo "one  two" \
+  three >> quoted.txt
+cat out.txt none.txt > all.txt
+cat close.txt x.out listed.txt brought.txt noted.txt quoted.txt >> all.txt

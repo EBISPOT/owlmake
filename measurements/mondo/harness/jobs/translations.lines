@@ -1,0 +1,2 @@
+make GITHUB_ACTION=true IMP=false PAT=false update-mondo-japanese-translation -B
+make GITHUB_ACTION=true IMP=false PAT=false validate-translations

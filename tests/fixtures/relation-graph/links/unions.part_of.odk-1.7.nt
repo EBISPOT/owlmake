@@ -1,0 +1,6 @@
+<http://example.org/arm> <http://example.org/part_of> <http://example.org/body> .
+<http://example.org/left-limb> <http://example.org/part_of> <http://example.org/body> .
+<http://example.org/leg> <http://example.org/part_of> <http://example.org/body> .
+<http://example.org/limb> <http://example.org/part_of> <http://example.org/body> .
+<http://example.org/sampled> <http://example.org/part_of> <http://example.org/material> .
+<http://example.org/sampled> <http://example.org/part_of> <http://example.org/mixed> .

@@ -1,0 +1,13 @@
+[
+  {
+    "classes": [
+      "http://ex/x/3",
+      "http://ex/y/4"
+    ],
+    "source_name": "http://ex/sets/negated.sssom.tsv",
+    "source": "https://w3id.org/semapv/vocab/ManualMappingCuration",
+    "relation": [
+      "http://www.w3.org/2000/01/rdf-schema#subClassOf"
+    ]
+  }
+]

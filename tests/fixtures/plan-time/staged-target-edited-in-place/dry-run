@@ -1,0 +1,18 @@
+exit 0
+sed 's/a thing/a changed thing/' x.owl > staged.owl.tmp
+mv staged.owl.tmp staged.owl
+sed -i 's/changed/edited/' staged.owl
+sed 's/a thing/a changed thing/' x.owl > redirected.owl
+sed -i 's/changed/edited/' redirected.owl
+cat x.owl > twice.owl
+sed -i 's/a thing/a changed thing/' twice.owl
+sed -i 's/changed/edited/' twice.owl
+sh copy.sh x.owl scripted.owl
+sed -i 's/a thing/a changed thing/' scripted.owl
+if [ -f x.owl ]; then sed 's/a thing/a changed thing/' x.owl > branched.owl; fi
+sed -i 's/changed/edited/' branched.owl
+ln x.owl linked.owl
+robot annotate --input x.owl --ontology-iri http://example.org/commanded.owl --output commanded.owl.tmp.owl
+sed 's/a thing/a changed thing/' commanded.owl.tmp.owl > commanded.owl
+sed -i 's/changed/edited/' commanded.owl
+rm commanded.owl.tmp.owl

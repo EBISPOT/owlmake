@@ -1,0 +1,6 @@
+Ontology(<http://example.org/old>)
+Ontology(<http://example.org/new>)
+Ontology(<http://example.org/new>)
+module imports/a_import.owl
+stage
+module imports/a_import.owl

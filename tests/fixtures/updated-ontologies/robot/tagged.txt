@@ -1,0 +1,13 @@
+format-version: 1.2
+idspace: oboInOwl http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Term]
+id: X:1
+name: one
+
+[Term]
+id: X:2
+name: two
+relationship: R:1 X:1 ! one
+

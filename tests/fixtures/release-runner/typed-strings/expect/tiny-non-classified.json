@@ -1,0 +1,40 @@
+{
+  "graphs" : [ {
+    "nodes" : [ {
+      "id" : "http://purl.obolibrary.org/obo/TINY_0000002",
+      "meta" : {
+        "definition" : {
+          "val" : "def",
+          "xrefs" : [ "X:1" ]
+        },
+        "comments" : [ "english" ]
+      },
+      "type" : "CLASS"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/TINY_0000001",
+      "meta" : {
+        "comments" : [ "plain" ]
+      },
+      "type" : "CLASS",
+      "lbl" : "typed"
+    } ],
+    "edges" : [ ],
+    "id" : "http://purl.obolibrary.org/obo/tiny.owl",
+    "meta" : {
+      "subsets" : [ ],
+      "xrefs" : [ ],
+      "basicPropertyValues" : [ {
+        "pred" : "http://www.w3.org/2000/01/rdf-schema#comment",
+        "val" : "a"
+      }, {
+        "pred" : "http://www.w3.org/2000/01/rdf-schema#seeAlso",
+        "val" : "b"
+      } ],
+      "version" : "http://purl.obolibrary.org/obo/tiny/releases/2020-01-02/tiny.owl"
+    },
+    "equivalentNodesSets" : [ ],
+    "logicalDefinitionAxioms" : [ ],
+    "domainRangeAxioms" : [ ],
+    "propertyChainAxioms" : [ ]
+  } ]
+}

@@ -3,7 +3,7 @@
 //! through oxigraph's serializers. Turtle output is laid out by `owlapi_ttl`,
 //! which falls back to [`save_plain`].
 
-mod iri;
+pub(crate) mod iri;
 mod parse;
 
 use std::collections::HashMap;
@@ -72,6 +72,35 @@ fn save_lines<W: Write>(model: &Model, prefixes: &[(String, String)], writer: &m
     Ok(())
 }
 
+thread_local! {
+    static STRINGS_APART: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// While this lives, a Turtle document's literals that state `xsd:string` are read
+/// as typed and those that state no datatype as untyped, as an RDF/XML document's
+/// are. `owltools` writes the two apart.
+pub(crate) struct StringsApart(bool);
+
+pub(crate) fn tell_strings_apart() -> StringsApart {
+    StringsApart(STRINGS_APART.with(|c| c.replace(true)))
+}
+
+impl Drop for StringsApart {
+    fn drop(&mut self) {
+        STRINGS_APART.with(|c| c.set(self.0));
+    }
+}
+
+/// The imports a Turtle or N-Triples document names, in document order, as [`load_as`]
+/// reads them.
+pub(crate) fn imports(text: &str, base: Option<&str>) -> Result<Vec<String>> {
+    let read = |iris: parse::Iris| {
+        let mut named = crate::io::rdfxml::ImportStatements::default();
+        parse::read(text, base, iris, false, &mut 0, &mut named).map(|()| named.iris)
+    };
+    read(parse::Iris::Checked).or_else(|e| read(parse::Iris::AsWritten).map_err(|_| e))
+}
+
 /// Load a model from Turtle.
 pub fn load<R: BufRead>(reader: R) -> Result<Model> {
     load_as(reader, RdfFormat::Turtle)
@@ -87,13 +116,26 @@ pub fn load_as<R: BufRead>(mut reader: R, fmt: RdfFormat) -> Result<Model> {
     reader.read_to_end(&mut buf)?;
     let syntax = if fmt == RdfFormat::NTriples { "N-Triples" } else { "Turtle" };
     let trace = std::env::var_os("OM_RDF_TRACE").is_some();
-    let mut statements = crate::io::rdfxml::Statements::new(crate::io::anon_counter(), trace);
-    let mut unlabelled = crate::io::unlabelled_nodes();
     let base = crate::io::document_iri();
-    let parsed = parse::read(&String::from_utf8_lossy(&buf), base.as_deref(), &mut unlabelled, &mut statements);
-    crate::io::set_unlabelled_nodes(unlabelled);
-    parsed.map_err(|e| anyhow!("parsing {syntax}: {e}"))?;
-    let read = statements.finish();
+    let text = String::from_utf8_lossy(&buf);
+    let parse = |iris: parse::Iris| -> Result<(crate::io::rdfxml::Statements, bool)> {
+        let mut statements = crate::io::rdfxml::Statements::new(crate::io::anon_counter(), trace);
+        // An untyped literal in Turtle or N-Triples is an `xsd:string`, but stays
+        // untyped in a document read with its IRIs as they are written, or where
+        // the two are told apart ([`tell_strings_apart`]).
+        let types_strings = iris == parse::Iris::Checked && !STRINGS_APART.with(|c| c.get());
+        statements.types_strings = types_strings;
+        let mut unlabelled = crate::io::unlabelled_nodes();
+        let parsed = parse::read(&text, base.as_deref(), iris, !types_strings, &mut unlabelled, &mut statements);
+        crate::io::set_unlabelled_nodes(unlabelled);
+        parsed.map(|()| (statements, types_strings))
+    };
+    // A document that is not Turtle for its IRIs alone — one holds a `{`, say —
+    // is read with them as they are written.
+    let (statements, types_strings) = parse(parse::Iris::Checked)
+        .or_else(|e| parse(parse::Iris::AsWritten).map_err(|_| e))
+        .map_err(|e| anyhow!("parsing {syntax}: {e}"))?;
+    let read = statements.finish()?;
     let src_prefixes = read.prefixes.clone();
     let mut model = crate::io::model_from_statements(read, syntax)?;
     // The document's prefix declarations ARE the formal prefix map, which is
@@ -138,7 +180,6 @@ pub fn load_as<R: BufRead>(mut reader: R, fmt: RdfFormat) -> Result<Model> {
     }
     model.idspaces = idspaces;
     model.rdf_prefixes = src_prefixes;
-    // An untyped literal in Turtle or N-Triples is an `xsd:string`.
-    model.plain_literals_typed = true;
+    model.plain_literals_typed = types_strings;
     Ok(model)
 }

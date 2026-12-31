@@ -1,0 +1,10 @@
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+
+Ontology(<http://purl.obolibrary.org/obo/imp.owl>
+Declaration(Class(obo:IMP_1))
+AnnotationAssertion(rdfs:label obo:IMP_1 "imported label")
+AnnotationAssertion(rdfs:label obo:Q_0000004 "four in the import")
+)

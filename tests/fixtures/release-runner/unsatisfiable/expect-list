@@ -1,0 +1,5 @@
+staging/
+staging/extensions/
+staging/subsets/
+staging/tiny-unsatisfiable-module.owl
+tiny-reasoner-report.txt

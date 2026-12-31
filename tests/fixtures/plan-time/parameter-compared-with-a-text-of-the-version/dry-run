@@ -1,0 +1,7 @@
+exit 0
+make said.txt
+echo "v2 of 2 is the release itself: $(cat src.txt)" > said.txt
+mv said.txt first.txt
+make said.txt MODE=v3
+echo "v3 of 2 is another: $(cat src.txt)" > said.txt
+cat first.txt said.txt > out.txt

@@ -1,0 +1,18 @@
+exit 0
+cat parts/a.txt parts/b.txt parts/c.txt > all.list
+cat src/a.src parts/a.txt parts/b.txt parts/c.txt > after.cat
+mkdir -p made && cat parts/a.txt parts/b.txt parts/c.txt > made/a.res
+cat parts/a.txt parts/b.txt parts/c.txt > both.sum
+cat src/a.src src/b.src parts/a.txt parts/b.txt parts/c.txt > beside.cat
+cat src/a.src parts/a.txt parts/b.txt parts/c.txt src/c.src > joined.cat
+cp parts/a.txt first.copy
+sed s/part/mid/ parts/a.txt > a.mid
+sed s/part/mid/ parts/b.txt > b.mid
+sed s/part/mid/ parts/c.txt > c.mid
+cat a.mid b.mid c.mid > mids.list
+cat src/a.src > ordered.list
+cp second.two second.way
+cp parts/c.txt second.pick
+echo made > second.mark
+cp parts/a.txt second.half
+echo "made of []" > none.done

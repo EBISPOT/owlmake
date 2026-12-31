@@ -1,0 +1,22 @@
+exit 0
+true
+true
+cp in.txt x.txt
+:
+true || true
+true || touch never.txt
+true
+true ; :
+mkdir -p folder
+cp in.txt y.txt
+pwd
+ls -a
+date +%Y
+cp in.txt z.txt
+printf 'made %s\n' z.txt
+pwd
+true
+:
+true
+cat x.txt y.txt z.txt > out.txt
+:

@@ -1,0 +1,25 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Typedef]
+id: X:a
+transitive_over: X:b {comment="c"} ! bee
+
+[Typedef]
+id: X:b
+name: bee
+transitive_over: X:c {comment="c"}
+transitive_over: X:c
+
+[Typedef]
+id: X:c
+holds_over_chain: X:a X:b
+holds_over_chain: X:a X:b {comment="c"}
+
+[Typedef]
+id: X:d
+transitive_over: X:b {xref="Y:1"} ! bee
+transitive_over: X:c {comment="two"}
+transitive_over: X:c {comment="one"}
+

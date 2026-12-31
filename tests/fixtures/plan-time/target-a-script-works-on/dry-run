@@ -1,0 +1,45 @@
+exit 0
+robot merge -i a.ofn -o reads.t.ofn
+./count.sh reads
+robot merge -i a.ofn -o joined.t.ofn && ./count.sh joined
+robot merge -i a.ofn -o edits.t.ofn
+./edit.sh edits
+robot merge -i a.ofn -o edits-and-goes-on.t.ofn
+./edit.sh edits-and-goes-on
+robot annotate -i edits-and-goes-on.t.ofn --ontology-iri http://example.org/x.owl -o edits-and-goes-on.t.ofn
+./count.sh edits-and-goes-on
+robot merge -i a.ofn -o moves.t.ofn
+./move.sh moves
+robot merge -i a.ofn -o interpreted.t.ofn
+sh count.sh interpreted
+perl -ne 'BEGIN { @ARGV = ("inter" . "preted.t.ofn") } print if /Class/' > interpreted.classes.txt
+mkdir -p copies
+robot merge -i a.ofn -o pattern.t.ofn
+cat patter?.t.ofn > pattern.all.txt
+cp patter*.ofn copies/
+robot merge -i a.ofn -o removed.t.ofn
+rm remove?.t.ofn
+robot merge -i a.ofn -o looped.t.ofn
+for f in loope*.ofn; do wc -l < $f > looped.txt; done
+robot merge -i a.ofn -o variable.t.ofn
+f=variable; wc -l < $f.t.ofn > variable.txt
+robot merge -i a.ofn -o listed.t.ofn
+ls | grep '^liste.*ofn' > listed.txt
+echo `ls liste*` > listed.too.txt
+robot merge -i a.ofn -o branch.t.ofn
+if [ -f a.ofn ]; then ./count.sh branch; fi
+robot merge -i a.ofn -o tested.t.ofn
+test -n "$(ls teste*.ofn)" && echo there > tested.txt
+robot merge -i a.ofn -o tolerated.t.ofn
+./count.sh tolerated || true
+false || ./edit.sh tolerated
+robot merge -i a.ofn -o made.t.ofn
+make made.lines.txt
+./count.sh made
+mv made.count.txt made.lines.txt
+robot merge -i a.ofn -o later.side.ofn
+test ! -f later.t.ofn
+./count.sh later
+robot annotate -i later.side.ofn --ontology-iri http://example.org/later.owl -o later.t.ofn
+sort a.ofn > later.sorted.txt
+./count.sh later

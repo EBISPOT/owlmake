@@ -4,7 +4,6 @@ use crate::algebra::*;
 use crate::query::*;
 use crate::term::*;
 use crate::update::*;
-use oxilangtag::LanguageTag;
 use oxiri::{Iri, IriParseError};
 use oxrdf::vocab::{rdf, xsd};
 use peg::parser;
@@ -35,6 +34,8 @@ pub struct SparqlParser {
     base_iri: Option<Iri<String>>,
     prefixes: HashMap<String, String>,
     custom_aggregate_functions: HashSet<NamedNode>,
+    /// owlmake: what a language tag is read as. As it is written where there is none.
+    language_tags: Option<fn(&str) -> String>,
 }
 
 impl SparqlParser {
@@ -104,6 +105,13 @@ impl SparqlParser {
         self
     }
 
+    /// owlmake: read each language tag as `spell` spells it.
+    #[inline]
+    pub fn with_language_tags(mut self, spell: fn(&str) -> String) -> Self {
+        self.language_tags = Some(spell);
+        self
+    }
+
     /// Parse the given query string using the already set options.
     ///
     /// ```
@@ -124,9 +132,25 @@ impl SparqlParser {
             self.prefixes,
             self.custom_aggregate_functions,
         );
+        state.language_tags = self.language_tags;
         #[cfg(feature = "standard-unicode-escaping")]
         let query = unescape_unicode_codepoints(query);
         Ok(parser::QueryUnit(&query, &mut state).map_err(SparqlSyntaxErrorKind::Syntax)?)
+    }
+
+    /// owlmake: read what stands ahead of the form of a query, whether or not the rest
+    /// of it is one.
+    pub fn parse_prologue(self, query: &str) -> Prologue {
+        let mut state = ParserState::new(
+            self.base_iri,
+            self.prefixes,
+            self.custom_aggregate_functions,
+        );
+        let end = parser::PrologueInit(query, &mut state).unwrap_or_default();
+        Prologue {
+            prefixes: state.declared,
+            end,
+        }
     }
 
     /// Parse the given update string using the already set options.
@@ -159,6 +183,14 @@ impl SparqlParser {
             base_iri: state.base_iri,
         })
     }
+}
+
+/// owlmake: what stands ahead of the form of a query.
+pub struct Prologue {
+    /// The prefixes it declares and the IRI of each, in the order of the declarations.
+    pub prefixes: Vec<(String, String)>,
+    /// Where the form starts, or the first thing that is no declaration.
+    pub end: usize,
 }
 
 /// Error returned during SPARQL parsing.
@@ -359,6 +391,40 @@ fn add_to_triple_patterns(
         return Err("Triple terms are only available in SPARQL 1.2");
     }
     patterns.push(triple);
+    Ok(())
+}
+
+/// An object of a property list, and the patterns its own brackets state.
+type ObjectAndPatterns = (ReifiedTerm, Vec<TripleOrPathPattern>);
+
+/// The verbs of a property list, each with its objects.
+type PropertyList = Vec<(VariableOrPropertyPath, Vec<ObjectAndPatterns>)>;
+
+/// Adds what `list` states about `subject`, in the order it is written: a triple,
+/// then what the brackets of its object state.
+///
+/// An inverse path is held turned round, its object as the subject. `turned` takes
+/// the variables of each, in the order written.
+fn add_property_list(
+    subject: &TermPattern,
+    list: PropertyList,
+    patterns: &mut Vec<TripleOrPathPattern>,
+    turned: &mut Vec<(Variable, Variable)>,
+) -> Result<(), &'static str> {
+    for (verb, objects) in list {
+        for (object, inner) in objects {
+            if let (
+                VariableOrPropertyPath::PropertyPath(PropertyPathExpression::Reverse(_)),
+                TermPattern::Variable(s),
+                TermPattern::Variable(o),
+            ) = (&verb, subject, &object.term)
+            {
+                turned.push((s.clone(), o.clone()));
+            }
+            add_to_triple_or_path_patterns(subject.clone(), verb.clone(), object, patterns)?;
+            patterns.extend(inner);
+        }
+    }
     Ok(())
 }
 
@@ -627,13 +693,31 @@ fn build_select(
         group = Some((vec![], vec![]));
     }
 
-    if let Some((clauses, binds)) = group {
+    // The variables a `GROUP BY` names and the solutions never bind. Each is unbound
+    // in every group, so it splits none, and its name is free for an expression.
+    let mut unbound = HashSet::new();
+    if let Some((mut clauses, binds)) = group {
         for (expression, variable) in binds {
             p = GraphPattern::Extend {
                 inner: Box::new(p),
                 variable,
                 expression,
             };
+        }
+        let mut bound = HashSet::new();
+        p.on_in_scope_variable(|v| {
+            bound.insert(v.clone());
+        });
+        clauses.retain(|v| {
+            let is_bound = bound.contains(v);
+            if !is_bound {
+                unbound.insert(v.clone());
+            }
+            is_bound
+        });
+        if clauses.is_empty() && !unbound.is_empty() {
+            // Grouping by a variable makes no group of no solutions.
+            clauses.push(variable());
         }
         p = GraphPattern::Group {
             inner: Box::new(p),
@@ -664,10 +748,11 @@ fn build_select(
             p.on_in_scope_variable(|v| {
                 visible.insert(v.clone());
             });
+            let named: HashSet<Variable> = visible.union(&unbound).cloned().collect();
             for sel_item in sel_items {
                 let v = match sel_item {
                     SelectionMember::Variable(v) => {
-                        if with_aggregate && !visible.contains(&v) {
+                        if with_aggregate && !named.contains(&v) {
                             // We validate projection variables if there is an aggregate
                             return Err("The SELECT contains a variable that is unbound");
                         }
@@ -680,7 +765,7 @@ fn build_select(
                                 "The SELECT overrides an existing variable using an expression",
                             );
                         }
-                        if with_aggregate && !are_variables_bound(&expression, &visible) {
+                        if with_aggregate && !are_variables_bound(&expression, &named) {
                             // We validate projection variables if there is an aggregate
                             return Err(
                                 "The SELECT contains an expression with a variable that is unbound",
@@ -705,13 +790,19 @@ fn build_select(
             if with_aggregate {
                 return Err("SELECT * is not authorized with GROUP BY");
             }
-            // TODO: is it really useful to do a projection?
-            p.on_in_scope_variable(|v| {
+            // The variables in the order the query names them, each where it is first named.
+            let mut named: Vec<&Variable> = Vec::new();
+            p.on_in_scope_variable(|v| named.push(v));
+            for (first, second) in &state.turned {
+                if let Some(i) = named.windows(2).position(|p| p[0] == second && p[1] == first) {
+                    named.swap(i, i + 1);
+                }
+            }
+            for v in named {
                 if !pv.contains(v) {
                     pv.push(v.clone());
                 }
-            });
-            pv.sort();
+            }
             true
         }
     };
@@ -935,10 +1026,15 @@ enum Either<L, R> {
 pub struct ParserState {
     base_iri: Option<Iri<String>>,
     prefixes: HashMap<String, String>,
+    /// The prefixes in the order they are declared.
+    declared: Vec<(String, String)>,
+    language_tags: Option<fn(&str) -> String>,
     custom_aggregate_functions: HashSet<NamedNode>,
     used_bnodes: HashSet<BlankNode>,
     currently_used_bnodes: HashSet<BlankNode>,
     aggregates: Vec<Vec<(Variable, AggregateExpression)>>,
+    /// The variables an inverse path stands between, in the order written.
+    turned: Vec<(Variable, Variable)>,
 }
 
 impl ParserState {
@@ -950,34 +1046,29 @@ impl ParserState {
         Self {
             base_iri,
             prefixes,
+            declared: Vec::new(),
+            language_tags: None,
             custom_aggregate_functions,
             used_bnodes: HashSet::new(),
             currently_used_bnodes: HashSet::new(),
             aggregates: Vec::new(),
+            turned: Vec::new(),
         }
     }
 
     fn parse_iri(&self, iri: String) -> Result<Iri<String>, IriParseError> {
-        let strict = if let Some(base_iri) = &self.base_iri {
-            base_iri.resolve(&iri)
-        } else {
-            Iri::parse(iri.clone())
-        };
-        // owlmake: fall back to an UNCHECKED IRI rather than failing the parse.
+        // owlmake: an IRI is resolved UNCHECKED rather than failing the parse.
         // Ontology repositories ship query files naming IRIs that RFC 3987 does not
         // admit, and those queries are expected to run. MONDO's
         // `qc-illegal-properties.sparql` names
         // `<http://www.geneontology.org/formats/oboInOwl#http://purl.obolibrary.org/obo/mondo#source>`,
         // whose second `#` makes the fragment invalid; rejecting it failed the whole
         // query, and a QC check that cannot run is a check that silently stops
-        // guarding. The term is kept VERBATIM, so it still matches the identical
-        // string on the data side, which om's RDF parser accepts on the same grounds.
-        strict.or_else(|e| {
-            if self.base_iri.is_some() {
-                Err(e)
-            } else {
-                Ok(Iri::parse_unchecked(iri))
-            }
+        // guarding. The term matches the identical string on the data side, which
+        // om's RDF parser accepts on the same grounds.
+        Ok(match &self.base_iri {
+            Some(base_iri) => resolve(base_iri, &iri),
+            None => Iri::parse(iri.clone()).unwrap_or_else(|_| Iri::parse_unchecked(iri)),
         })
     }
 
@@ -993,6 +1084,56 @@ impl ParserState {
                 new_var
             }))
     }
+}
+
+/// owlmake: the IRI `text` is under `base`, its characters unchecked. A text with a `:` ahead of
+/// any `/`, `?` and `#` is absolute, whatever stands before it, and only its dot segments are
+/// taken out. Under a base that is a file, `file:x` is relative.
+pub fn resolve(base: &Iri<String>, text: &str) -> Iri<String> {
+    let Some(colon) = text.find([':', '/', '?', '#']).filter(|at| text[*at..].starts_with(':')) else {
+        return base.resolve_unchecked(text);
+    };
+    let (scheme, after) = (&text[..colon], &text[colon + 1..]);
+    if scheme == "file" && base.scheme() == "file" && !after.starts_with('/') {
+        return base.resolve_unchecked(after);
+    }
+    let authority = after.strip_prefix("//").map_or(0, |host| 2 + host.find(['/', '?', '#']).unwrap_or(host.len()));
+    let path = colon + 1 + authority;
+    let end = text[path..].find(['?', '#']).map_or(text.len(), |at| path + at);
+    // One that has none but at its beginning, or begins above itself, is as it is written.
+    let is_dots = |segment: &str| matches!(segment, "." | "..");
+    if text[path..].starts_with("../") || !text[path..end].split('/').skip(1).any(is_dots) {
+        return Iri::parse_unchecked(text.to_owned());
+    }
+    let without = without_dot_segments(&text[path..end]);
+    Iri::parse_unchecked(format!("{}{without}{}", &text[..path], &text[end..]))
+}
+
+/// owlmake: a path with its dot segments taken out, as RFC 3986 (5.2.4) does it. What stands
+/// ahead of a `..` goes with it, and the `/` behind it stays: `b/../c` is `/c`.
+fn without_dot_segments(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    let mut left = path;
+    while !left.is_empty() {
+        let up = left.starts_with("/../") || left == "/..";
+        left = if let Some(after) = left.strip_prefix("../").or_else(|| left.strip_prefix("./")) {
+            after
+        } else if matches!(left, "." | "..") {
+            ""
+        } else if matches!(left, "/." | "/..") {
+            "/"
+        } else if left.starts_with("/./") || up {
+            &left[if up { 3 } else { 2 }..]
+        } else {
+            let end = left.char_indices().skip(1).find(|(_, c)| *c == '/').map_or(left.len(), |(at, _)| at);
+            out.push_str(&left[..end]);
+            &left[end..]
+        };
+        if up {
+            out.truncate(out.rfind('/').unwrap_or(0));
+        }
+    }
+    out
 }
 
 fn unescape_iriref(mut input: &str) -> Result<String, &'static str> {
@@ -1071,6 +1212,8 @@ parser! {
             q
         }
 
+        pub rule PrologueInit() -> usize = _ Prologue() _ end:position!() [_]* { end }
+
         pub rule UpdateInit() -> Vec<GraphUpdateOperation> = Update()
 
         rule Prologue() = (BaseDecl() _ / PrefixDecl() _ / VersionDecl() _)* {}
@@ -1080,6 +1223,7 @@ parser! {
         }
 
         rule PrefixDecl() = i("PREFIX") _ ns:PNAME_NS() _ i:IRIREF() {
+            state.declared.push((ns.into(), i.as_str().to_owned()));
             state.prefixes.insert(ns.into(), i.into_inner());
         }
 
@@ -1560,13 +1704,8 @@ parser! {
         }
 
         rule ReifiedTripleBlockPath() -> Vec<TripleOrPathPattern> = s:ReifiedTriple() _ po:PropertyListPath() {?
-            let mut patterns = po.patterns;
-            patterns.extend(s.patterns.into_iter().map(Into::into));
-            for (p, os) in po.focus {
-                for o in os {
-                    add_to_triple_or_path_patterns(s.focus.clone(), p.clone(), o, &mut patterns)?;
-                }
-            }
+            let mut patterns = s.patterns.into_iter().map(Into::into).collect();
+            add_property_list(&s.focus, po, &mut patterns, &mut state.turned)?;
             Ok(patterns)
         }
 
@@ -1753,47 +1892,28 @@ parser! {
         rule TriplesSameSubjectPath() -> Vec<TripleOrPathPattern> =
             ReifiedTripleBlockPath() /
             s:VarOrTerm() _ po:PropertyListPathNotEmpty() {?
-                let mut patterns = po.patterns;
-                for (p, os) in po.focus {
-                    for o in os {
-                        add_to_triple_or_path_patterns(s.clone(), p.clone(), o, &mut patterns)?;
-                    }
-                }
+                let mut patterns = Vec::new();
+                add_property_list(&s, po, &mut patterns, &mut state.turned)?;
                 Ok(patterns)
             } /
             s:TriplesNodePath() _ po:PropertyListPath() {?
                 let mut patterns = s.patterns;
-                patterns.extend(po.patterns);
-                for (p, os) in po.focus {
-                    for o in os {
-                        add_to_triple_or_path_patterns(s.focus.clone(), p.clone(), o, &mut patterns)?;
-                    }
-                }
+                add_property_list(&s.focus, po, &mut patterns, &mut state.turned)?;
                 Ok(patterns)
             }
 
-        rule PropertyListPath() -> FocusedTripleOrPathPattern<Vec<(VariableOrPropertyPath,Vec<ReifiedTerm>)>> =
+        rule PropertyListPath() -> PropertyList =
             PropertyListPathNotEmpty() /
-            { FocusedTripleOrPathPattern::default() }
+            { PropertyList::new() }
 
-        rule PropertyListPathNotEmpty() -> FocusedTripleOrPathPattern<Vec<(VariableOrPropertyPath,Vec<ReifiedTerm>)>> = hp:(VerbPath() / VerbSimple()) _ ho:ObjectListPath() _ t:PropertyListPathNotEmpty_item()* {
-                t.into_iter().flatten().fold(FocusedTripleOrPathPattern {
-                    focus: vec![(hp, ho.focus)],
-                    patterns: ho.patterns
-                }, |mut a, b| {
-                    a.focus.push(b.focus);
-                    a.patterns.extend(b.patterns);
-                    a
-                })
+        rule PropertyListPathNotEmpty() -> PropertyList = h:PropertyListPathNotEmpty_item_content() t:PropertyListPathNotEmpty_item()* {
+            std::iter::once(h).chain(t.into_iter().flatten()).collect()
         }
-        rule PropertyListPathNotEmpty_item() -> Option<FocusedTripleOrPathPattern<(VariableOrPropertyPath,Vec<ReifiedTerm>)>> = ";" _ c:PropertyListPathNotEmpty_item_content()? {
+        rule PropertyListPathNotEmpty_item() -> Option<(VariableOrPropertyPath, Vec<ObjectAndPatterns>)> = ";" _ c:PropertyListPathNotEmpty_item_content()? {
             c
         }
-        rule PropertyListPathNotEmpty_item_content() -> FocusedTripleOrPathPattern<(VariableOrPropertyPath,Vec<ReifiedTerm>)> = p:(VerbPath() / VerbSimple()) _ o:ObjectListPath() _ {
-            FocusedTripleOrPathPattern {
-                focus: (p, o.focus),
-                patterns: o.patterns
-            }
+        rule PropertyListPathNotEmpty_item_content() -> (VariableOrPropertyPath, Vec<ObjectAndPatterns>) = p:(VerbPath() / VerbSimple()) _ o:ObjectListPath() _ {
+            (p, o)
         }
 
         rule VerbPath() -> VariableOrPropertyPath = p:Path() {
@@ -1804,25 +1924,13 @@ parser! {
             v.into()
         }
 
-        rule ObjectListPath() -> FocusedTripleOrPathPattern<Vec<ReifiedTerm>> = o:ObjectListPath_item() **<1,> ("," _) {
-            o.into_iter().fold(FocusedTripleOrPathPattern::<Vec<ReifiedTerm>>::default(), |mut a, b| {
-                a.focus.push(b.focus);
-                a.patterns.extend(b.patterns);
-                a
-            })
-        }
-        rule ObjectListPath_item() -> FocusedTripleOrPathPattern<ReifiedTerm> = o:ObjectPath() _ { o }
+        rule ObjectListPath() -> Vec<ObjectAndPatterns> = o:ObjectListPath_item() **<1,> ("," _) { o }
+        rule ObjectListPath_item() -> ObjectAndPatterns = o:ObjectPath() _ { o }
 
-        rule ObjectPath() -> FocusedTripleOrPathPattern<ReifiedTerm> = g:GraphNodePath() _ a:AnnotationPath() {
+        rule ObjectPath() -> ObjectAndPatterns = g:GraphNodePath() _ a:AnnotationPath() {
             let mut patterns = g.patterns;
             patterns.extend(a.patterns);
-            FocusedTripleOrPathPattern {
-                focus: ReifiedTerm {
-                    term: g.focus,
-                    reifiers: a.focus
-                },
-                patterns
-            }
+            (ReifiedTerm { term: g.focus, reifiers: a.focus }, patterns)
         }
 
         rule Path() -> PropertyPathExpression = PathAlternative()
@@ -1919,17 +2027,9 @@ parser! {
         rule TriplesNodePath() -> FocusedTripleOrPathPattern<TermPattern> = CollectionPath() / BlankNodePropertyListPath()
 
         rule BlankNodePropertyListPath() -> FocusedTripleOrPathPattern<TermPattern> = "[" _ po:PropertyListPathNotEmpty() _ "]" {?
-            let mut patterns = po.patterns;
-            let mut bnode = TermPattern::from(BlankNode::default());
-            for (p, os) in po.focus {
-                for o in os {
-                    add_to_triple_or_path_patterns(bnode.clone(), p.clone(), o, &mut patterns)?;
-                }
-            }
-            Ok(FocusedTripleOrPathPattern {
-                focus: bnode,
-                patterns
-            })
+            let mut output: FocusedTripleOrPathPattern<TermPattern> = FocusedTripleOrPathPattern::new(BlankNode::default());
+            add_property_list(&output.focus, po, &mut output.patterns, &mut state.turned)?;
+            Ok(output)
         }
 
         rule Collection() -> FocusedTriplePattern<TermPattern> = "(" _ o:Collection_item()+ ")" {
@@ -1950,17 +2050,18 @@ parser! {
         rule Collection_item() -> FocusedTriplePattern<TermPattern> = o:GraphNode() _ { o }
 
         rule CollectionPath() -> FocusedTripleOrPathPattern<TermPattern> = "(" _ o:CollectionPath_item()+ _ ")" {
+            let cells: Vec<TermPattern> = o.iter().map(|_| BlankNode::default().into()).collect();
             let mut patterns: Vec<TripleOrPathPattern> = Vec::new();
-            let mut current_list_node = TermPattern::from(rdf::NIL.into_owned());
-            for objWithPatterns in o.into_iter().rev() {
-                let new_blank_node = TermPattern::from(BlankNode::default());
-                patterns.push(TriplePattern::new(new_blank_node.clone(), rdf::FIRST.into_owned(), objWithPatterns.focus.clone()).into());
-                patterns.push(TriplePattern::new(new_blank_node.clone(), rdf::REST.into_owned(), current_list_node).into());
-                current_list_node = new_blank_node;
-                patterns.extend(objWithPatterns.patterns);
+            for (i, item) in o.into_iter().enumerate() {
+                if i > 0 {
+                    patterns.push(TriplePattern::new(cells[i - 1].clone(), rdf::REST.into_owned(), cells[i].clone()).into());
+                }
+                patterns.push(TriplePattern::new(cells[i].clone(), rdf::FIRST.into_owned(), item.focus).into());
+                patterns.extend(item.patterns);
             }
+            patterns.push(TriplePattern::new(cells[cells.len() - 1].clone(), rdf::REST.into_owned(), rdf::NIL.into_owned()).into());
             FocusedTripleOrPathPattern {
-                focus: current_list_node,
+                focus: cells[0].clone(),
                 patterns
             }
         }
@@ -1991,27 +2092,17 @@ parser! {
             r:Reifier() _ a:AnnotationBlockPath()? _ {?
                 let mut output: FocusedTripleOrPathPattern<TermPattern> = FocusedTripleOrPathPattern::new(r);
                 if let Some(annotations) = a {
-                    for (p, os) in annotations.focus {
-                        for o in os {
-                            add_to_triple_or_path_patterns(output.focus.clone(), p.clone(), o, &mut output.patterns)?;
-                        }
-                    }
-                    output.patterns.extend(annotations.patterns);
+                    add_property_list(&output.focus, annotations, &mut output.patterns, &mut state.turned)?;
                 }
                 Ok(output)
             } /
             a:AnnotationBlockPath() _ {?
                 let mut output: FocusedTripleOrPathPattern<TermPattern> = FocusedTripleOrPathPattern::new(BlankNode::default());
-                for (p, os) in a.focus {
-                    for o in os {
-                        add_to_triple_or_path_patterns(output.focus.clone(), p.clone(), o, &mut output.patterns)?;
-                    }
-                }
-                output.patterns.extend(a.patterns);
+                add_property_list(&output.focus, a, &mut output.patterns, &mut state.turned)?;
                 Ok(output)
             }
 
-        rule AnnotationBlockPath() -> FocusedTripleOrPathPattern<Vec<(VariableOrPropertyPath,Vec<ReifiedTerm>)>> = "{|" _ a:PropertyListPathNotEmpty() _ "|}" { a }
+        rule AnnotationBlockPath() -> PropertyList = "{|" _ a:PropertyListPathNotEmpty() _ "|}" { a }
 
         rule Annotation() -> FocusedTriplePattern<Vec<TermPattern>> = a:Annotation_e()* {
             let mut output: FocusedTriplePattern<Vec<TermPattern>> = FocusedTriplePattern::new(Vec::new());
@@ -2178,30 +2269,37 @@ parser! {
 
         rule NumericExpression() -> Expression = AdditiveExpression()
 
-        rule AdditiveExpression() -> Expression = a:MultiplicativeExpression() _ o:AdditiveExpression_inner()? { match o {
-            Some(("+", b)) => Expression::Add(Box::new(a), Box::new(b)),
-            Some(("-", b)) => Expression::Subtract(Box::new(a), Box::new(b)),
-            Some(_) => unreachable!(),
-            None => a,
-        } }
-        rule AdditiveExpression_inner() -> (&'input str, Expression) = s: $("+" / "-") _ e:AdditiveExpression() {
+        // owlmake: operators of one precedence are taken from the left: `1 - 2 - 3` is
+        // `(1 - 2) - 3`.
+        rule AdditiveExpression() -> Expression = a:MultiplicativeExpression() _ o:AdditiveExpression_inner()* {
+            o.into_iter().fold(a, |a, (s, b)| match s {
+                "+" => Expression::Add(Box::new(a), Box::new(b)),
+                _ => Expression::Subtract(Box::new(a), Box::new(b)),
+            })
+        }
+        rule AdditiveExpression_inner() -> (&'input str, Expression) = s: $("+" / "-") _ e:MultiplicativeExpression() _ {
             (s, e)
         }
 
-        rule MultiplicativeExpression() -> Expression = a:UnaryExpression() _ o: MultiplicativeExpression_inner()? { match o {
-            Some(("*", b)) => Expression::Multiply(Box::new(a), Box::new(b)),
-            Some(("/", b)) => Expression::Divide(Box::new(a), Box::new(b)),
-            Some(_) => unreachable!(),
-            None => a
-        } }
-        rule MultiplicativeExpression_inner() -> (&'input str, Expression) = s: $("*" / "/") _ e:MultiplicativeExpression() {
+        rule MultiplicativeExpression() -> Expression = a:UnaryExpression() _ o: MultiplicativeExpression_inner()* {
+            o.into_iter().fold(a, |a, (s, b)| match s {
+                "*" => Expression::Multiply(Box::new(a), Box::new(b)),
+                _ => Expression::Divide(Box::new(a), Box::new(b)),
+            })
+        }
+        rule MultiplicativeExpression_inner() -> (&'input str, Expression) = s: $("*" / "/") _ e:UnaryExpression() _ {
             (s, e)
         }
 
         rule UnaryExpression() -> Expression = s: "!" _ e:UnaryExpression() {?
             #[cfg(feature = "sparql-12")]{Ok(Expression::Not(Box::new(e)))}
             #[cfg(not(feature = "sparql-12"))]{Err("Double negation (!!) is only available in SPARQL 1.2")}
-        } / s: $("!" / "+" / "-")? _ e:PrimaryExpression() { match s {
+        } /
+        // owlmake: a sign with a number right after it is a part of the number, which is
+        // written with it: `+5`.
+        l:NumericLiteralPositive() { l.into() } /
+        l:NumericLiteralNegative() { l.into() } /
+        s: $("!" / "+" / "-")? _ e:PrimaryExpression() { match s {
             Some("!") => Expression::Not(Box::new(e)),
             Some("+") => Expression::UnaryPlus(Box::new(e)),
             Some("-") => Expression::UnaryMinus(Box::new(e)),
@@ -2402,13 +2500,13 @@ parser! {
                 let (language, direction) = language_and_direction;
                 #[cfg(feature = "sparql-12")]
                 if let Some(is_ltr) = direction {
-                    return Ok(Literal::new_directional_language_tagged_literal_unchecked(value, language.into_inner(), if is_ltr { oxrdf::BaseDirection::Ltr } else { oxrdf::BaseDirection::Rtl }))
+                    return Ok(Literal::new_directional_language_tagged_literal_unchecked(value, language, if is_ltr { oxrdf::BaseDirection::Ltr } else { oxrdf::BaseDirection::Rtl }))
                 }
                 #[cfg(not(feature = "sparql-12"))]
                 if direction.is_some() {
                     return Err("Literal base directions are only supported in SPARQL 1.2")
                 }
-                Ok(Literal::new_language_tagged_literal_unchecked(value, language.into_inner()))
+                Ok(Literal::new_language_tagged_literal_unchecked(value, language))
             } /
             value:String() { Literal::new_simple_literal(value) }
 
@@ -2457,7 +2555,8 @@ parser! {
             }
         } / ANON() { BlankNode::default() }
 
-        rule IRIREF() -> Iri<String> = "<" i:$((!['>'] [_])*) ">" {?
+        // owlmake: no blank, control character or any of `<>"{}|^`\` in an IRI, but a `\u` for one.
+        rule IRIREF() -> Iri<String> = "<" i:$((!['\0'..=' ' | '<' | '>' | '"' | '{' | '}' | '|' | '^' | '`' | '\\'] [_] / "\\u" / "\\U")*) ">" {?
             state.parse_iri(unescape_iriref(i)?).map_err(|_| "IRI parsing failed")
         }
 
@@ -2472,7 +2571,7 @@ parser! {
                 for chunk in local.split('\\') { // We remove \
                     iri.push_str(chunk);
                 }
-                Iri::parse(iri).map_err(|_| "IRI parsing failed")
+                Ok(Iri::parse(iri.clone()).unwrap_or_else(|_| Iri::parse_unchecked(iri)))
             } else {
                 Err("Prefix not found")
             }
@@ -2486,9 +2585,11 @@ parser! {
 
         rule VAR2() -> &'input str = "$" v:$(VARNAME()) { v }
 
-        rule LANGDIR() -> (LanguageTag<String>, Option<bool>) = "@" l:$(['a' ..= 'z' | 'A' ..= 'Z']+ ("-" ['a' ..= 'z' | 'A' ..= 'Z' | '0' ..= '9']+)*) d:$("--" ['a' ..= 'z' | 'A' ..= 'Z']+)? {?
+        rule LANGDIR() -> (String, Option<bool>) = "@" l:$(['a' ..= 'z' | 'A' ..= 'Z']+ ("-" ['a' ..= 'z' | 'A' ..= 'Z' | '0' ..= '9']+)*) d:$("--" ['a' ..= 'z' | 'A' ..= 'Z']+)? {?
             Ok((
-                LanguageTag::parse(l.to_ascii_lowercase()).map_err(|_| "language tag parsing failed")?,
+                // owlmake: a tag keeps the letters the query has, and need not be one
+                // that is registered.
+                state.language_tags.map_or_else(|| l.to_owned(), |spell| spell(l)),
                 d.map(|d| match d {
                     "--ltr" => Ok(true),
                     "--rtl" => Ok(false),
@@ -2503,17 +2604,17 @@ parser! {
 
         rule DOUBLE() = (['0'..='9']+ "." ['0'..='9']* / "." ['0'..='9']+ / ['0'..='9']+) EXPONENT()
 
-        rule INTEGER_POSITIVE() = "+" _ INTEGER()
+        rule INTEGER_POSITIVE() = "+" INTEGER()
 
-        rule DECIMAL_POSITIVE() = "+" _ DECIMAL()
+        rule DECIMAL_POSITIVE() = "+" DECIMAL()
 
-        rule DOUBLE_POSITIVE() = "+" _ DOUBLE()
+        rule DOUBLE_POSITIVE() = "+" DOUBLE()
 
-        rule INTEGER_NEGATIVE() = "-" _ INTEGER()
+        rule INTEGER_NEGATIVE() = "-" INTEGER()
 
-        rule DECIMAL_NEGATIVE() = "-" _ DECIMAL()
+        rule DECIMAL_NEGATIVE() = "-" DECIMAL()
 
-        rule DOUBLE_NEGATIVE() = "-" _ DOUBLE()
+        rule DOUBLE_NEGATIVE() = "-" DOUBLE()
 
         rule EXPONENT() = ['e' | 'E'] ['+' | '-']? ['0'..='9']+
 

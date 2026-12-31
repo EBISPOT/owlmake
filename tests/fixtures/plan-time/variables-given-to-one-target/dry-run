@@ -1,0 +1,16 @@
+exit 0
+echo "its own" > own.txt
+echo "the build's, the environment" > plain.txt
+echo "the build's and more; and # this still; last later" > added.txt
+echo "now at once" > at-once.txt
+echo "last at last" > last.txt
+echo "a part of parts.txt" > parts.txt
+echo "of the pattern: $(cat some.src)" > some.gen
+echo "of the target: $(cat other.src)" > other.gen
+echo "on" > half.txt
+echo "needed, the build's" > needed.txt
+echo "here" > here.txt
+cat needed.txt >> here.txt
+echo "[of the build] [later] [last] of the pattern" > now.txt
+cat own.txt plain.txt added.txt at-once.txt last.txt parts.txt some.gen other.gen half.txt here.txt now.txt > out.txt
+echo "of the pattern: $(cat third.src)" > third.gen

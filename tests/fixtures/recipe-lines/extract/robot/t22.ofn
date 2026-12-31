@@ -1,0 +1,70 @@
+Prefix(:=<http://e.org/q#>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/q>
+Import(<http://e.org/imp.ofn>)
+Annotation(rdfs:comment "an ontology")
+
+Declaration(Class(<http://e.org/Plain/Name>))
+Declaration(Class(<http://e.org/z.owl#Q>))
+Declaration(Class(obo:AA_1))
+Declaration(Class(obo:AA_2))
+Declaration(Class(obo:BB_3))
+Declaration(Class(obo:BB_4))
+Declaration(Class(<urn:x:y>))
+Declaration(ObjectProperty(obo:RO_1))
+Declaration(DataProperty(<http://e.org/x#dp>))
+Declaration(NamedIndividual(<http://e.org/x#i>))
+Declaration(AnnotationProperty(<http://e.org/x#note>))
+
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://e.org/Plain/Name> (<http://e.org/Plain/Name>)
+
+SubClassOf(<http://e.org/Plain/Name> <urn:x:y>)
+
+# Class: obo:AA_1 (one)
+
+AnnotationAssertion(rdfs:label obo:AA_1 "one")
+SubClassOf(obo:AA_1 obo:AA_2)
+
+# Class: obo:AA_2 (two of the other)
+
+AnnotationAssertion(rdfs:isDefinedBy obo:AA_2 <http://e.org/already>)
+SubClassOf(obo:AA_2 obo:BB_3)
+
+# Class: obo:BB_3 (three)
+
+AnnotationAssertion(<http://e.org/x#note> obo:BB_3 "7"^^xsd:integer)
+AnnotationAssertion(rdfs:label obo:BB_3 "three"@en)
+SubClassOf(obo:BB_3 <http://e.org/Plain/Name>)
+SubClassOf(obo:BB_3 ObjectSomeValuesFrom(obo:RO_1 <http://e.org/z.owl#Q>))
+SubClassOf(obo:BB_3 DataSomeValuesFrom(<http://e.org/x#dp> xsd:integer))
+
+# Class: obo:BB_4 (obo:BB_4)
+
+SubClassOf(obo:BB_4 obo:AA_1)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://e.org/x#i> (ind)
+
+AnnotationAssertion(rdfs:label <http://e.org/x#i> "ind")
+ClassAssertion(obo:AA_1 <http://e.org/x#i>)
+
+
+)

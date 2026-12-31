@@ -1,0 +1,5 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://www.w3.org/2002/07/owl#" xml:base="http://www.w3.org/2002/07/owl" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:owl="http://www.w3.org/2002/07/owl#" xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#" xmlns:zed="http://zed.org/">
+<owl:Ontology rdf:about="http://e.org/imp.owl"><owl:imports rdf:resource="http://e.org/deep.owl"/></owl:Ontology>
+<owl:Class rdf:about="http://e.org/imp.owl#B"><rdfs:label>b</rdfs:label><rdfs:subClassOf rdf:resource="http://e.org/deep#C"/><rdfs:subClassOf rdf:resource="http://e.org/x#A"/></owl:Class>
+</rdf:RDF>

@@ -1,0 +1,169 @@
+Prefix(:=<http://e.org/kinds#>)
+Prefix(e:=<http://e.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/kinds>
+
+Declaration(Class(e:c))
+Declaration(ObjectProperty(e:d1))
+Declaration(ObjectProperty(e:d2))
+Declaration(ObjectProperty(e:h2))
+Declaration(ObjectProperty(e:l1))
+Declaration(ObjectProperty(e:m1))
+Declaration(ObjectProperty(e:m3))
+Declaration(ObjectProperty(e:p1))
+Declaration(ObjectProperty(e:p2))
+Declaration(ObjectProperty(e:q1))
+Declaration(DataProperty(e:f1))
+Declaration(DataProperty(e:f2))
+Declaration(DataProperty(e:j2))
+Declaration(DataProperty(e:n1))
+Declaration(DataProperty(e:n2))
+Declaration(NamedIndividual(e:c))
+Declaration(NamedIndividual(e:i))
+Declaration(AnnotationProperty(e:a1))
+Declaration(AnnotationProperty(e:a2))
+Declaration(AnnotationProperty(e:b1))
+Declaration(AnnotationProperty(e:b2))
+Declaration(AnnotationProperty(e:g1))
+Declaration(AnnotationProperty(e:g2))
+Declaration(AnnotationProperty(e:k1))
+Declaration(AnnotationProperty(e:k2))
+Declaration(AnnotationProperty(e:k3))
+Declaration(AnnotationProperty(e:l3))
+Declaration(AnnotationProperty(e:o2))
+Declaration(AnnotationProperty(e:q2))
+Declaration(AnnotationProperty(e:r1))
+Declaration(AnnotationProperty(e:r2))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: e:a1 (e:a1)
+
+SubAnnotationPropertyOf(e:a1 e:a2)
+
+# Annotation Property: e:b1 (e:b1)
+
+SubAnnotationPropertyOf(e:b1 e:b2)
+
+# Annotation Property: e:g1 (e:g1)
+
+SubAnnotationPropertyOf(e:g1 e:g2)
+
+# Annotation Property: e:k1 (e:k1)
+
+SubAnnotationPropertyOf(e:k1 e:k2)
+
+# Annotation Property: e:k2 (e:k2)
+
+SubAnnotationPropertyOf(e:k2 e:k3)
+
+# Annotation Property: e:l2 (e:l2)
+
+SubAnnotationPropertyOf(e:l2 e:l3)
+
+# Annotation Property: e:o1 (e:o1)
+
+SubAnnotationPropertyOf(e:o1 e:o2)
+
+# Annotation Property: e:q1 (e:q1)
+
+SubAnnotationPropertyOf(e:q1 e:q2)
+
+# Annotation Property: e:r1 (e:r1)
+
+SubAnnotationPropertyOf(e:r1 e:r2)
+
+
+############################
+#   Object Properties
+############################
+
+# Object Property: e:d1 (e:d1)
+
+SubObjectPropertyOf(e:d1 e:d2)
+
+# Object Property: e:h1 (e:h1)
+
+SubObjectPropertyOf(e:h1 e:h2)
+
+# Object Property: e:l1 (e:l1)
+
+SubObjectPropertyOf(e:l1 e:l2)
+
+# Object Property: e:m1 (e:m1)
+
+SubObjectPropertyOf(e:m1 e:m2)
+
+# Object Property: e:m2 (e:m2)
+
+InverseObjectProperties(e:m2 e:m3)
+
+# Object Property: e:p1 (e:p1)
+
+SubObjectPropertyOf(e:p1 e:p2)
+SymmetricObjectProperty(e:p1)
+
+# Object Property: e:q1 (e:q1)
+
+SymmetricObjectProperty(e:q1)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: e:f1 (e:f1)
+
+SubDataPropertyOf(e:f1 e:f2)
+
+# Data Property: e:j1 (e:j1)
+
+SubDataPropertyOf(e:j1 e:j2)
+
+# Data Property: e:n1 (e:n1)
+
+SubDataPropertyOf(e:n1 e:n2)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: e:c (e:c)
+
+AnnotationAssertion(e:a2 e:c "x")
+AnnotationAssertion(e:g1 e:c "x")
+AnnotationAssertion(e:h1 e:c "x")
+AnnotationAssertion(e:j1 e:c "x")
+AnnotationAssertion(e:k3 e:c "x")
+AnnotationAssertion(e:l3 e:c "x")
+AnnotationAssertion(e:m2 e:c "x")
+AnnotationAssertion(e:r2 e:c "x")
+SubClassOf(e:c ObjectSomeValuesFrom(e:o1 e:c))
+SubClassOf(e:c DataSomeValuesFrom(e:n1 xsd:string))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: e:c (e:c)
+
+ObjectPropertyAssertion(e:d2 e:c e:i)
+
+# Individual: e:i (e:i)
+
+AnnotationAssertion(e:b2 e:i "x")
+AnnotationAssertion(e:r1 e:i e:i)
+DataPropertyAssertion(e:f2 e:i "x")
+
+
+)

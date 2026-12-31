@@ -1,0 +1,35 @@
+format-version: 1.2
+remark: about it
+ontology: urn:unnamed:ontology#ont1
+property_value: owl:versionInfo "v1" xsd:string
+owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)\nPrefix(xml:=<http://www.w3.org/XML/1998/namespace>)\nPrefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\n\nOntology(\nDeclaration(Class(<http://purl.obolibrary.org/obo/M_1>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/M_9>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/N_1>))\nDeclaration(ObjectProperty(<http://purl.obolibrary.org/obo/R_1>))\n\n############################\n#   Classes\n############################\n\n# Class: <http://purl.obolibrary.org/obo/N_1> (<http://purl.obolibrary.org/obo/N_1>)\n\nSubClassOf(<http://purl.obolibrary.org/obo/N_1> owl:Thing)\n\n\nSubClassOf(ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/R_1> <http://purl.obolibrary.org/obo/M_1>) <http://purl.obolibrary.org/obo/M_9>)\n)
+
+[Typedef]
+id: R:5
+is_symmetric: true
+
+[Typedef]
+id: domain_only
+name: domain only
+xref: R:4
+is_asymmetric: true
+
+[Typedef]
+id: inverse_of_it
+name: inverse of it
+xref: R:3
+
+[Typedef]
+id: part_of
+name: part of
+xref: other:1
+xref: R:1
+is_transitive: true
+is_a: super_property ! super property
+
+[Typedef]
+id: super_property
+name: super property
+xref: R:2
+property_value: http://example.org/otherXrefProperty "kept for its name" xsd:string
+

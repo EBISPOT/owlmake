@@ -1,0 +1,16 @@
+Level	Rule Name	Subject	Property	Value
+ERROR	reported	http://ex.org/A	http://ex.org/v	1^^http://www.w3.org/2001/XMLSchema#integer
+ERROR	reported	http://ex.org/A	http://ex.org/v	01^^http://www.w3.org/2001/XMLSchema#integer
+ERROR	reported	http://ex.org/A	http://ex.org/v	1.0^^http://www.w3.org/2001/XMLSchema#decimal
+ERROR	reported	http://ex.org/A	http://ex.org/v	1.0^^http://www.w3.org/2001/XMLSchema#double
+ERROR	reported	http://ex.org/A	http://ex.org/v	p
+ERROR	reported	http://ex.org/B	http://ex.org/v	2^^http://www.w3.org/2001/XMLSchema#integer
+ERROR	reported	http://ex.org/B	http://ex.org/v	10^^http://www.w3.org/2001/XMLSchema#integer
+ERROR	reported	http://ex.org/B	http://ex.org/v	-3^^http://www.w3.org/2001/XMLSchema#integer
+ERROR	reported	http://ex.org/B	http://ex.org/v	q
+ERROR	reported	http://ex.org/B	http://ex.org/v	p
+ERROR	reported	http://ex.org/C	http://ex.org/v	0^^http://www.w3.org/2001/XMLSchema#integer
+ERROR	reported	http://ex.org/C	http://ex.org/v	2.0^^http://www.w3.org/2001/XMLSchema#float
+ERROR	reported	http://ex.org/C	http://ex.org/v	2.0^^http://www.w3.org/2001/XMLSchema#decimal
+ERROR	reported	http://ex.org/C	http://ex.org/v	1.5^^http://www.w3.org/2001/XMLSchema#decimal
+ERROR	reported	http://ex.org/D	http://ex.org/v	p

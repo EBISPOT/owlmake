@@ -1,0 +1,70 @@
+Prefix(:=<http://example.org/o#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/o>
+Import(<http://example.org/imported>)
+
+Declaration(Class(ex:A))
+Declaration(Class(ex:B))
+Declaration(Class(ex:C))
+Declaration(Class(ex:Undeclared))
+Declaration(ObjectProperty(ex:p))
+Declaration(ObjectProperty(ex:q))
+Declaration(ObjectProperty(ex:r))
+Declaration(DataProperty(ex:d))
+Declaration(DataProperty(ex:e))
+Declaration(NamedIndividual(ex:i))
+Declaration(NamedIndividual(ex:j))
+Declaration(NamedIndividual(ex:x))
+############################
+#   Object Properties
+############################
+
+# Object Property: ex:p (ex:p)
+
+EquivalentObjectProperties(ex:p ex:r)
+InverseObjectProperties(ex:p ex:q)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: ex:d (ex:d)
+
+EquivalentDataProperties(ex:d ex:e)
+DataPropertyRange(ex:d DataOneOf("a" "b"))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A (ex:A)
+
+EquivalentClasses(ex:A ex:B)
+DisjointClasses(ex:A ex:C)
+
+# Class: ex:C (ex:C)
+
+SubClassOf(ex:C ObjectUnionOf(ex:A ex:B))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: ex:i (ex:i)
+
+SameIndividual(ex:i ex:j)
+
+
+HasKey(ex:C (ex:p ex:q) (ex:d ex:e))
+)

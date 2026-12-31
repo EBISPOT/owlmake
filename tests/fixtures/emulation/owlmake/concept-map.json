@@ -1,0 +1,181 @@
+{
+  "resourceType": "ConceptMap",
+  "url": "http://ex/sets/ms.sssom.tsv",
+  "identifier": [
+    {
+      "system": "http://ex/sets/",
+      "value": "http://ex/sets/ms.sssom.tsv"
+    }
+  ],
+  "version": "2026-01-02",
+  "name": "ms",
+  "status": "draft",
+  "experimental": true,
+  "copyright": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "group": [
+    {
+      "element": [
+        {
+          "code": "X:1",
+          "display": "one",
+          "target": [
+            {
+              "code": "Y:1",
+              "display": "uno",
+              "equivalence": "equivalent",
+              "extension": [
+                {
+                  "url": "http://example.org/fhir/StructureDefinition/mapping_justification",
+                  "valueString": "semapv:ManualMappingCuration"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "X:2",
+          "target": [
+            {
+              "code": "Y:2",
+              "equivalence": "wider",
+              "extension": [
+                {
+                  "url": "http://example.org/fhir/StructureDefinition/mapping_justification",
+                  "valueString": "semapv:LexicalMatching"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "X:3",
+          "display": "three",
+          "target": [
+            {
+              "code": "Y:3",
+              "display": "tres",
+              "equivalence": "equivalent",
+              "extension": [
+                {
+                  "url": "http://example.org/fhir/StructureDefinition/mapping_justification",
+                  "valueString": "semapv:ManualMappingCuration"
+                }
+              ],
+              "modifierExtension": [
+                {
+                  "url": "http://example.org/fhir/StructureDefinition/predicate_modifier",
+                  "valueString": "Not"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "X:4",
+          "display": "four",
+          "target": [
+            {
+              "code": "Y:4",
+              "display": "quatro",
+              "equivalence": "equivalent",
+              "extension": [
+                {
+                  "url": "http://example.org/fhir/StructureDefinition/mapping_justification",
+                  "valueString": "semapv:ManualMappingCuration"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "X:5",
+          "display": "five",
+          "target": [
+            {
+              "code": "Y:5",
+              "display": "cinco",
+              "equivalence": "inexact",
+              "extension": [
+                {
+                  "url": "http://example.org/fhir/StructureDefinition/mapping_justification",
+                  "valueString": "semapv:ManualMappingCuration"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "X:6",
+          "display": "six",
+          "target": [
+            {
+              "code": "Y:6",
+              "display": "seis",
+              "equivalence": "relatedto",
+              "extension": [
+                {
+                  "url": "http://example.org/fhir/StructureDefinition/mapping_justification",
+                  "valueString": "semapv:ManualMappingCuration"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "X:7",
+          "display": "seven",
+          "target": [
+            {
+              "code": "Y:7",
+              "display": "siete",
+              "equivalence": "narrower",
+              "extension": [
+                {
+                  "url": "http://example.org/fhir/StructureDefinition/mapping_justification",
+                  "valueString": "semapv:ManualMappingCuration"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "X:8",
+          "display": "eight",
+          "target": [
+            {
+              "code": "Y:8",
+              "display": "ocho",
+              "equivalence": "subsumes",
+              "extension": [
+                {
+                  "url": "http://example.org/fhir/StructureDefinition/mapping_justification",
+                  "valueString": "semapv:ManualMappingCuration"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "X:9",
+          "display": "nine",
+          "target": [
+            {
+              "code": "Y:9",
+              "display": "nueve",
+              "equivalence": "disjoint",
+              "extension": [
+                {
+                  "url": "http://example.org/fhir/StructureDefinition/mapping_justification",
+                  "valueString": "semapv:ManualMappingCuration"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "source": "Z:src"
+    }
+  ],
+  "title": "A set of na\u00efve mappings",
+  "sourceUri": "Z:src"
+}

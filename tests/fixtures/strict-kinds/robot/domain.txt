@@ -1,0 +1,2 @@
+UNPARSED TRIPLES ERROR input ontology contains 1 triple(s) that could not be parsed:
+ - <http://example.org/p> <http://www.w3.org/2000/01/rdf-schema#domain> <http://example.org/A>.

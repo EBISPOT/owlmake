@@ -1,0 +1,5 @@
+a.sh is not
+a.kept is not
+a.log is not
+a.any is made
+y.foo is not

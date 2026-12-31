@@ -1,0 +1,1 @@
+! git checkout -q -- mondo-edit.obo && make update-query-rm-confidence_annotation

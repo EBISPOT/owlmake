@@ -1,0 +1,20 @@
+exit 0
+mkdir -p note-. && echo "made a note-a.txt . note-a.txt a" > note-a.txt
+mkdir -p note-. && echo "made x note-x.txt . note-x.txt x" > note-x.txt
+mkdir -p note-sub && echo "made sub/x sub/note-x.txt sub note-x.txt x" > note-sub/x.txt
+mkdir -p copy-.
+cp from-q.src copy-q.txt || cp from-q.src copy-q.txt
+echo "by hand copy-q.txt from-q.src xqy" >> copy-q.txt
+mkdir -p copy-sub
+cp from-sub/q.src sub/copy-q.txt || cp sub/from-q.src sub/copy-q.txt
+echo "by hand copy-sub/q.txt from-sub/q.src xsub/qy" >> sub/copy-q.txt
+echo "src/q.src src/q.src q" > sub-q.txt
+echo "src/sub/q.src src/sub/q.src sub/q" > sub/sub-q.txt
+cat b-q.src b-q.src b-q.src > hand-q.txt
+cat b-sub/q.src b-sub/q.src b-sub/q.src > sub/hand-q.txt
+echo "9606 human look-human.txt look+human.txt look+human.txt" > look-human.txt
+echo " human look-sub/human.txt look+sub/human.txt sub/look+human.txt" > sub/look-human.txt
+if [ "human" = human ]; then echo "both-human.txt" > both-human.txt; else echo "no both-human.txt both-human.txt" > both-human.txt; fi
+if [ "sub/human" = human ]; then echo "both-sub/human.txt" > sub/both-human.txt; else echo "no both-sub/human.txt sub/both-human.txt" > sub/both-human.txt; fi
+echo "q.tail q.tail from-q.src from-q.src" > q.tail
+echo "sub/q.tail sub/q.tail from-sub/q.src sub/from-q.src" > sub/q.tail

@@ -1,0 +1,5 @@
+exit 0
+cp note.src note.mid
+cp note.mid note.end
+echo built > out.txt
+rm note.mid

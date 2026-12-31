@@ -1,0 +1,7 @@
+exit 0
+echo other.txt > other.txt
+echo "2 3 4  fast" > out.txt
+cat other.txt >> out.txt
+make below.txt e+f=5
+echo "2 3 4 5 fast" > below.txt
+cat below.txt >> out.txt

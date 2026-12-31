@@ -1,0 +1,9 @@
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/imp.owl>
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/chebi/1_STAR>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/chebi/2_STAR>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/chebi/INN>))
+Declaration(AnnotationProperty(<http://example.org/a/chebi/x>))
+Declaration(AnnotationProperty(<http://example.org/b/chebi/x>))
+Declaration(AnnotationProperty(<http://xmlns.com/foaf/0.1/page>))
+)

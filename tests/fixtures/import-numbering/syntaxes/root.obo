@@ -1,0 +1,9 @@
+format-version: 1.2
+ontology: root
+import: http://example.org/imp2.owl
+import: http://example.org/imp1.owl
+owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(ex:=<http://example.org/>)\nOntology(\nDeclaration(ObjectProperty(ex:op))\nDeclaration(Class(ex:C))\nClassAssertion(ex:C _:b)\nClassAssertion(ex:C _:a)\nObjectPropertyAssertion(ex:op _:a _:b)\n)
+
+[Term]
+id: X:1
+name: one

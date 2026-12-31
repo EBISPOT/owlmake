@@ -1,0 +1,126 @@
+Prefix: e: <http://e.org/>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+
+Ontology: <http://e.org/facets>
+
+Datatype: e:dt
+
+DataProperty: e:d
+
+Class: e:C01
+    SubClassOf: e:d some xsd:long[>= 5]
+
+Class: e:C02
+    SubClassOf: e:d some xsd:integer[>= 05]
+
+Class: e:C03
+    SubClassOf: e:d some xsd:double[< 1.5]
+
+Class: e:C04
+    SubClassOf: e:d some xsd:float[< 1.5f]
+
+Class: e:C05
+    SubClassOf: e:d some xsd:float[< 1.5]
+
+Class: e:C06
+    SubClassOf: e:d some xsd:decimal[>= 5]
+
+Class: e:C07
+    SubClassOf: e:d some xsd:string[length 5]
+
+Class: e:C08
+    SubClassOf: e:d some xsd:string[pattern abc]
+
+Class: e:C09
+    SubClassOf: e:d some xsd:boolean[>= true]
+
+Class: e:C10
+    SubClassOf: e:d some xsd:double[>= 5]
+
+Class: e:C11
+    SubClassOf: e:d some xsd:dateTime[>= "2000-01-01T00:00:00"^^xsd:dateTime]
+
+Class: e:C12
+    SubClassOf: e:d some xsd:long[>= "5"]
+
+Class: e:C13
+    SubClassOf: e:d some xsd:long[>= 5, < 10]
+
+Class: e:C14
+    SubClassOf: e:d some xsd:long[>5]
+
+Class: e:C15
+    SubClassOf: e:d some xsd:long[>= -5]
+
+Class: e:C16
+    SubClassOf: e:d some xsd:long[>= +5]
+
+Class: e:C17
+    SubClassOf: e:d some xsd:long[>= 5.0]
+
+Class: e:C18
+    SubClassOf: e:d some <http://www.w3.org/2001/XMLSchema#long>[>= 5]
+
+Class: e:C19
+    SubClassOf: e:d some xsd:long [ >= 5 , <= 7 ]
+
+Class: e:C20
+    SubClassOf: e:d some xsd:byte[>= 5] or xsd:short[>= 6]
+
+Class: e:C21
+    SubClassOf: e:d some not xsd:long[>= 5]
+
+Class: e:C22
+    SubClassOf: e:d some xsd:string[langRange "en"]
+
+Class: e:C23
+    SubClassOf: e:d some xsd:string[minLength 1, maxLength 3]
+
+Class: e:C24
+    SubClassOf: e:d some xsd:long[totalDigits 3]
+
+Class: e:C25
+    SubClassOf: e:d some xsd:decimal[fractionDigits 2]
+
+Class: e:C26
+    SubClassOf: e:d some e:dt[>= 5]
+
+Class: e:C27
+    SubClassOf: e:d some xsd:integer[>= 99999999999]
+
+Class: e:C28
+    SubClassOf: e:d some xsd:long[>= 1e5]
+
+Class: e:C29
+    SubClassOf: e:d some xsd:date[>= 2000-01-01]
+
+Class: e:C30
+    SubClassOf: e:d some xsd:long[>= 5f]
+
+Class: e:C31
+    SubClassOf: e:d some xsd:string[pattern "a b"@en]
+
+Class: e:C32
+    SubClassOf: e:d some xsd:double[>= INF]
+
+Class: e:C33
+    SubClassOf: e:d some xsd:float[>= 5]
+
+Class: e:C34
+    SubClassOf: e:d some {5, 6.5, 2.5f, true, "x"}
+
+Class: e:C35
+    SubClassOf: e:d some xsd:nonNegativeInteger[>= 007]
+
+Class: e:C36
+    SubClassOf: e:d some xsd:long[< 1.50]
+
+Class: e:C37
+    SubClassOf: e:d some xsd:decimal[< 1.50]
+
+Class: e:C38
+    SubClassOf: e:d some xsd:integer[< "05"^^xsd:integer]
+
+Class: e:C39
+    SubClassOf: e:d some rdfs:Literal[>= 5]

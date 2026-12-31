@@ -1,0 +1,21 @@
+format-version: 1.2
+idspace: EFO http://www.ebi.ac.uk/efo/EFO_ 
+idspace: MESH http://identifiers.org/mesh/ 
+idspace: oboInOwl http://www.geneontology.org/formats/oboInOwl# 
+idspace: OMIM https://omim.org/entry/ 
+idspace: Orphanet http://www.orpha.net/ORDO/Orphanet_ 
+idspace: skos http://www.w3.org/2004/02/skos/core# 
+ontology: x
+
+[Term]
+id: X:0000001
+name: disease one
+property_value: skos:closeMatch MESH:D000001
+property_value: skos:exactMatch OMIM:100100
+
+[Term]
+id: X:0000002
+name: disease two
+is_a: X:0000001 ! disease one
+property_value: skos:exactMatch Orphanet:558
+

@@ -5,35 +5,37 @@
 //! own, each with its annotations, and with the property it asserts declared
 //! when nothing the module holds names that property yet — and the hierarchy
 //! axioms joining it to the terms it brings in turn. A datatype brings
-//! nothing, and `owl:Thing` is never declared.
+//! nothing. `owl:Thing` brings its declaration and its annotations where the
+//! input's own axioms lead to it: it is one of the terms given, a descent
+//! reaches it, or a climb reaches it by the name of a class told equal to it.
+//! A climb that ends at `owl:Thing` alone brings neither, and nor does one that
+//! comes to it once the module names it.
 //!
 //! - **Ancestors** are read over the input and every ontology it imports, as
 //!   the structural reasoner reads them. A class's direct superclasses are the
 //!   classes of each node its told parents fall in, none reduced away; a class
 //!   told none outside its own node sits under `owl:Thing`, and the classes of
-//!   its own node are no superclass of it. Object properties are told by
+//!   its own node are no superclass of it. `owl:Nothing`'s sit under every
+//!   class nothing else is told to be below. Object properties are told by
 //!   sub-property, equivalence and inverse axioms, data properties by
 //!   sub-property axioms alone; either, told none, sits under its top
 //!   property, and an object property told only inverses sits under nothing.
 //!   Annotation properties climb their asserted super-properties and have no
 //!   top. A climb stops at an upper term, and every upper term is brought.
 //! - **Descendants** are the input's own asserted named subclasses and data
-//!   sub-properties; an annotation property's are read over its imports too.
-//!   An object property's walk follows its asserted super-properties instead,
-//!   and states each step downward, `SubObjectPropertyOf(super, sub)`.
+//!   sub-properties and sub-properties of an object property; an annotation
+//!   property's are read over its imports too.
 //! - Under [`Intermediates::Minimal`] each of the two modules — the climbs',
-//!   the descents' — is collapsed at threshold 2 on its own, the climbs'
+//!   the descents' — is collapsed once at threshold 2 on its own, the climbs'
 //!   keeping the lower and upper terms, the descents' the branch terms. Under
 //!   [`Intermediates::None`] a walk states one axiom from where it starts to
 //!   the term that ends it — each upper term a climb reaches, each leaf a
-//!   descent reaches — and brings the annotations of the term one step before
-//!   that end, not the leaf's own; a climb that reaches no upper term states
-//!   nothing. A descent under `None` follows an object property's
-//!   sub-properties.
+//!   descent reaches — and brings what that term does, and nothing of those
+//!   between; a climb that reaches no upper term states nothing.
 //!
 //! A walk that meets a cycle it cannot leave — a cycle of annotation
-//! properties above a climb, any asserted cycle below a descent — has no end,
-//! and fails.
+//! properties above a climb, a class told it is below `owl:Nothing` and not
+//! equal to it, any asserted cycle below a descent — has no end, and fails.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -47,6 +49,7 @@ use horned_owl::model::{
     SubObjectPropertyExpression, SubObjectPropertyOf,
 };
 
+use crate::emulation::Behaviour;
 use crate::extract::Intermediates;
 use crate::io::natural_order::NaturalOrder;
 use crate::model::{Model, Onto};
@@ -68,6 +71,12 @@ const INVERSE: char = '\u{1}';
 pub(crate) struct Term {
     pub kind: u8,
     pub iri: String,
+}
+
+impl Term {
+    fn is_thing(&self) -> bool {
+        self.kind == kind::CLASS && self.iri == OWL_THING
+    }
 }
 
 /// The terms of a module, and what they bring.
@@ -152,18 +161,25 @@ impl<'a> Source<'a> {
 }
 
 /// The closure `model` is read with when it is not `model` itself: `model`
-/// with the documents its imports closure read. A model its imports are
+/// with the content of its imports, held apart from it or in the documents its
+/// imports closure read. A model its imports are
 /// merged into, or that imports nothing, is its own closure.
 pub(crate) fn closure_of(model: &Model) -> Result<Option<Model>> {
+    let mut ont = Onto::new();
+    if let Some(apart) = &model.imports_apart {
+        for ac in model.ont.iter().chain(&apart.components) {
+            ont.insert(ac.clone());
+        }
+        return Ok(Some(Model::of_axioms(ont, &model)));
+    }
     let documents = crate::io::closure_documents(model, "the ancestors its imports give cannot be read")?;
     if documents.is_empty() {
         return Ok(None);
     }
-    let mut ont = Onto::new();
     for ac in model.ont.iter().chain(documents.iter().flat_map(|d| d.ont.iter())) {
         ont.insert(ac.clone());
     }
-    Ok(Some(Model::from_parts(ont, crate::model::clone_prefixes(&model.prefixes))))
+    Ok(Some(Model::of_axioms(ont, &model)))
 }
 
 /// The module of `spec`'s terms in `source`, without an ontology IRI.
@@ -208,10 +224,11 @@ pub(crate) fn module(source: &Source, spec: &Spec) -> Result<Onto> {
     Ok(out)
 }
 
-/// `module` collapsed at threshold 2, keeping the `precious` terms.
+/// `module` collapsed once at threshold 2, keeping the `precious` terms.
 fn collapsed<'t>(module: Onto, precious: impl Iterator<Item = &'t Term>) -> Result<Onto> {
     let precious: HashSet<String> = precious.map(|t| t.iri.clone()).collect();
-    let (collapsed, _) = crate::cmd::collapse::collapse(Model::from_parts(module, Default::default()), 2, &precious)?;
+    use crate::cmd::collapse::{collapse, Passes};
+    let (collapsed, _) = collapse(Model::from_parts(module, Default::default()), 2, &precious, Passes::One)?;
     Ok(collapsed.ont)
 }
 
@@ -267,7 +284,7 @@ impl Properties {
 
     /// The nodes directly above `p`'s: the node of each told parent of its
     /// members outside it, or the top node when they are told none. The top
-    /// node has none above it.
+    /// node has none above it, and nor has a property told only itself.
     fn super_nodes(&self, p: &str) -> Vec<Rc<Vec<String>>> {
         let start = self.node(p);
         if start.iter().any(|m| self.top.contains(m)) {
@@ -285,7 +302,8 @@ impl Properties {
                 }
             }
         }
-        if out.is_empty() {
+        let told_itself = start.len() == 1 && self.parents.get(&start[0]).is_some_and(|told| !told.is_empty());
+        if out.is_empty() && !told_itself {
             out.push(self.top.clone());
         }
         out
@@ -524,7 +542,8 @@ impl<'a> Index<'a> {
     }
 
     /// The terms a descent of kind `of` goes on to from `iri`: its children, or
-    /// under `upward` an object property's asserted super-properties.
+    /// under `upward` an object property's asserted super-properties
+    /// ([`Behaviour::MireotTurnsRelationsRound`]).
     fn children(&self, of: u8, iri: &str, upward: bool) -> &[String] {
         let map = match of {
             kind::CLASS => &self.class_children,
@@ -538,18 +557,20 @@ impl<'a> Index<'a> {
     }
 
     /// Fail when the climb from `term` meets a cycle it cannot leave, which an
-    /// annotation property's can.
+    /// annotation property's can, and a class's where one is told it is below
+    /// `owl:Nothing`.
     fn climb_ends(&self, term: &Term) -> Result<()> {
-        if term.kind != kind::ANNOTATION_PROPERTY {
+        let kinds = match term.kind {
+            kind::ANNOTATION_PROPERTY => "annotation properties",
+            kind::CLASS if self.classes.holds_below_bottom() => "classes",
+            _ => return Ok(()),
+        };
+        let of = |n: &str| Term { kind: term.kind, iri: n.to_string() };
+        if self.upper.contains(term) {
             return Ok(());
         }
-        let next = |n: &str| self.annotation_parents.get(n).cloned().unwrap_or_default();
-        let stop = |n: &str| self.upper.contains(&Term { kind: term.kind, iri: n.to_string() });
-        if let Some(at) = cycle_from(&term.iri, next, stop) {
-            bail!(
-                "MIREOT: the annotation properties above <{}> make a cycle through <{at}>, so its ancestors never end",
-                term.iri
-            );
+        if let Some(at) = cycle_from(&term.iri, |n| self.parents(&of(n)), |n| self.upper.contains(&of(n))) {
+            bail!("MIREOT: the {kinds} above <{}> make a cycle through <{at}>, so its ancestors never end", term.iri);
         }
         Ok(())
     }
@@ -570,6 +591,8 @@ struct Module {
     out: Onto,
     /// The annotation properties what the module holds names.
     properties: HashSet<String>,
+    /// Whether what the module holds names `owl:Thing`.
+    names_thing: bool,
     /// The terms whose ancestors are in `out`.
     climbed: HashSet<Term>,
 }
@@ -578,13 +601,20 @@ impl Module {
     fn insert(&mut self, ac: AnnotatedComponent<RcStr>) {
         self.properties.extend(crate::sig::annotation_properties(&ac.component));
         self.properties.extend(ac.ann.iter().map(|a| a.ap.0.to_string()));
+        self.names_thing |= match &ac.component {
+            Component::DeclareClass(d) => d.0 .0.as_ref() == OWL_THING,
+            Component::SubClassOf(sc) => {
+                [&sc.sub, &sc.sup].iter().any(|c| matches!(c, CE::Class(c) if c.0.as_ref() == OWL_THING))
+            }
+            _ => false,
+        };
         self.out.insert(ac);
     }
 
     /// Bring `term`: its declaration and its annotations. A datatype brings
-    /// nothing.
+    /// nothing, and nor does `owl:Thing` once the module names it.
     fn bring(&mut self, index: &Index, term: &Term) {
-        if term.kind == kind::DATATYPE {
+        if term.kind == kind::DATATYPE || (term.is_thing() && self.names_thing) {
             return;
         }
         self.declare(term);
@@ -595,7 +625,6 @@ impl Module {
         let b: Build<RcStr> = Build::new();
         let iri = term.iri.as_str();
         let declaration = match term.kind {
-            kind::CLASS if iri == OWL_THING => return,
             kind::CLASS => Component::DeclareClass(DeclareClass(b.class(iri))),
             kind::OBJECT_PROPERTY => Component::DeclareObjectProperty(DeclareObjectProperty(b.object_property(iri))),
             kind::DATA_PROPERTY => Component::DeclareDataProperty(DeclareDataProperty(b.data_property(iri))),
@@ -657,16 +686,18 @@ impl Module {
             };
             *next += 1;
             let t = t.clone();
-            self.insert(below(t.kind, &t.iri, &parent).into());
             let parent = Term { kind: t.kind, iri: parent };
-            self.bring(index, &parent);
+            if !parent.is_thing() || index.classes.top.len() > 1 {
+                self.bring(index, &parent);
+            }
+            self.insert(below(t.kind, &t.iri, &parent.iri).into());
             enter(self, &mut path, parent);
         }
         Ok(())
     }
 
-    /// Under `none`: `term` below each upper term a climb from it reaches,
-    /// with the annotations of the term just below each.
+    /// Under `none`: `term` below each upper term a climb from it reaches. The
+    /// module has what both of them bring.
     fn span_up(&mut self, index: &Index, term: &Term) -> Result<()> {
         if index.upper.contains(term) {
             return Ok(());
@@ -685,7 +716,9 @@ impl Module {
             let reached = Term { kind: term.kind, iri: parent };
             if index.upper.contains(&reached) {
                 self.insert(below(term.kind, &term.iri, &reached.iri).into());
-                self.bring_annotations(index, &n);
+                if Behaviour::MireotLabelsTheTermBetween.is_reproduced() {
+                    self.bring_annotations(index, &n);
+                }
             } else if seen.insert(reached.iri.clone()) {
                 let parents = index.parents(&reached);
                 path.push((reached.iri, parents, 0));
@@ -696,18 +729,19 @@ impl Module {
 
     /// `term`'s descendants, each with what it brings, depth first.
     fn descend(&mut self, index: &Index, term: &Term) -> Result<()> {
-        index.descent_ends(term, true)?;
+        let upward = Behaviour::MireotTurnsRelationsRound.is_reproduced();
+        index.descent_ends(term, upward)?;
         let mut seen: HashSet<String> = HashSet::from([term.iri.clone()]);
         let mut path: Vec<(String, usize)> = vec![(term.iri.clone(), 0)];
         while let Some((n, next)) = path.last_mut() {
-            let Some(child) = index.children(term.kind, n, true).get(*next).cloned() else {
+            let Some(child) = index.children(term.kind, n, upward).get(*next).cloned() else {
                 path.pop();
                 continue;
             };
             *next += 1;
             let n = n.clone();
-            self.insert(below(term.kind, &child, &n).into());
             self.bring(index, &Term { kind: term.kind, iri: child.clone() });
+            self.insert(below(term.kind, &child, &n).into());
             if seen.insert(child.clone()) {
                 path.push((child, 0));
             }
@@ -715,8 +749,7 @@ impl Module {
         Ok(())
     }
 
-    /// Under `none`: each leaf below `term` directly below it, with the
-    /// annotations of the term just above the leaf.
+    /// Under `none`: each leaf below `term` directly below it, with what it brings.
     fn span_down(&mut self, index: &Index, term: &Term) -> Result<()> {
         index.descent_ends(term, false)?;
         let mut seen: HashSet<String> = HashSet::from([term.iri.clone()]);
@@ -730,8 +763,12 @@ impl Module {
             let n = n.clone();
             if index.children(term.kind, &child, false).is_empty() {
                 self.insert(below(term.kind, &child, &term.iri).into());
-                self.declare(&Term { kind: term.kind, iri: child });
-                self.bring_annotations(index, &n);
+                let leaf = Term { kind: term.kind, iri: child };
+                if !leaf.is_thing() {
+                    self.declare(&leaf);
+                }
+                let of_the_term_between = Behaviour::MireotLabelsTheTermBetween.is_reproduced();
+                self.bring_annotations(index, if of_the_term_between { &n } else { &leaf.iri });
             } else if seen.insert(child.clone()) {
                 path.push((child, 0));
             }

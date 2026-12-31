@@ -1,0 +1,4 @@
+cli/hello you//later/forced/envd/now-once///a b/left 
+script cli
+no
+inner cli cli you

@@ -1,24 +1,26 @@
-//! The two helpers the `config_check` and `odkversion` targets need:
-//! `odk-info --tools` and `sha256sum`.
+//! The helpers of the targets a build says something of itself under: `odk-info --tools`
+//! and `sha256sum`.
 //!
-//! Both targets run at the head of a full QC pass — ahead of `test`, the custom
+//! Such targets run at the head of a full QC pass — ahead of `test`, the custom
 //! reports, the release assets and the release diff — so a helper that is missing
 //! stops the build before any real work starts.
 //!
 //! ## `odkversion`
 //!
-//! The target prints a version line and then a tool inventory. owlmake IS every
-//! tool in that inventory, so [`odk_info`] reports owlmake's own identity and
-//! version for each entry and stops. Printing a version number for a separate
-//! program that is not installed would be a lie, and this banner is diagnostic
-//! output that people paste into bug reports.
+//! The target prints a version line and then a tool inventory (`odk-info --tools`).
+//! owlmake IS every tool in that inventory, so [`odk_info`] reports owlmake's own
+//! identity and version for each entry and stops. Printing a version number for a
+//! separate program that is not installed would be a lie, and this banner is
+//! diagnostic output that people paste into bug reports.
 //!
 //! ## `config_check`
 //!
-//! The target hashes the repo's configuration file with CRs stripped and compares
-//! the first 64 hex characters with the hash the build was generated from: equal
-//! reports the repository is up to date, different reports that the configuration
-//! has drifted and the repo wants regenerating.
+//! The standard build is made out of its options each time it starts, so its own
+//! check says that it is in step with them and reads nothing. One a repository wrote
+//! itself hashes a configuration file with CRs stripped and compares the first 64 hex
+//! characters with the hash the build was generated from: equal reports the
+//! repository is up to date, different reports that the configuration has drifted
+//! and the repo wants regenerating.
 //!
 //! The one piece that needs an implementation is `sha256sum`, which is not present
 //! on every platform a build runs on — macOS ships `shasum` instead, Windows has
@@ -60,8 +62,7 @@ pub fn odk_info_step(model: Option<Model>, a: &OdkInfoArgs) -> Result<Option<Mod
 pub fn odk_info(_a: &OdkInfoArgs) {
     // stdout, not `status!`: the banner is the recipe's own output, not owlmake's
     // progress reporting, so it belongs in what the recipe prints.
-    println!("owlmake {} — self-contained ODK/ROBOT replacement", env!("CARGO_PKG_VERSION"));
-    println!("no ODK image, JVM, or Python runtime is in use; every tool below is owlmake itself");
+    println!("owlmake {}, which is every one of the tools below itself", env!("CARGO_PKG_VERSION"));
     println!("  robot         owlmake {} (native)", env!("CARGO_PKG_VERSION"));
     println!("  dosdp-tools   owlmake {} (native)", env!("CARGO_PKG_VERSION"));
     println!("  dicer-cli     owlmake {} (native, `policy` only)", env!("CARGO_PKG_VERSION"));
@@ -184,7 +185,8 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     h.hex()
 }
 
-fn hash_reader(r: &mut impl Read) -> Result<String> {
+/// [`sha256_hex`] of what `r` gives.
+pub(crate) fn hash_reader(r: &mut impl Read) -> Result<String> {
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 64 * 1024];
     loop {
@@ -421,9 +423,9 @@ mod tests {
 
     #[test]
     fn config_check_strips_carriage_returns() {
-        let dir = std::env::temp_dir();
-        let unix = dir.join(format!("owlmake-cfg-{}-unix.yaml", std::process::id()));
-        let dos = dir.join(format!("owlmake-cfg-{}-dos.yaml", std::process::id()));
+        let dir = crate::scratch::dir();
+        let unix = dir.join("unix.yaml");
+        let dos = dir.join("dos.yaml");
         std::fs::write(&unix, "id: oba\ntitle: OBA\n").unwrap();
         std::fs::write(&dos, "id: oba\r\ntitle: OBA\r\n").unwrap();
         let want = digest(b"id: oba\ntitle: OBA\n");

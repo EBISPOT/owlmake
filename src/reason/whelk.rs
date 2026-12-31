@@ -16,7 +16,7 @@
 //! [`super::el::Reasoner`] applies to its own S-sets.
 
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 
 use horned_owl::model::{
@@ -28,9 +28,12 @@ use whelk::whelk::model::{ConceptData, ConceptId, Interner};
 use whelk::whelk::reasoner::ReasonerState;
 
 use crate::model::Model;
+use crate::hash_trie::{PersistentSet, SMALL_SET};
+use crate::reason::whelk_axioms::{self, HeldAxioms};
 use crate::reason::whelk_order;
 
 const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
+
 const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
 const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 /// The namespace of the probe concepts [`WhelkClassification::unsatisfiable_properties`]
@@ -48,14 +51,21 @@ pub(crate) fn is_atom(iri: &str) -> bool {
 
 /// Whether `id` is a named class: an atomic concept that is not one the
 /// reasoner reads a restriction as.
-fn is_class(interner: &Interner, id: ConceptId) -> bool {
+pub(super) fn is_class(interner: &Interner, id: ConceptId) -> bool {
     matches!(interner.concept_data(id), ConceptData::AtomicConcept(name) if !is_atom(name))
 }
 
-/// `model`'s axioms in whelk's normal form, each as the reasoner reads it
-/// ([`as_read`]), with the fillers of the restrictions they read as classes
-/// ([`read_fillers`]).
+/// `model`'s axioms in whelk's normal form ([`translate_stated`]), with the
+/// fillers of the restrictions they read as classes ([`read_fillers`]).
 pub(crate) fn translate(model: &Model) -> whelk::whelk::model::TranslatedOntology {
+    let mut translated = translate_stated(model);
+    read_fillers(model, &mut translated);
+    translated
+}
+
+/// `model`'s axioms in whelk's normal form, each as the reasoner reads it
+/// ([`as_read`]).
+fn translate_stated(model: &Model) -> whelk::whelk::model::TranslatedOntology {
     let axioms = crate::reason::owl_axioms(model);
     let read: Vec<Option<Cow<'_, Component<RcStr>>>> = axioms.iter().map(|ac| as_read(&ac.component)).collect();
     if read.iter().all(|r| matches!(r, Some(Cow::Borrowed(_)))) {
@@ -66,9 +76,66 @@ pub(crate) fn translate(model: &Model) -> whelk::whelk::model::TranslatedOntolog
         .flatten()
         .map(|c| AnnotatedComponent { component: c.into_owned(), ann: Default::default() })
         .collect();
-    let mut translated = whelk::whelk::owl::translate_ontology(&read);
-    read_fillers(model, &mut translated);
+    whelk::whelk::owl::translate_ontology(&read)
+}
+
+/// The concept the reasoner reads `ce` as, or `None` for one it does not read.
+pub(super) fn convert(ce: &CE<RcStr>, interner: &mut Interner) -> Option<ConceptId> {
+    whelk::whelk::owl::convert_expression(&read(ce), interner)
+}
+
+/// `model`'s axioms as the reasoner reads them ([`as_read`]), and its declarations. A
+/// restriction it reads as a class is that class ([`is_atom`]). An axiom with an
+/// expression it does not read — a minimum or an exact cardinality, an inverse
+/// property — is left out whole, and of a set of equivalent classes only such a member
+/// is. Borrowed when it reads each as it is stated.
+pub(crate) fn axioms_read(model: &Model) -> Cow<'_, crate::model::Onto> {
+    use horned_owl::model::EquivalentClasses;
+    fn whole(c: &Component<RcStr>) -> Option<Cow<'_, Component<RcStr>>> {
+        if matches!(c, Component::DeclareClass(_) | Component::DeclareNamedIndividual(_)) {
+            return Some(Cow::Borrowed(c));
+        }
+        let read = as_read(c)?;
+        let reads = match &*read {
+            Component::SubClassOf(ax) => convertible(&ax.sub) && convertible(&ax.sup),
+            Component::ObjectPropertyDomain(ax) => convertible(&ax.ce),
+            Component::ObjectPropertyRange(ax) => convertible(&ax.ce),
+            Component::ClassAssertion(ax) => convertible(&ax.ce),
+            Component::EquivalentClasses(ax) if !ax.0.iter().all(convertible) => {
+                let members = ax.0.iter().filter(|ce| convertible(ce)).cloned().collect();
+                return Some(Cow::Owned(Component::EquivalentClasses(EquivalentClasses(members))));
+            }
+            _ => true,
+        };
+        reads.then_some(read)
+    }
+    let axioms = crate::reason::owl_axioms(model);
+    if axioms.iter().all(|ac| matches!(whole(&ac.component), Some(Cow::Borrowed(_)))) {
+        return axioms;
+    }
+    let read = axioms.iter().filter_map(|ac| {
+        whole(&ac.component).map(|c| AnnotatedComponent { component: c.into_owned(), ann: Default::default() })
+    });
+    Cow::Owned(read.collect())
+}
+
+/// The named classes the reasoner holds: those an axiom it reads names. A class
+/// that is only declared, or only annotated, is not one of them.
+pub(crate) fn held_classes(model: &Model) -> HashSet<String> {
+    let translated = translate(model);
+    let interner = &translated.interner;
     translated
+        .concept_inclusions
+        .iter()
+        .flat_map(|ci| [ci.subclass, ci.superclass])
+        .chain(translated.role_ranges.iter().map(|rr| rr.range))
+        .flat_map(|c| interner.concept_signature(c))
+        .filter(|&c| is_class(interner, c))
+        .filter_map(|c| match interner.concept_data(c) {
+            ConceptData::AtomicConcept(name) => Some(name.clone()),
+            _ => None,
+        })
+        .collect()
 }
 
 /// `translated` with the filler of each restriction its axioms read as a
@@ -248,6 +315,11 @@ fn read(ce: &CE<RcStr>) -> CE<RcStr> {
     read_expression(ce).unwrap_or_else(|| ce.clone())
 }
 
+/// Whether the reasoner reads `ce`, as a class of its own where it reads it as one.
+pub(crate) fn reads(ce: &CE<RcStr>) -> bool {
+    convertible(&read(ce))
+}
+
 /// Whether the reasoner reads `ce`, an expression read as [`read_expression`]
 /// reads it: a class, a self restriction or an existential restriction over a
 /// named property, a non-empty intersection or union, a complement, and a
@@ -317,12 +389,18 @@ pub(crate) fn restrictions(model: &Model) -> Vec<Restriction> {
 /// The hash of each restriction `state` holds a class for, by that class
 /// ([`whelk_order::restriction_hash`]). A restriction names in its filler only
 /// restrictions whose keys are shorter than its own, so taken shortest first,
-/// each one's filler is hashed with those it names already in place.
+/// each one's filler is hashed with those it names already in place, the data
+/// restrictions first.
 fn restriction_hashes(model: &Model, state: &ReasonerState) -> HashMap<ConceptId, i32> {
     let mut memo: HashMap<ConceptId, i32> = HashMap::new();
     let mut restrictions = restrictions(model);
     restrictions.sort_by_key(|r| r.atom.len());
     let mut interner = state.interner.clone();
+    for (iri, hash) in data_restriction_hashes(model) {
+        if let Some(atom) = interner.find_concept(&ConceptData::AtomicConcept(iri)) {
+            memo.insert(atom, hash);
+        }
+    }
     for r in restrictions {
         let Some(atom) = interner.find_concept(&ConceptData::AtomicConcept(r.atom.clone())) else { continue };
         let Some(filler) = whelk::whelk::owl::convert_expression(&r.filler, &mut interner) else { continue };
@@ -330,6 +408,25 @@ fn restriction_hashes(model: &Model, state: &ReasonerState) -> HashMap<ConceptId
         memo.insert(atom, hash);
     }
     memo
+}
+
+/// The hash of each data restriction `model` names, by the IRI of the class it is
+/// read as ([`whelk_order::data_restriction_hash`]).
+fn data_restriction_hashes(model: &Model) -> Vec<(String, i32)> {
+    struct Collect(Vec<(String, i32)>, crate::io::natural_order::NaturalOrder);
+    impl Visit<RcStr> for Collect {
+        fn visit_class_expression(&mut self, ce: &CE<RcStr>) {
+            let hash = whelk_order::data_restriction_hash(ce, self.1);
+            if let (Some(hash), Some(CE::Class(atom))) = (hash, read_expression(ce)) {
+                self.0.push((atom.0.to_string(), hash));
+            }
+        }
+    }
+    let mut walk = Walk::new(Collect(Vec::new(), model.natural_order()));
+    for ac in crate::reason::owl_axioms(model).iter() {
+        walk.component(&ac.component);
+    }
+    walk.into_visit().0
 }
 
 /// The class named `iri`.
@@ -431,9 +528,46 @@ fn empty_union(ce: &CE<RcStr>) -> bool {
     }
 }
 
-/// Saturate `translated`, completing what whelk-rs leaves out ([`complete_bottom`]).
+/// Saturate `translated`, completing what whelk-rs leaves out ([`complete_unions`],
+/// [`complete_bottom`]).
 pub(crate) fn saturate(translated: &whelk::whelk::model::TranslatedOntology) -> ReasonerState {
-    complete_bottom(whelk::whelk::reasoner::assert(translated))
+    let state = whelk::whelk::reasoner::assert(translated);
+    complete_bottom(complete_unions(state, &translated.concept_inclusions))
+}
+
+/// `state` with every member of a union that `axioms` name followed up, and all
+/// that follows from that.
+///
+/// whelk-rs starts from the classes and the individuals an axiom names. A member
+/// of a union that is an expression, as `A and not B`, is one nothing need be
+/// below, so what it is below itself is not found, and no more is it found that
+/// the member, or the union of several such, has no members.
+fn complete_unions(
+    state: ReasonerState,
+    axioms: &whelk::whelk::model::HashSet<whelk::whelk::model::ConceptInclusion>,
+) -> ReasonerState {
+    use whelk::whelk::model::ConceptInclusion;
+    let interner = &state.interner;
+    let mut members: whelk::whelk::model::HashSet<ConceptInclusion> = Default::default();
+    for concept in axioms.iter().flat_map(|ci| [ci.subclass, ci.superclass]) {
+        if matches!(interner.concept_data(concept), ConceptData::AtomicConcept(_) | ConceptData::Nominal(_)) {
+            continue;
+        }
+        for part in interner.concept_signature(concept) {
+            let ConceptData::Disjunction(operands) = interner.concept_data(part) else { continue };
+            for &member in operands {
+                let named =
+                    matches!(interner.concept_data(member), ConceptData::AtomicConcept(_) | ConceptData::Nominal(_));
+                if !named && !state.closure_subs_by_subclass.get(&member).is_some_and(|s| s.contains(&member)) {
+                    members.insert(ConceptInclusion { subclass: member, superclass: member });
+                }
+            }
+        }
+    }
+    if members.is_empty() {
+        return state;
+    }
+    whelk::whelk::reasoner::assert_append(&members, &state)
 }
 
 /// Saturate `axioms` onto `state`, completing what whelk-rs leaves out.
@@ -441,7 +575,7 @@ pub(crate) fn saturate_append(
     axioms: &whelk::whelk::model::HashSet<whelk::whelk::model::ConceptInclusion>,
     state: &ReasonerState,
 ) -> ReasonerState {
-    complete_bottom(whelk::whelk::reasoner::assert_append(axioms, state))
+    complete_bottom(complete_unions(whelk::whelk::reasoner::assert_append(axioms, state), axioms))
 }
 
 /// `state` with the subject of every link to an unsatisfiable concept
@@ -490,6 +624,15 @@ pub struct WhelkClassification {
     in_clique: HashSet<String>,
     /// Concept hashes, shared across the classes whose order gets reconstructed.
     hashes: RefCell<HashMap<ConceptId, i32>>,
+    /// The axioms the reasoner was told.
+    held: HeldAxioms,
+    /// The inclusions among them, in the order the reasoner goes through them, once
+    /// that has been asked for.
+    inclusions: OnceCell<PersistentSet<(ConceptId, ConceptId)>>,
+    /// [`Self::told`], once it has been asked for.
+    told: OnceCell<HashMap<ConceptId, Vec<ConceptId>>>,
+    /// [`Self::concept_ranks`], once they have been asked for.
+    concept_ranks: OnceCell<HashMap<ConceptId, usize>>,
     /// Whether an axiom the reasoner reads names `owl:Thing`: in a class
     /// expression, the filler of a restriction it reads as a class included;
     /// as a range or a reflexive property; or through what it applies to every
@@ -513,7 +656,9 @@ impl WhelkClassification {
     pub fn classify(model: &Model) -> anyhow::Result<WhelkClassification> {
         anyhow::ensure!(!names_anonymous_equality(model), "an implementation is missing");
         anyhow::ensure!(!reaches_empty_union(model), "empty.reduceLeft");
-        let translated = translate(model);
+        let mut translated = translate_stated(model);
+        let held = HeldAxioms::read(model, &mut translated);
+        read_fillers(model, &mut translated);
         let top = translated.interner.top();
         let told_top = !translated.role_ranges.is_empty()
             || translated.concept_inclusions.iter().any(|ci| {
@@ -547,7 +692,19 @@ impl WhelkClassification {
         }
 
         let hashes = RefCell::new(restriction_hashes(model, &state));
-        Ok(WhelkClassification { subs, classes, state, in_clique, hashes, top_named, property_values })
+        Ok(WhelkClassification {
+            subs,
+            classes,
+            state,
+            in_clique,
+            hashes,
+            held,
+            inclusions: OnceCell::new(),
+            told: OnceCell::new(),
+            concept_ranks: OnceCell::new(),
+            top_named,
+            property_values,
+        })
     }
 
     /// The property values of the named individuals, `(subject, property,
@@ -562,6 +719,55 @@ impl WhelkClassification {
     /// `owl:Thing` itself, when the reasoner does not hold it.
     pub fn holds_thing(&self) -> bool {
         self.top_named
+    }
+
+    /// The order the reasoner visits the subsumers of `concept` in, `ids`, which
+    /// has `owl:Thing` among them. Five or more are held in a hash trie, and
+    /// visited in its order. Four or fewer are visited in the order they were
+    /// found in: `owl:Thing`, where an axiom names it, and last where none does;
+    /// the ones the concept is stated to be below, in the order the reasoner
+    /// holds those axioms in; and then what follows from them.
+    fn subsumer_order(&self, concept: ConceptId, ids: &[ConceptId]) -> Vec<ConceptId> {
+        let interner = &self.state.interner;
+        let mut order = whelk_order::visit_order(interner, ids, &mut self.hashes.borrow_mut());
+        if ids.len() > SMALL_SET {
+            return order;
+        }
+        let top = interner.top();
+        let stated = self.told().get(&concept).map_or(&[][..], Vec::as_slice);
+        order.sort_by_key(|id| match stated.iter().position(|h| h == id) {
+            _ if *id == top => if self.top_named { 0 } else { usize::MAX },
+            Some(at) => 1 + at,
+            None => 1 + stated.len(),
+        });
+        order
+    }
+
+    /// The inclusions the reasoner was told, in the order it goes through them.
+    fn inclusions(&self) -> &PersistentSet<(ConceptId, ConceptId)> {
+        self.inclusions.get_or_init(|| self.held.inclusions(&self.state.interner, &mut self.hashes.borrow_mut()))
+    }
+
+    /// What each concept was told to be below, in the order the reasoner goes
+    /// through those axioms.
+    fn told(&self) -> &HashMap<ConceptId, Vec<ConceptId>> {
+        self.told.get_or_init(|| {
+            let mut told: HashMap<ConceptId, Vec<ConceptId>> = HashMap::new();
+            for &(sub, sup) in self.inclusions().members() {
+                told.entry(sub).or_default().push(sup);
+            }
+            told
+        })
+    }
+
+    /// Where each named class and each nominal stands among those the reasoner
+    /// starts from, which it goes through one after another.
+    fn concept_ranks(&self) -> &HashMap<ConceptId, usize> {
+        self.concept_ranks.get_or_init(|| {
+            let inclusions = self.inclusions();
+            let order = whelk_axioms::concepts(&self.state.interner, inclusions, &mut self.hashes.borrow_mut());
+            order.into_iter().enumerate().map(|(at, id)| (id, at)).collect()
+        })
     }
 
     /// Where each named subsumer of `c` falls in the order the reasoner visits
@@ -584,11 +790,7 @@ impl WhelkClassification {
         if !ids.contains(&top) {
             ids.push(top);
         }
-        let mut hashes = self.hashes.borrow_mut();
-        for (i, cid) in whelk_order::visit_order(interner, &ids, &mut hashes)
-            .into_iter()
-            .enumerate()
-        {
+        for (i, cid) in self.subsumer_order(id, &ids).into_iter().enumerate() {
             if let ConceptData::AtomicConcept(name) = interner.concept_data(cid) {
                 if !is_atom(name) {
                     rank.insert(name.clone(), i);
@@ -607,6 +809,17 @@ impl WhelkClassification {
     /// hold, one named only as a superclass, is below nothing.
     pub fn subsumes(&self, sub: &str, sup: &str) -> bool {
         self.sub_of(sub, sup)
+    }
+
+    /// Whether the ontology entails `sub ⊑ sup`: the closure records it, or records
+    /// `sub` below `owl:Nothing`, which puts it below every class, or `owl:Thing`
+    /// below `sup`. Every class lies between `owl:Nothing` and `owl:Thing`.
+    pub fn entails_subsumption(&self, sub: &str, sup: &str) -> bool {
+        sub == OWL_NOTHING
+            || sup == OWL_THING
+            || [(sub, sup), (sub, OWL_NOTHING), (OWL_THING, sup), (OWL_THING, OWL_NOTHING)]
+                .iter()
+                .any(|(a, b)| self.sub_of(a, b))
     }
 
     /// The classes of the top node: `owl:Thing` first, then the classes it is
@@ -635,9 +848,9 @@ impl WhelkClassification {
     /// nothing else is kept.
     ///
     /// Five or more subclasses are visited in a hash trie's order. Four or
-    /// fewer are visited in the order they were added in, `owl:Nothing` first;
-    /// the order the rest were added in is not recorded here, and the trie's
-    /// stands in for it.
+    /// fewer are visited in the order they were found in, `owl:Nothing` first:
+    /// the reasoner goes through the concepts one after another
+    /// ([`Self::concept_ranks`]), and finds what each is below.
     pub fn direct_subclasses(&self, c: &str) -> Vec<String> {
         let interner = &self.state.interner;
         let bottom = interner.bottom();
@@ -653,14 +866,12 @@ impl WhelkClassification {
         if !ids.contains(&bottom) {
             ids.push(bottom);
         }
-        let order = {
-            let mut hashes = self.hashes.borrow_mut();
-            if ids.len() <= 4 {
-                let rest: Vec<ConceptId> = ids.iter().copied().filter(|&id| id != bottom).collect();
-                std::iter::once(bottom).chain(whelk_order::visit_order(interner, &rest, &mut hashes)).collect()
-            } else {
-                whelk_order::visit_order(interner, &ids, &mut hashes)
-            }
+        let order = if ids.len() <= SMALL_SET {
+            let ranks = self.concept_ranks();
+            ids.sort_by_key(|id| (*id != bottom, ranks.get(id).copied().unwrap_or(usize::MAX)));
+            ids
+        } else {
+            whelk_order::visit_order(interner, &ids, &mut self.hashes.borrow_mut())
         };
         // Whether `a ⊑ b` in the closure.
         let below = |a: ConceptId, b: ConceptId| {
@@ -881,13 +1092,50 @@ impl WhelkClassification {
         out
     }
 
+    /// The classes equivalent to each of `classes`, itself left out, in the order
+    /// the reasoner hands them over.
+    ///
+    /// They are filtered out of a class's subsumers, itself and `owl:Thing` among
+    /// those. Five or more subsumers make a hash trie, and so do the classes taken
+    /// from it, whose order their own hashes decide. Four or fewer stand in the
+    /// order they were added in. Two equivalent classes among them leave room for
+    /// no other subsumer: the one the reasoner was told first is reached first, and
+    /// the other through it.
+    pub fn equivalents(&self, classes: &[&str]) -> Vec<Vec<String>> {
+        let interner = &self.state.interner;
+        let id = |c: &str| interner.find_concept(&ConceptData::AtomicConcept(c.to_string()));
+        let mut out = Vec::new();
+        for &c in classes {
+            let mut equivalents: Vec<String> =
+                self.subs.get(c).into_iter().flatten().filter(|d| *d != c && self.sub_of(d, c)).cloned().collect();
+            equivalents.sort();
+            let subsumers = id(c).and_then(|id| self.state.closure_subs_by_subclass.get(&id));
+            let count = subsumers.map_or(0, |s| s.len() + usize::from(!s.contains(&interner.top())));
+            if count > SMALL_SET {
+                let items: Vec<(String, i32)> =
+                    equivalents.into_iter().map(|d| (d.clone(), crate::owlapi_hash::class_hash(&d))).collect();
+                equivalents = crate::hash_trie::order(&items);
+            } else if equivalents.len() == 2 {
+                let supers = id(c).and_then(|c| self.told().get(&c)).into_iter().flatten();
+                let first = supers.copied().find(|&sup| equivalents.iter().any(|d| id(d) == Some(sup)));
+                if first.is_some() && first == id(&equivalents[1]) {
+                    equivalents.swap(0, 1);
+                }
+            }
+            out.push(equivalents);
+        }
+        out
+    }
+
     /// The transitive reduction of strict subsumption between satisfiable named
     /// classes — the direct `SubClassOf` edges.
     ///
     /// Where two of a class's superclasses are equivalent to each other, one of
     /// them stands for the clique and the rest are dropped: the representative
     /// is the one the reasoner reaches first when it folds over the class's
-    /// subsumers, i.e. the earliest in [`whelk_order::visit_order`].
+    /// subsumers, i.e. the earliest in [`whelk_order::visit_order`]. `owl:Thing`
+    /// stands for its own clique in the same way, and its edge is left out: a
+    /// class with no edge here is directly below `owl:Thing`.
     pub fn direct_subsumptions(&self) -> Vec<(String, String)> {
         let satisfiable = |c: &str| !self.sub_of(c, OWL_NOTHING);
         let equiv = |a: &str, b: &str| a != b && self.sub_of(a, b) && self.sub_of(b, a);
@@ -907,16 +1155,14 @@ impl WhelkClassification {
             let supers: Vec<&str> = sups
                 .iter()
                 .map(String::as_str)
-                .filter(|&d| {
-                    d != c && d != OWL_THING && d != OWL_NOTHING && satisfiable(d) && !equiv(c, d)
-                })
+                .filter(|&d| d != c && d != OWL_NOTHING && satisfiable(d) && !equiv(c, d))
                 .collect();
             // A clique among the supers collapses to whichever member the
             // subsumer walk reaches first, so the order is only needed when two
             // of the supers are equivalent to something.
             let rank = (supers.iter().filter(|d| self.in_clique.contains(**d)).count() > 1)
                 .then(|| self.visit_rank(c));
-            for &d in &supers {
+            for &d in supers.iter().filter(|&&d| d != OWL_THING) {
                 if let Some(rank) = &rank {
                     let at = |x: &str| rank.get(x).copied().unwrap_or(usize::MAX);
                     if supers.iter().any(|&e| equiv(d, e) && at(e) < at(d)) {

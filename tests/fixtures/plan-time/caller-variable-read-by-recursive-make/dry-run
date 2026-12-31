@@ -1,0 +1,4 @@
+exit 0
+make inner.txt WHO=bob
+echo "inner=bob" > inner.txt
+cat inner.txt > out.txt

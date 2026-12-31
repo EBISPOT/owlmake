@@ -1,0 +1,9 @@
+#curie_map:
+#  X: http://example.org/x_
+#  Y: http://example.org/y_
+#  orcid: https://orcid.org/
+#mapping_set_id: https://example.org/baduri
+#license: https://example.org/lic
+#see_also: "a b"
+subject_id	predicate_id	object_id	mapping_justification
+X:1	skos:exactMatch	Y:1	semapv:LexicalMatching

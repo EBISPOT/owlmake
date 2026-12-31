@@ -68,6 +68,11 @@ def _flag(name, true, false=None, default=None, help=""):
     return {"name": name, "true": true, "false": false, "default": default, "help": help}
 
 
+def _truth(name, long, default, help):
+    """An option whose value says true or false."""
+    return {**_flag(name, long, default=default, help=help), "value": True}
+
+
 _PROPAGATE = _flag("propagate", "--propagate", "--no-propagate", True,
                    "Propagate set-level slots onto each mapping row.")
 _CONDENSE = _flag("condense", "--condense", "--no-condense", True,
@@ -150,8 +155,8 @@ SSSOM_SUBCOMMANDS: List[Dict[str, Any]] = [
                          "help": "Input mapping sets."}],
         "options": [_OUTPUT],
         "flags": [_PROPAGATE, _CONDENSE,
-                  _flag("reconcile", "--reconcile", default=False,
-                        help="Drop lower-confidence redundant rows.")],
+                  _truth("reconcile", "--reconcile", False,
+                         "Drop lower-confidence redundant rows.")],
     },
     {
         "name": "sort", "supported": True,
@@ -159,14 +164,13 @@ SSSOM_SUBCOMMANDS: List[Dict[str, Any]] = [
         "positionals": [{"name": "input", "required": True, "variadic": False,
                          "help": "Input mapping set."}],
         "options": [_OUTPUT],
-        "flags": [_flag("by_columns", "--by-columns", default=False,
-                        help="Sort columns into canonical order."),
-                  _flag("by_rows", "--by-rows", default=False,
-                        help="Sort rows.")],
+        "flags": [_truth("by_columns", "--by-columns", True,
+                         "Sort columns into canonical order."),
+                  _truth("by_rows", "--by-rows", True, "Sort rows.")],
     },
     {
         "name": "filter", "supported": True,
-        "help": "Filter mappings by one or more mapping-slot constraints (glob `*` supported).",
+        "help": "Filter mappings by one or more mapping-slot patterns (`%` for any text, `_` for one character).",
         "positionals": [{"name": "input", "required": True, "variadic": False,
                          "help": "Input mapping set."}],
         "options": [_OUTPUT], "flags": [], "dynamic_slots": True,
@@ -177,8 +181,8 @@ SSSOM_SUBCOMMANDS: List[Dict[str, Any]] = [
         "positionals": [{"name": "input", "required": True, "variadic": False,
                          "help": "Input mapping set."}],
         "options": [_OUTPUT],
-        "flags": [_flag("replace_multivalued", "--replace-multivalued", default=False,
-                        help="Replace rather than append multi-valued slots.")],
+        "flags": [_truth("replace_multivalued", "--replace-multivalued", False,
+                         "Replace rather than append multi-valued slots.")],
         "dynamic_slots": True,
     },
     {
@@ -220,22 +224,20 @@ SSSOM_SUBCOMMANDS: List[Dict[str, Any]] = [
                          "help": "Input mapping set."}],
         "options": [_OUTPUT, _opt("fields", "--fields", "-f", nargs=2,
                                   help="Row and column slot names (two values).")],
-        "flags": [_flag("transpose", "--transpose", default=False,
-                        help="Transpose rows and columns.")],
+        "flags": [_truth("transpose", "--transpose", False, "Transpose rows and columns.")],
     },
     {
         "name": "correlations", "supported": True,
-        "help": "Alias of `crosstab` (same tabulation engine).",
+        "help": "Tabulate how many mappings there would be with each pair of values of two independent slots.",
         "positionals": [{"name": "input", "required": True, "variadic": False,
                          "help": "Input mapping set."}],
         "options": [_OUTPUT, _opt("fields", "--fields", "-f", nargs=2,
                                   help="Row and column slot names (two values).")],
-        "flags": [_flag("transpose", "--transpose", default=False,
-                        help="Transpose rows and columns.")],
+        "flags": [_truth("transpose", "--transpose", False, "Transpose rows and columns.")],
     },
     {
         "name": "partition", "supported": True,
-        "help": "Partition merged mappings into connected-component cliques.",
+        "help": "Write each clique of the mappings of one or more sets as a set of its own.",
         "positionals": [{"name": "inputs", "required": True, "variadic": True,
                          "help": "Input mapping sets."}],
         "options": [_opt("output_directory", "--output-directory", "-d",
@@ -244,11 +246,23 @@ SSSOM_SUBCOMMANDS: List[Dict[str, Any]] = [
     },
     {
         "name": "cliquesummary", "supported": True,
-        "help": "Summarize mapping cliques (id, size, members).",
+        "help": "Tabulate the cliques of a mapping set.",
         "positionals": [{"name": "input", "required": True, "variadic": False,
                          "help": "Input mapping set."}],
         "options": [_OUTPUT, _opt("metadata", "--metadata", "-m", help="External metadata."),
                     _opt("statsfile", "--statsfile", "-s", help="Stats output file.")],
+        "flags": [],
+    },
+    {
+        "name": "ptable", "supported": True,
+        "help": "Tabulate the probability of each mapping being a subclass, a superclass, the same or neither.",
+        "positionals": [{"name": "input", "required": True, "variadic": False,
+                         "help": "Input mapping set."}],
+        "options": [_OUTPUT,
+                    _opt("inverse_factor", "--inverse-factor", "-W",
+                         help="How much of the rest the opposite of a mapping is given."),
+                    _opt("default_confidence", "--default-confidence",
+                         help="The confidence of a mapping that states none (0 to 1).")],
         "flags": [],
     },
     {
@@ -280,9 +294,6 @@ SSSOM_SUBCOMMANDS: List[Dict[str, Any]] = [
                         help="Drop duplicate (s,p,o) rows.")],
     },
     # Recognized by the binary but not yet implemented (parse args, report clearly).
-    {"name": "ptable", "supported": False, "help": "Recognized but not yet implemented in owlmake.",
-     "positionals": [{"name": "inputs", "required": False, "variadic": True, "help": "Inputs."}],
-     "options": [], "flags": []},
     {"name": "dosql", "supported": False, "help": "Recognized but not yet implemented in owlmake.",
      "positionals": [{"name": "inputs", "required": False, "variadic": True, "help": "Inputs."}],
      "options": [], "flags": []},
@@ -299,7 +310,7 @@ SSSOM_SUBCOMMANDS: List[Dict[str, Any]] = [
 # Helpers
 # --------------------------------------------------------------------------- #
 def safe_ident(name: str) -> str:
-    ident = name.replace("-", "_")
+    ident = name.replace("-", "_").replace(":", "_")
     if keyword.iskeyword(ident) or ident in RESERVED:
         ident += "_"
     return ident

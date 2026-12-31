@@ -1,0 +1,36 @@
+format-version: 1.2
+idspace: EX http://example.org/root_ 
+ontology: nested
+
+[Term]
+id: EX:1
+name: one
+relationship: EX:beside EX:2
+relationship: near EX:2
+property_value: note "said here" xsd:string {seeAlso="x"}
+
+[Term]
+id: EX:2
+
+[Term]
+id: imported:1
+name: another one
+namespace: imported
+synonym: "a synonym" EXACT []
+relationship: near imported:2 {RO:0000009="x"}
+
+[Term]
+id: imported:2
+namespace: imported
+
+[Typedef]
+id: near
+namespace: imported
+
+[Typedef]
+id: seeAlso
+namespace: imported
+xref: rdfs:seeAlso
+xref: RO:0000009
+is_metadata_tag: true
+

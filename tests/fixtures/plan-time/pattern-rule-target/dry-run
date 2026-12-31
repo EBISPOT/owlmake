@@ -1,0 +1,9 @@
+exit 0
+echo base > base.txt
+echo "note x" > note-x.txt
+printf 'left %s\n' uberon.owl | tee diff_uberon.owl.txt > /dev/null
+mkdir -p tmp
+echo "matches doid" > tmp/new-doid.tsv
+cp tmp/new-doid.tsv tmp/new-doid.owl
+cat tmp/new-doid.owl > mappings-doid.txt
+rm tmp/new-doid.tsv tmp/new-doid.owl

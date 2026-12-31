@@ -1,0 +1,2 @@
+exit 0
+printf "%s\n" a.txt b.txt > out.txt

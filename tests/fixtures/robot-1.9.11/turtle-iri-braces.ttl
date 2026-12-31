@@ -1,0 +1,15 @@
+@prefix : <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+<http://example.org/o> a owl:Ontology ; rdfs:comment "header"@en .
+<http://example.org/a{b}> a owl:Class ; rdfs:label "brace", "brace"@en ; :n 5, 1.5, true, "x"^^xsd:string .
+:C a owl:Class ; rdfs:subClassOf <http://example.org/a{b}>, [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :D ] ;
+  rdfs:seeAlso <http://example.org/x|y^z> .
+:D a owl:Class ; owl:equivalentClass [ a owl:Class ; owl:intersectionOf ( :C <http://example.org/a{b}> ) ] .
+:p a owl:ObjectProperty .
+:n a owl:AnnotationProperty .
+_:i a :C ; :p _:j ; rdfs:label "anon i" .
+_:j a :D ; rdfs:label "anon j" .
+[] a owl:Axiom ; owl:annotatedSource :C ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget <http://example.org/a{b}> ; rdfs:comment "why" .
+[] a :C ; rdfs:label "none" .

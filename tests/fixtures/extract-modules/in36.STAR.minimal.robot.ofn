@@ -1,0 +1,45 @@
+Prefix(:=<http://e.org/x#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/x>
+
+Declaration(Class(:C2))
+Declaration(DataProperty(:d1))
+Declaration(DataProperty(:d2))
+Declaration(NamedIndividual(:a1))
+Declaration(NamedIndividual(:a2))
+Declaration(NamedIndividual(:a3))
+############################
+#   Data Properties
+############################
+
+# Data Property: :d1 (:d1)
+
+SubDataPropertyOf(:d1 :d2)
+
+# Data Property: :d2 (:d2)
+
+DataPropertyRange(:d2 xsd:string)
+
+
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: :a1 (:a1)
+
+SameIndividual(:a1 :a2)
+
+# Individual: :a3 (:a3)
+
+
+
+DifferentIndividuals(:a1 :a3)
+)

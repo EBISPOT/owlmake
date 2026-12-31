@@ -1,0 +1,5 @@
+?s	?least	?most
+<http://example.org/A>	"text"	"text"@en
+<http://example.org/Numbers>	-5	100
+<http://example.org/Plain>	""	"é"
+<http://example.org/Tagged>	"a"@de	"b"@fr

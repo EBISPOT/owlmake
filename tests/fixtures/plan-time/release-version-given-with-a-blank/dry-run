@@ -1,0 +1,4 @@
+exit 0
+echo "2 ." > out.txt
+echo "[v2 ] of 2 ." >> out.txt
+if [ "2 " = "2 " ]; then echo "two and a blank" >> out.txt; fi

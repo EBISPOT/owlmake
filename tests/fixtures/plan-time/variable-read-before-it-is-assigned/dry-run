@@ -1,0 +1,4 @@
+exit 0
+cat src.txt > first.txt
+cat src.txt axioms.txt > second.txt
+cat first.txt second.txt > out.txt

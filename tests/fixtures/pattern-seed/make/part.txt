@@ -1,0 +1,6 @@
+http://example.org/T_2
+http://purl.obolibrary.org/obo/BFO_0000040
+http://example.org/T_1
+http://purl.obolibrary.org/obo/UBERON_0000955
+http://purl.obolibrary.org/obo/BFO_0000050
+http://purl.obolibrary.org/obo/UBERON_0002107

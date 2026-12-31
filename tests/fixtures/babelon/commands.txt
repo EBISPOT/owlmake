@@ -1,0 +1,11 @@
+parse units.xliff -o units.babelon.tsv
+parse namespace.xliff -o namespace.babelon.tsv
+parse synonyms.xliff --output synonyms.babelon.tsv
+statistics translated.babelon.tsv
+-vvv statistics empty.babelon.tsv
+-q translate translated.babelon.tsv -o again.babelon.tsv
+translate empty.babelon.tsv --model gpt-3.5 --update-existing False
+convert convert.babelon.tsv -t json -o convert.json
+-q convert convert.babelon.tsv --output-format owl -o convert.owl
+convert empty.babelon.tsv --output-format json
+convert empty.babelon.tsv -t owl --drop-unknown-columns true

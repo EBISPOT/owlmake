@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/prefixes#"
+     xml:base="http://example.org/prefixes"
+     xmlns:CL="http://purl.obolibrary.org/obo/CL_"
+     xmlns:dcterms="http://purl.org/dc/terms/"
+     xmlns:obda="https://w3id.org/obda/vocabulary#"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#">
+    <owl:Ontology rdf:about="http://example.org/prefixes">
+        <dcterms:license rdf:resource="http://example.org/license"/>
+    </owl:Ontology>
+    <owl:AnnotationProperty rdf:about="http://purl.org/dc/terms/license"/>
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CL_1">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/UBERON_1"/>
+        <rdfs:label>one</rdfs:label>
+    </owl:Class>
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/UBERON_1">
+        <rdfs:label>one too</rdfs:label>
+    </owl:Class>
+</rdf:RDF>

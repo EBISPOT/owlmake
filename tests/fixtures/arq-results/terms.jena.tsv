@@ -1,0 +1,16 @@
+?name	?long_column
+<http://x.org/a>	"two\nlines\tand \"quotes\" \\ back"
+<http://y.org/q>	""
+"x,y"	
+	"it's"
+	
+5	-05
++5.50	"5"^^<http://www.w3.org/2001/XMLSchema#decimal>
+1e3	true
+"7"^^<http://www.w3.org/2001/XMLSchema#int>	"2020-01-01"^^<http://www.w3.org/2001/XMLSchema#date>
+"abc"^^<http://www.w3.org/2001/XMLSchema#integer>	"z"^^<http://x.org/dt>
+"<&>é😀"	"\r\f"
+"plain"@en-GB	"tag"@zh-Hans-CN
+"x"@en-CA-x-ca	"x"@de-CH-1901
+"^^<not a type>"	"1^^<x>"@en
+"</b> a/b"	" 1–2"

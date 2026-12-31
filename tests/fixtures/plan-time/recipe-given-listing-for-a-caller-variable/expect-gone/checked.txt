@@ -1,0 +1,5 @@
+checked data/a.tsv loose
+first data/a.tsv
+checked data/a.tsv strict
+one by recipe:
+of one

@@ -6,6 +6,8 @@
 //! without loss, or a build that converts between formats silently drops axioms.
 //! This harness measures both and prints a parity report.
 
+mod scratch;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -238,7 +240,9 @@ fn functional_matches_turtle() {
 /// syntax and Turtle is what ROBOT 1.9.11 writes converting the same
 /// functional-syntax document, byte for byte: `tests/corpus/robot-1.9.11/` holds
 /// ROBOT's output for every document it converts (it cannot load `import`,
-/// `happy_person` and `swrl_individual`).
+/// `happy_person` and `swrl_individual`). The Manchester syntax of
+/// `gci_and_other_class_relations` has a section for each of the two axioms
+/// between expressions that have no name, which ROBOT leaves out.
 #[test]
 fn every_syntax_is_written_as_robot_writes_it() {
     let dir = Path::new(CORPUS).join("robot-1.9.11");
@@ -263,6 +267,13 @@ fn every_syntax_is_written_as_robot_writes_it() {
         let mut written = Vec::new();
         io::write_to(&mut model, &mut written, fmt).unwrap();
         compared += 1;
+        if name == "gci_and_other_class_relations" && fmt == Format::Manchester {
+            let pair = "    o:bearer_of some o:mononucleate,o:has_part some o:nucleus\n\n";
+            let sections = format!("DisjointClasses: \n{pair}EquivalentClasses: \n{pair}");
+            let text = String::from_utf8(written).unwrap();
+            assert!(text.contains(&sections), "{text}");
+            written = text.replace(&sections, "").into_bytes();
+        }
         if written != std::fs::read(path).unwrap() {
             fails.push(path.file_name().unwrap().to_string_lossy().to_string());
         }
@@ -274,15 +285,14 @@ fn every_syntax_is_written_as_robot_writes_it() {
     assert!(fails.is_empty(), "{} of {compared} differ from ROBOT 1.9.11: {}", fails.len(), fails.join(" "));
 }
 
-/// Manchester syntax keeps every axiom of an ontology but two kinds it has no
-/// place for — an annotation assertion on an IRI that names no entity, and an
-/// equivalence or disjointness between anonymous classes only — together with
-/// every axiom's annotations, every entity's annotation assertions and the
+/// Manchester syntax keeps every axiom of an ontology but the kind it has no
+/// place for, an annotation assertion on an IRI that names no entity, together
+/// with every axiom's annotations, every entity's annotation assertions and the
 /// ontology's IRI. Reading it back adds only declarations: each frame declares
 /// its entity.
 #[test]
 fn manchester_keeps_every_axiom_it_can_hold() {
-    use horned_owl::model::{AnnotationSubject, ClassExpression, Component};
+    use horned_owl::model::{AnnotationSubject, Component};
 
     let mut fails = Vec::new();
     for name in base_names() {
@@ -309,8 +319,6 @@ fn manchester_keeps_every_axiom_it_can_hold() {
             Component::AnnotationAssertion(a) => {
                 matches!(&a.subject, AnnotationSubject::IRI(i) if !entities.contains(&i.to_string()))
             }
-            Component::EquivalentClasses(x) => x.0.iter().all(|c| !matches!(c, ClassExpression::Class(_))),
-            Component::DisjointClasses(x) => x.0.iter().all(|c| !matches!(c, ClassExpression::Class(_))),
             _ => false,
         };
         let declaration = |c: &Component<horned_owl::model::RcStr>| {
@@ -486,7 +494,7 @@ fn rdfxml_reads_untyped_equivalent_class_subject() {
 /// `$(SUBSETCMD)` has no `annotate` step, so none of them gets an IRI.
 #[test]
 fn an_ontology_without_an_iri_writes_owl_elements_unprefixed() {
-    let dir = std::env::temp_dir().join(format!("om_noiri_{}", std::process::id()));
+    let dir = scratch::dir().join("noiri");
     std::fs::create_dir_all(&dir).unwrap();
     let obo = "http://purl.obolibrary.org/obo";
     let src = dir.join("noiri.ofn");

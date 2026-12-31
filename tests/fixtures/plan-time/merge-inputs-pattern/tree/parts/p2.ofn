@@ -1,0 +1,7 @@
+Prefix(:=<http://example.org/p2#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/p2.owl>
+Annotation(rdfs:comment "header p2")
+Declaration(Class(:Ap2))
+AnnotationAssertion(rdfs:label :Ap2 "p2")
+)

@@ -1,0 +1,55 @@
+format-version: 1.2
+ontology: single-operand
+
+[Term]
+id: X:1
+union_of: X:2
+
+[Term]
+id: X:3
+intersection_of: X:4
+intersection_of: X:4
+
+[Term]
+id: X:5
+union_of: X:6
+union_of: X:6
+
+[Term]
+id: X:7
+intersection_of: X:8 {source="a"}
+
+[Term]
+id: X:9
+intersection_of: X:10 {gci_filler="X:1", gci_relation="part_of"}
+
+[Term]
+id: X:11
+intersection_of: X:12
+relationship: part_of X:13
+is_a: X:12
+
+[Term]
+id: X:14
+intersection_of: X:14
+
+[Term]
+id: X:15
+intersection_of: part_of X:15 {source="b", cardinality="2"}
+
+[Typedef]
+id: part_of
+name: part of
+
+[Typedef]
+id: r1
+union_of: part_of
+
+[Typedef]
+id: r2
+intersection_of: part_of
+
+[Typedef]
+id: r3
+intersection_of: part_of
+intersection_of: r1

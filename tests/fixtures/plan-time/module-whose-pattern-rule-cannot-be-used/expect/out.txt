@@ -1,0 +1,4 @@
+module a
+Prefix(:=<http://x.org/b#>)
+Ontology(<http://x.org/b>)
+http://x.org/t

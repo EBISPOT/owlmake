@@ -1,0 +1,2 @@
+PREFIX : <http://ex/>
+SELECT ?g ?v { ?s :g ?g ; :v ?v } ORDER BY ?g

@@ -1,0 +1,145 @@
+{
+  "graphs" : [ {
+    "nodes" : [ {
+      "id" : "http://purl.obolibrary.org/obo/IAO_0100001",
+      "type" : "PROPERTY",
+      "lbl" : "term replaced by"
+    }, {
+      "id" : "http://www.geneontology.org/formats/oboInOwl#hasDbXref",
+      "type" : "PROPERTY",
+      "lbl" : "database_cross_reference"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/TINY_0000007",
+      "type" : "CLASS",
+      "lbl" : "wet arm"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/BFO_0000050",
+      "meta" : {
+        "xrefs" : [ {
+          "val" : "BFO:0000050"
+        } ],
+        "basicPropertyValues" : [ {
+          "pred" : "http://www.geneontology.org/formats/oboInOwl#shorthand",
+          "val" : "part_of"
+        } ]
+      },
+      "type" : "PROPERTY",
+      "lbl" : "part of"
+    }, {
+      "id" : "http://www.geneontology.org/formats/oboInOwl#shorthand",
+      "type" : "PROPERTY",
+      "lbl" : "shorthand"
+    }, {
+      "id" : "http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion",
+      "type" : "PROPERTY",
+      "lbl" : "has_obo_format_version"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/TINY_0000002",
+      "meta" : {
+        "synonyms" : [ {
+          "pred" : "hasBroadSynonym",
+          "val" : "appendage",
+          "xrefs" : [ "TINY:cur" ]
+        } ]
+      },
+      "type" : "CLASS",
+      "lbl" : "limb"
+    }, {
+      "id" : "http://www.geneontology.org/formats/oboInOwl#hasBroadSynonym",
+      "type" : "PROPERTY",
+      "lbl" : "has_broad_synonym"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/TINY_0000001",
+      "meta" : {
+        "definition" : {
+          "val" : "The whole.",
+          "xrefs" : [ "TINY:cur" ]
+        }
+      },
+      "type" : "CLASS",
+      "lbl" : "body"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/IAO_0000115",
+      "type" : "PROPERTY",
+      "lbl" : "definition"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/CHEBI_1",
+      "meta" : {
+        "xrefs" : [ {
+          "val" : "CAS:1"
+        } ]
+      },
+      "type" : "CLASS",
+      "lbl" : "water"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/TINY_0000004",
+      "type" : "CLASS",
+      "lbl" : "fore limb"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/TINY_0000003",
+      "meta" : {
+        "comments" : [ "In front." ]
+      },
+      "type" : "CLASS",
+      "lbl" : "fore part"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/TINY_0000006",
+      "meta" : {
+        "basicPropertyValues" : [ {
+          "pred" : "http://purl.obolibrary.org/obo/IAO_0100001",
+          "val" : "TINY:0000005"
+        } ],
+        "deprecated" : true
+      },
+      "type" : "CLASS",
+      "lbl" : "old arm"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/TINY_0000005",
+      "type" : "CLASS",
+      "lbl" : "arm"
+    } ],
+    "edges" : [ {
+      "sub" : "http://purl.obolibrary.org/obo/TINY_0000005",
+      "pred" : "http://purl.obolibrary.org/obo/BFO_0000050",
+      "obj" : "http://purl.obolibrary.org/obo/TINY_0000003"
+    }, {
+      "sub" : "http://purl.obolibrary.org/obo/TINY_0000005",
+      "pred" : "is_a",
+      "obj" : "http://purl.obolibrary.org/obo/TINY_0000004"
+    }, {
+      "sub" : "http://purl.obolibrary.org/obo/TINY_0000004",
+      "pred" : "is_a",
+      "obj" : "http://purl.obolibrary.org/obo/TINY_0000002"
+    }, {
+      "sub" : "http://purl.obolibrary.org/obo/TINY_0000002",
+      "pred" : "is_a",
+      "obj" : "http://purl.obolibrary.org/obo/TINY_0000001"
+    }, {
+      "sub" : "http://purl.obolibrary.org/obo/TINY_0000004",
+      "pred" : "http://purl.obolibrary.org/obo/BFO_0000050",
+      "obj" : "http://purl.obolibrary.org/obo/TINY_0000003"
+    }, {
+      "sub" : "http://purl.obolibrary.org/obo/TINY_0000007",
+      "pred" : "http://purl.obolibrary.org/obo/BFO_0000050",
+      "obj" : "http://purl.obolibrary.org/obo/CHEBI_1"
+    }, {
+      "sub" : "http://purl.obolibrary.org/obo/TINY_0000007",
+      "pred" : "is_a",
+      "obj" : "http://purl.obolibrary.org/obo/TINY_0000005"
+    } ],
+    "id" : "http://purl.obolibrary.org/obo/tiny.owl",
+    "meta" : {
+      "subsets" : [ ],
+      "xrefs" : [ ],
+      "basicPropertyValues" : [ {
+        "pred" : "http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion",
+        "val" : "1.2"
+      } ],
+      "version" : "http://purl.obolibrary.org/obo/tiny/releases/2020-01-02/tiny.owl"
+    },
+    "equivalentNodesSets" : [ ],
+    "logicalDefinitionAxioms" : [ ],
+    "domainRangeAxioms" : [ ],
+    "propertyChainAxioms" : [ ]
+  } ]
+}

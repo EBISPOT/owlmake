@@ -1,0 +1,10 @@
+Makefile
+folder.txt
+joined.txt
+k.in
+k.out
+order.txt
+parts/p.tsv
+parts/sub/s.tsv
+src/one.txt
+src/two.txt

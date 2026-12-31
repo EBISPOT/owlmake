@@ -1,0 +1,58 @@
+Prefix(:=<http://e.org/o#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/o>
+
+Declaration(Class(<http://e.org/A>))
+Declaration(Class(<http://e.org/B>))
+Declaration(Class(<http://e.org/C>))
+Declaration(Class(<http://e.org/D>))
+Declaration(Class(<http://e.org/that>))
+Declaration(ObjectProperty(<http://e.org/p>))
+Declaration(ObjectProperty(<http://e.org/q>))
+Declaration(DataProperty(<http://e.org/d>))
+Declaration(NamedIndividual(<http://e.org/i>))
+Declaration(AnnotationProperty(<http://e.org/note>))
+
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://e.org/A> (<http://e.org/A>)
+
+EquivalentClasses(<http://e.org/A> ObjectIntersectionOf(<http://e.org/B> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C>) ObjectHasSelf(ObjectInverseOf(<http://e.org/q>))))
+EquivalentClasses(<http://e.org/A> ObjectIntersectionOf(<http://e.org/C> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:integer xsd:minExclusive "3"^^xsd:integer))))
+SubClassOf(<http://e.org/A> <http://e.org/D>)
+SubClassOf(<http://e.org/A> ObjectIntersectionOf(ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/B>) ObjectSomeValuesFrom(<http://e.org/p> ObjectUnionOf(<http://e.org/C> <http://e.org/D>)) ObjectAllValuesFrom(<http://e.org/p> ObjectUnionOf(<http://e.org/B> ObjectUnionOf(<http://e.org/C> <http://e.org/D>)))))
+SubClassOf(Annotation(<http://e.org/note> "p onlysome [B, that]") <http://e.org/A> ObjectIntersectionOf(ObjectSomeValuesFrom(ObjectInverseOf(<http://e.org/p>) ObjectUnionOf(<http://e.org/B> ObjectIntersectionOf(<http://e.org/C> <http://e.org/D>))) ObjectAllValuesFrom(ObjectInverseOf(<http://e.org/p>) ObjectUnionOf(<http://e.org/B> ObjectIntersectionOf(<http://e.org/C> <http://e.org/D>)))))
+SubClassOf(<http://e.org/A> ObjectSomeValuesFrom(<http://e.org/q> ObjectIntersectionOf(<http://e.org/D> ObjectIntersectionOf(ObjectSomeValuesFrom(<http://e.org/p> ObjectIntersectionOf(ObjectSomeValuesFrom(<http://e.org/q> <http://e.org/B>) ObjectSomeValuesFrom(<http://e.org/q> <http://e.org/C>) ObjectAllValuesFrom(<http://e.org/q> ObjectUnionOf(<http://e.org/B> <http://e.org/C>)))) ObjectSomeValuesFrom(<http://e.org/p> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:integer xsd:minInclusive "5"^^xsd:integer xsd:maxExclusive "7"^^xsd:integer))) ObjectAllValuesFrom(<http://e.org/p> ObjectUnionOf(ObjectIntersectionOf(ObjectSomeValuesFrom(<http://e.org/q> <http://e.org/B>) ObjectSomeValuesFrom(<http://e.org/q> <http://e.org/C>) ObjectAllValuesFrom(<http://e.org/q> ObjectUnionOf(<http://e.org/B> <http://e.org/C>))) DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:integer xsd:minInclusive "5"^^xsd:integer xsd:maxExclusive "7"^^xsd:integer))))))))
+DisjointClasses(<http://e.org/A> ObjectIntersectionOf(ObjectComplementOf(<http://e.org/B>) DataAllValuesFrom(<http://e.org/d> xsd:integer)))
+
+# Class: <http://e.org/D> (<http://e.org/D>)
+
+SubClassOf(<http://e.org/D> ObjectIntersectionOf(<http://e.org/B> <http://e.org/C>))
+
+# Class: <http://e.org/that> (<http://e.org/that>)
+
+SubClassOf(<http://e.org/that> ObjectIntersectionOf(<http://e.org/B> <http://e.org/that>))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://e.org/i> (<http://e.org/i>)
+
+ClassAssertion(ObjectIntersectionOf(ObjectOneOf(<http://e.org/i>) ObjectHasSelf(<http://e.org/p>)) <http://e.org/i>)
+
+
+SubClassOf(ObjectIntersectionOf(ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/B>) ObjectAllValuesFrom(<http://e.org/p> <http://e.org/B>)) <http://e.org/A>)
+)

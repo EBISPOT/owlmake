@@ -1,0 +1,5 @@
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/empty>
+DifferentIndividuals(_:a _:b)
+DifferentIndividuals(Annotation(Annotation(rdfs:seeAlso _:a) rdfs:label _:n) _:x _:y _:z)
+)

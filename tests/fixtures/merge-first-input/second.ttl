@@ -1,0 +1,5 @@
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+<http://example.org/second.owl> a owl:Ontology ; owl:versionIRI <http://example.org/1/second.owl> ; rdfs:comment "the second's own" ; owl:imports <http://example.org/imp.owl> .
+ex:A a owl:Class ; rdfs:label "a" ; rdfs:subClassOf ex:I .

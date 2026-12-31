@@ -1,0 +1,30 @@
+Prefix(:=<http://example.org/collapse-once#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/collapse-once>
+
+Declaration(Class(:Leaf))
+Declaration(Class(:Lowest))
+Declaration(Class(:Top))
+
+
+############################
+#   Classes
+############################
+
+# Class: :Leaf (leaf)
+
+AnnotationAssertion(rdfs:label :Leaf "leaf")
+SubClassOf(:Leaf :Top)
+
+# Class: :Lowest (:Lowest)
+
+SubClassOf(:Lowest :Leaf)
+
+
+)

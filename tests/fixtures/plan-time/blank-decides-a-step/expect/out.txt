@@ -1,0 +1,4 @@
+the file part
+the file .txt
+is [yes ]
+[part ]

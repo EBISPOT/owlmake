@@ -1,0 +1,174 @@
+Prefix(:=<http://purl.obolibrary.org/obo/ex.owl#>)
+Prefix(EX:=<http://purl.obolibrary.org/obo/EX_>)
+Prefix(BFO:=<http://purl.obolibrary.org/obo/BFO_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(oboInOwl:=<http://www.geneontology.org/formats/oboInOwl#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/ex.owl>
+<http://purl.obolibrary.org/obo/ex/releases/2026-01-01/ex.owl>
+Annotation(rdfs:comment "terms for the commands of ROBOT's plugins")
+Annotation(rdfs:comment "again")
+
+Declaration(Class(obo:EX_0000001))
+Declaration(Class(obo:EX_0000002))
+Declaration(Class(obo:EX_0000003))
+Declaration(Class(obo:EX_0000004))
+Declaration(Class(obo:EX_0000005))
+Declaration(Class(obo:EX_0000006))
+Declaration(Class(obo:EX_0000007))
+Declaration(Class(obo:EX_0000008))
+Declaration(Class(obo:EX_0000009))
+Declaration(Class(obo:EX_0000010))
+Declaration(Class(obo:EX_0000011))
+Declaration(Class(obo:EX_0000050))
+Declaration(ObjectProperty(obo:BFO_0000050))
+Declaration(ObjectProperty(obo:EX_adjacent_to))
+Declaration(DataProperty(obo:EX_weight))
+Declaration(NamedIndividual(obo:EX_other_specimen))
+Declaration(NamedIndividual(obo:EX_specimen))
+Declaration(AnnotationProperty(obo:EX_seen_with))
+Declaration(AnnotationProperty(obo:EX_slim))
+Declaration(AnnotationProperty(obo:IAO_0000115))
+Declaration(AnnotationProperty(obo:IAO_0000233))
+Declaration(AnnotationProperty(obo:IAO_0100001))
+Declaration(AnnotationProperty(oboInOwl:hasBroadSynonym))
+Declaration(AnnotationProperty(oboInOwl:hasDbXref))
+Declaration(AnnotationProperty(oboInOwl:hasExactSynonym))
+Declaration(AnnotationProperty(oboInOwl:hasNarrowSynonym))
+Declaration(AnnotationProperty(oboInOwl:hasRelatedSynonym))
+Declaration(AnnotationProperty(oboInOwl:inSubset))
+Declaration(AnnotationProperty(oboInOwl:shorthand))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: obo:EX_seen_with (seen with)
+
+AnnotationAssertion(rdfs:label obo:EX_seen_with "seen with")
+
+
+############################
+#   Object Properties
+############################
+
+# Object Property: obo:BFO_0000050 (part of)
+
+AnnotationAssertion(oboInOwl:shorthand obo:BFO_0000050 "part_of")
+AnnotationAssertion(rdfs:label obo:BFO_0000050 "part of")
+
+# Object Property: obo:EX_adjacent_to (adjacent to)
+
+AnnotationAssertion(rdfs:label obo:EX_adjacent_to "adjacent to")
+SubObjectPropertyOf(obo:EX_adjacent_to obo:BFO_0000050)
+ObjectPropertyDomain(obo:EX_adjacent_to obo:EX_0000001)
+ObjectPropertyRange(obo:EX_adjacent_to obo:EX_0000003)
+
+
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:EX_0000001 (organ)
+
+AnnotationAssertion(Annotation(oboInOwl:hasDbXref "ref:1") obo:IAO_0000115 obo:EX_0000001 "A part with a function.")
+AnnotationAssertion(oboInOwl:hasBroadSynonym obo:EX_0000001 "body part")
+AnnotationAssertion(Annotation(oboInOwl:hasDbXref "ref:2") oboInOwl:hasExactSynonym obo:EX_0000001 "viscus")
+AnnotationAssertion(oboInOwl:hasNarrowSynonym obo:EX_0000001 "inner organ")
+AnnotationAssertion(oboInOwl:hasRelatedSynonym obo:EX_0000001 "tissue mass")
+AnnotationAssertion(oboInOwl:inSubset obo:EX_0000001 obo:EX_slim)
+AnnotationAssertion(rdfs:comment obo:EX_0000001 "The root of the organs.")
+AnnotationAssertion(rdfs:label obo:EX_0000001 "organ")
+
+# Class: obo:EX_0000002 (paired organ)
+
+AnnotationAssertion(obo:IAO_0000115 obo:EX_0000002 "An organ of which there are two."@en)
+AnnotationAssertion(obo:IAO_0000115 obo:EX_0000002 "Un organe double."@fr)
+AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000002 "double organ")
+AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000002 "double organ"@en)
+AnnotationAssertion(rdfs:label obo:EX_0000002 "organe pair"@fr)
+AnnotationAssertion(rdfs:label obo:EX_0000002 "paired organ"@en)
+SubClassOf(obo:EX_0000002 obo:EX_0000001)
+
+# Class: obo:EX_0000003 (nephros)
+
+AnnotationAssertion(obo:EX_seen_with obo:EX_0000003 obo:EX_0000005)
+AnnotationAssertion(oboInOwl:hasDbXref obo:EX_0000003 "XX:3")
+AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000003 "reins")
+AnnotationAssertion(rdfs:label obo:EX_0000003 "nephros")
+AnnotationAssertion(rdfs:seeAlso obo:EX_0000003 obo:EX_0000004)
+SubClassOf(Annotation(oboInOwl:hasDbXref "ref:3") obo:EX_0000003 obo:EX_0000002)
+SubClassOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+DisjointClasses(obo:EX_0000003 obo:EX_0000008)
+
+# Class: obo:EX_0000004 (left kidney)
+
+AnnotationAssertion(obo:IAO_0000233 obo:EX_0000004 "https://example.org/issues/4"^^xsd:anyURI)
+AnnotationAssertion(rdfs:label obo:EX_0000004 "left kidney")
+EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)))
+SubClassOf(obo:EX_0000004 obo:EX_0000003)
+
+# Class: obo:EX_0000005 (body)
+
+AnnotationAssertion(rdfs:label obo:EX_0000005 "body")
+
+# Class: obo:EX_0000006 (left half)
+
+AnnotationAssertion(rdfs:label obo:EX_0000006 "left half")
+SubClassOf(obo:EX_0000006 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+
+# Class: obo:EX_0000007 (obsolete gland)
+
+AnnotationAssertion(obo:IAO_0100001 obo:EX_0000007 obo:EX_0000001)
+AnnotationAssertion(rdfs:label obo:EX_0000007 "obsolete gland")
+AnnotationAssertion(owl:deprecated obo:EX_0000007 "true"^^xsd:boolean)
+
+# Class: obo:EX_0000008 (ureter)
+
+AnnotationAssertion(rdfs:label obo:EX_0000008 "ureter")
+SubClassOf(obo:EX_0000008 obo:EX_0000001)
+SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:BFO_0000050 ObjectUnionOf(obo:EX_0000003 obo:EX_0000005)))
+SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000003))
+
+# Class: obo:EX_0000009 (twin)
+
+AnnotationAssertion(rdfs:label obo:EX_0000009 "twin")
+DisjointUnion(obo:EX_0000009 obo:EX_0000003 obo:EX_0000008)
+
+# Class: obo:EX_0000010 (twin)
+
+AnnotationAssertion(rdfs:label obo:EX_0000010 "twin")
+SubClassOf(obo:EX_0000010 obo:EX_0000007)
+
+# Class: obo:EX_0000011 (it's "quoted" \ here)
+
+AnnotationAssertion(rdfs:label obo:EX_0000011 "it's \"quoted\" \\ here")
+
+# Class: obo:EX_0000050 (nephron)
+
+AnnotationAssertion(rdfs:label obo:EX_0000050 "nephron")
+SubClassOf(obo:EX_0000050 obo:EX_0000003)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: obo:EX_specimen (specimen)
+
+AnnotationAssertion(rdfs:label obo:EX_specimen "specimen")
+ClassAssertion(obo:EX_0000003 obo:EX_specimen)
+ObjectPropertyAssertion(obo:EX_adjacent_to obo:EX_specimen obo:EX_other_specimen)
+DataPropertyAssertion(obo:EX_weight obo:EX_specimen "3"^^xsd:integer)
+
+
+SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)) obo:EX_0000009)
+SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000007)) obo:EX_0000009)
+)

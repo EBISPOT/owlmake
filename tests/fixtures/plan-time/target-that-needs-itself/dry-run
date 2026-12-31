@@ -1,0 +1,9 @@
+exit 0
+echo "a.part from [seed.txt] [seed.txt] []" > a.part
+echo "b.part from [a.part seed.txt] [a.part] []" > b.part
+echo "explicit.txt from [seed.txt] [seed.txt] []" > explicit.txt
+echo "listed.txt from [seed.txt] [seed.txt] [a.part]" > listed.txt
+echo "chosen.mid from [chosen.src]" > chosen.mid
+echo "chosen.whole from [chosen.mid]" > chosen.whole
+echo "asked.later after `cat seed.txt`" > asked.later
+rm chosen.mid

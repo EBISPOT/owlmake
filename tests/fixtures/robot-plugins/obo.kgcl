@@ -1,0 +1,5 @@
+rename EX:0000003 from 'kidney' to 'nephros'
+obsolete EX:0000002
+create class EX:0000020 'liver'
+create edge EX:0000020 rdfs:subClassOf EX:0000001
+rename EX:0000099 from 'nothing' to 'something'

@@ -1,0 +1,9 @@
+t1.tsv	merge -i a.ofn export -i b.ofn --header ID --export t1.tsv
+t2.tsv	merge -i a.ofn report -i b.ofn --fail-on none -o t2.tsv
+t3.tsv	merge -i a.ofn measure -i b.ofn -o t3.tsv
+t4.txt	merge -i a.ofn validate-profile --profile EL -i b.ofn -o t4.txt
+t5.tsv	merge -i a.ofn -o t5.x.ofn export -i a.ofn --header ID --export t5.tsv
+t6.tsv	merge -i a.ofn export -I http://x.org/nosuch.owl --header ID --export t6.tsv
+t7.tsv	merge -i a.ofn measure -I http://x.org/nosuch.owl -o t7.tsv
+t8.ofn	merge -i a.ofn annotate -I http://x.org/nosuch.owl -a rdfs:comment x -o t8.ofn
+t9.ofn	merge -i a.ofn merge -i b.ofn -o t9.ofn

@@ -1,0 +1,4 @@
+exit 0
+echo a.txt > a.txt
+cp a.txt out.txt
+if [ a = a ]; then echo "first" >> out.txt; fi

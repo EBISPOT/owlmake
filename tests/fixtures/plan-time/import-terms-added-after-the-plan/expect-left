@@ -1,0 +1,4 @@
+Makefile
+imports/hp_import.owl
+imports/hp_terms.txt
+out.txt

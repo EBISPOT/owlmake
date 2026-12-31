@@ -1,0 +1,81 @@
+@prefix :      <http://example.org/r#> .
+@prefix owl:   <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+
+:C14    rdfs:seeAlso  :C7 ;
+        :kind         "labelled" .
+
+:C7     rdfs:seeAlso  :C3 ;
+        :kind         "labelled" .
+
+:C23    rdfs:seeAlso  :C11 , :C21 ;
+        :kind         "labelled" .
+
+:C29    rdfs:seeAlso  :C14 , :C21 ;
+        :kind         "labelled" .
+
+:C13    rdfs:seeAlso  :C6 ;
+        :kind         "labelled" .
+
+:C19    rdfs:seeAlso  :C9 ;
+        :kind         "labelled" .
+
+:C22    rdfs:seeAlso  :C11 ;
+        :kind         "labelled" .
+
+:C28    rdfs:seeAlso  :C14 ;
+        :kind         "labelled" .
+
+:C12    rdfs:seeAlso  :C6 ;
+        :kind         "labelled" .
+
+:C18    rdfs:seeAlso  :C9 ;
+        :kind         "labelled" .
+
+:C5     rdfs:seeAlso  :C2 , :C21 ;
+        :kind         "labelled" .
+
+:C21    rdfs:seeAlso  :C10 ;
+        :kind         "labelled" .
+
+:C30    rdfs:seeAlso  :C15 ;
+        :kind         "labelled" .
+
+:C4     rdfs:seeAlso  :C2 ;
+        :kind         "labelled" .
+
+:C11    rdfs:seeAlso  :C21 , :C5 ;
+        :kind         "labelled" .
+
+:C17    rdfs:seeAlso  :C21 , :C8 ;
+        :kind         "labelled" .
+
+:C26    rdfs:seeAlso  :C13 ;
+        :kind         "labelled" .
+
+:C16    rdfs:seeAlso  :C8 ;
+        :kind         "labelled" .
+
+:C10    rdfs:seeAlso  :C5 ;
+        :kind         "labelled" .
+
+:C3     rdfs:seeAlso  :C1 ;
+        :kind         "labelled" .
+
+:C9     rdfs:seeAlso  :C4 ;
+        :kind         "labelled" .
+
+:C25    rdfs:seeAlso  :C12 ;
+        :kind         "labelled" .
+
+:C15    rdfs:seeAlso  :C7 ;
+        :kind         "labelled" .
+
+:C2     rdfs:seeAlso  :C1 ;
+        :kind         "labelled" .
+
+:C8     rdfs:seeAlso  :C4 ;
+        :kind         "labelled" .
+
+:C24    rdfs:seeAlso  :C12 ;
+        :kind         "labelled" .

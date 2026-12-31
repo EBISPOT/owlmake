@@ -1,0 +1,2 @@
+OWL 2 Full Profile Report: Ontology and imports closure NOT in profile. The following violations are present:
+Literal lexical value not in lexical space: "-1"^^xsd:nonNegativeInteger [DLSafeRule(Body(ClassAtom(<http://e.org/E> Variable(<http://e.org/x>)) ObjectPropertyAtom(<http://e.org/q> Variable(<http://e.org/x>) <http://e.org/i>)) Head(DataPropertyAtom(<http://e.org/d> Variable(<http://e.org/x>) "-1"^^xsd:nonNegativeInteger))) in OntologyID(OntologyIRI(<http://e.org/t17.owl>) VersionIRI(<null>))]

@@ -1,0 +1,15 @@
+pattern_name: located
+classes:
+  disease: MONDO:0000001
+  anatomical entity: UBERON:0000001
+relations:
+  disease has location: RO:0004026
+vars:
+  disease: "'disease'"
+  location: "'anatomical entity'"
+name:
+  text: '%s of %s'
+  vars: [disease, location]
+equivalentTo:
+  text: "%s and 'disease has location' some %s"
+  vars: [disease, location]

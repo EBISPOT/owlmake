@@ -1,0 +1,3 @@
+state	path	odk_size	om_size	odk_sha256	om_sha256
+same	src/ontology/hp-edit.owl			a3a1159c72f82993f1666d5ba2f16e9d367b49cdb69cfd2dea714cd4c7548fc7	a3a1159c72f82993f1666d5ba2f16e9d367b49cdb69cfd2dea714cd4c7548fc7
+same	src/ontology/tmp/hp			04c1c57fa8b92645a30de26f4ff46467c56ed12e977cfb8b459e37d7bda9d2c4	04c1c57fa8b92645a30de26f4ff46467c56ed12e977cfb8b459e37d7bda9d2c4

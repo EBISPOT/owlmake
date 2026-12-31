@@ -1,0 +1,2582 @@
+name	KnowledgeGraph	biolink:KnowledgeGraph
+name	Node	biolink:Node
+name	Edge	biolink:Edge
+name	knowledge graph	biolink:KnowledgeGraph
+name	mapping collection	biolink:MappingCollection
+name	predicate mapping	biolink:PredicateMapping
+name	ontology class	biolink:OntologyClass
+name	annotation	biolink:Annotation
+name	quantity value	biolink:QuantityValue
+name	attribute	biolink:Attribute
+name	chemical role	biolink:ChemicalRole
+name	biological sex	biolink:BiologicalSex
+name	phenotypic sex	biolink:PhenotypicSex
+name	genotypic sex	biolink:GenotypicSex
+name	severity value	biolink:SeverityValue
+name	relationship quantifier	biolink:RelationshipQuantifier
+name	sensitivity quantifier	biolink:SensitivityQuantifier
+name	specificity quantifier	biolink:SpecificityQuantifier
+name	pathognomonicity quantifier	biolink:PathognomonicityQuantifier
+name	frequency quantifier	biolink:FrequencyQuantifier
+name	chemical or drug or treatment	biolink:ChemicalOrDrugOrTreatment
+name	entity	biolink:Entity
+name	named thing	biolink:NamedThing
+name	relationship type	biolink:RelationshipType
+name	taxonomic rank	biolink:TaxonomicRank
+name	organism taxon	biolink:OrganismTaxon
+name	event	biolink:Event
+name	administrative entity	biolink:AdministrativeEntity
+name	study result	biolink:StudyResult
+name	concept count analysis result	biolink:ConceptCountAnalysisResult
+name	observed expected frequency analysis result	biolink:ObservedExpectedFrequencyAnalysisResult
+name	relative frequency analysis result	biolink:RelativeFrequencyAnalysisResult
+name	chi squared analysis result	biolink:ChiSquaredAnalysisResult
+name	log odds analysis result	biolink:LogOddsAnalysisResult
+name	text mining study result	biolink:TextMiningStudyResult
+name	icees study result	biolink:IceesStudyResult
+name	protein ligand assay result	biolink:ProteinLigandAssayResult
+name	study	biolink:Study
+name	study variable	biolink:StudyVariable
+name	common data element	biolink:CommonDataElement
+name	agent	biolink:Agent
+name	information content entity	biolink:InformationContentEntity
+name	dataset	biolink:Dataset
+name	dataset distribution	biolink:DatasetDistribution
+name	dataset version	biolink:DatasetVersion
+name	dataset summary	biolink:DatasetSummary
+name	confidence level	biolink:ConfidenceLevel
+name	evidence type	biolink:EvidenceType
+name	evidence	biolink:Evidence
+name	publication	biolink:Publication
+name	book	biolink:Book
+name	book chapter	biolink:BookChapter
+name	serial	biolink:Serial
+name	article	biolink:Article
+name	journal article	biolink:JournalArticle
+name	patent	biolink:Patent
+name	web page	biolink:WebPage
+name	preprint publication	biolink:PreprintPublication
+name	drug label	biolink:DrugLabel
+name	retrieval source	biolink:RetrievalSource
+name	physical essence or occurrent	biolink:PhysicalEssenceOrOccurrent
+name	physical essence	biolink:PhysicalEssence
+name	physical entity	biolink:PhysicalEntity
+name	occurrent	biolink:Occurrent
+name	activity and behavior	biolink:ActivityAndBehavior
+name	activity	biolink:Activity
+name	procedure	biolink:Procedure
+name	phenomenon	biolink:Phenomenon
+name	device	biolink:Device
+name	diagnostic aid	biolink:DiagnosticAid
+name	study population	biolink:StudyPopulation
+name	subject of investigation	biolink:SubjectOfInvestigation
+name	material sample	biolink:MaterialSample
+name	planetary entity	biolink:PlanetaryEntity
+name	environmental process	biolink:EnvironmentalProcess
+name	environmental feature	biolink:EnvironmentalFeature
+name	geographic location	biolink:GeographicLocation
+name	geographic location at time	biolink:GeographicLocationAtTime
+name	thing with taxon	biolink:ThingWithTaxon
+name	biological entity	biolink:BiologicalEntity
+name	genomic entity	biolink:GenomicEntity
+name	epigenomic entity	biolink:EpigenomicEntity
+name	molecular entity	biolink:MolecularEntity
+name	chemical entity	biolink:ChemicalEntity
+name	small molecule	biolink:SmallMolecule
+name	chemical mixture	biolink:ChemicalMixture
+name	nucleic acid entity	biolink:NucleicAcidEntity
+name	regulatory region	biolink:RegulatoryRegion
+name	accessible dna region	biolink:AccessibleDnaRegion
+name	transcription factor binding site	biolink:TranscriptionFactorBindingSite
+name	molecular mixture	biolink:MolecularMixture
+name	complex molecular mixture	biolink:ComplexMolecularMixture
+name	biological process or activity	biolink:BiologicalProcessOrActivity
+name	molecular activity	biolink:MolecularActivity
+name	biological process	biolink:BiologicalProcess
+name	pathway	biolink:Pathway
+name	physiological process	biolink:PhysiologicalProcess
+name	behavior	biolink:Behavior
+name	processed material	biolink:ProcessedMaterial
+name	drug	biolink:Drug
+name	environmental food contaminant	biolink:EnvironmentalFoodContaminant
+name	food additive	biolink:FoodAdditive
+name	food	biolink:Food
+name	organism attribute	biolink:OrganismAttribute
+name	phenotypic quality	biolink:PhenotypicQuality
+name	genetic inheritance	biolink:GeneticInheritance
+name	organismal entity	biolink:OrganismalEntity
+name	bacterium	biolink:Bacterium
+name	virus	biolink:Virus
+name	cellular organism	biolink:CellularOrganism
+name	mammal	biolink:Mammal
+name	human	biolink:Human
+name	plant	biolink:Plant
+name	invertebrate	biolink:Invertebrate
+name	vertebrate	biolink:Vertebrate
+name	fungus	biolink:Fungus
+name	life stage	biolink:LifeStage
+name	individual organism	biolink:IndividualOrganism
+name	population of individual organisms	biolink:PopulationOfIndividualOrganisms
+name	disease or phenotypic feature	biolink:DiseaseOrPhenotypicFeature
+name	disease	biolink:Disease
+name	phenotypic feature	biolink:PhenotypicFeature
+name	behavioral feature	biolink:BehavioralFeature
+name	anatomical entity	biolink:AnatomicalEntity
+name	cellular component	biolink:CellularComponent
+name	cell	biolink:Cell
+name	cell line	biolink:CellLine
+name	gross anatomical structure	biolink:GrossAnatomicalStructure
+name	chemical entity or gene or gene product	biolink:ChemicalEntityOrGeneOrGeneProduct
+name	chemical entity or protein or polypeptide	biolink:ChemicalEntityOrProteinOrPolypeptide
+name	macromolecular machine mixin	biolink:MacromolecularMachineMixin
+name	gene or gene product	biolink:GeneOrGeneProduct
+name	gene or gene product or gene family	biolink:GeneOrGeneProductOrGeneFamily
+name	gene	biolink:Gene
+name	gene product mixin	biolink:GeneProductMixin
+name	gene product isoform mixin	biolink:GeneProductIsoformMixin
+name	macromolecular complex	biolink:MacromolecularComplex
+name	nucleosome modification	biolink:NucleosomeModification
+name	genome	biolink:Genome
+name	exon	biolink:Exon
+name	transcript	biolink:Transcript
+name	coding sequence	biolink:CodingSequence
+name	polypeptide	biolink:Polypeptide
+name	protein	biolink:Protein
+name	protein isoform	biolink:ProteinIsoform
+name	protein domain	biolink:ProteinDomain
+name	posttranslational modification	biolink:PosttranslationalModification
+name	protein family	biolink:ProteinFamily
+name	nucleic acid sequence motif	biolink:NucleicAcidSequenceMotif
+name	RNA product	biolink:RNAProduct
+name	RNA product isoform	biolink:RNAProductIsoform
+name	noncoding RNA product	biolink:Noncoding_rNAProduct
+name	microRNA	biolink:MicroRNA
+name	siRNA	biolink:SiRNA
+name	gene grouping mixin	biolink:GeneGroupingMixin
+name	gene family	biolink:GeneFamily
+name	zygosity	biolink:Zygosity
+name	genotype	biolink:Genotype
+name	haplotype	biolink:Haplotype
+name	sequence variant	biolink:SequenceVariant
+name	snv	biolink:Snv
+name	reagent targeted gene	biolink:ReagentTargetedGene
+name	clinical attribute	biolink:ClinicalAttribute
+name	clinical measurement	biolink:ClinicalMeasurement
+name	clinical modifier	biolink:ClinicalModifier
+name	clinical course	biolink:ClinicalCourse
+name	onset	biolink:Onset
+name	clinical entity	biolink:ClinicalEntity
+name	clinical trial	biolink:ClinicalTrial
+name	clinical intervention	biolink:ClinicalIntervention
+name	clinical finding	biolink:ClinicalFinding
+name	hospitalization	biolink:Hospitalization
+name	socioeconomic attribute	biolink:SocioeconomicAttribute
+name	case	biolink:Case
+name	cohort	biolink:Cohort
+name	exposure event	biolink:ExposureEvent
+name	genomic background exposure	biolink:GenomicBackgroundExposure
+name	pathological entity mixin	biolink:PathologicalEntityMixin
+name	pathological process	biolink:PathologicalProcess
+name	pathological process exposure	biolink:PathologicalProcessExposure
+name	pathological anatomical structure	biolink:PathologicalAnatomicalStructure
+name	pathological anatomical exposure	biolink:PathologicalAnatomicalExposure
+name	disease or phenotypic feature exposure	biolink:DiseaseOrPhenotypicFeatureExposure
+name	chemical exposure	biolink:ChemicalExposure
+name	complex chemical exposure	biolink:ComplexChemicalExposure
+name	drug exposure	biolink:DrugExposure
+name	drug to gene interaction exposure	biolink:DrugToGeneInteractionExposure
+name	treatment	biolink:Treatment
+name	biotic exposure	biolink:BioticExposure
+name	geographic exposure	biolink:GeographicExposure
+name	environmental exposure	biolink:EnvironmentalExposure
+name	behavioral exposure	biolink:BehavioralExposure
+name	socioeconomic exposure	biolink:SocioeconomicExposure
+name	outcome	biolink:Outcome
+name	pathological process outcome	biolink:PathologicalProcessOutcome
+name	pathological anatomical outcome	biolink:PathologicalAnatomicalOutcome
+name	disease or phenotypic feature outcome	biolink:DiseaseOrPhenotypicFeatureOutcome
+name	behavioral outcome	biolink:BehavioralOutcome
+name	hospitalization outcome	biolink:HospitalizationOutcome
+name	mortality outcome	biolink:MortalityOutcome
+name	epidemiological outcome	biolink:EpidemiologicalOutcome
+name	socioeconomic outcome	biolink:SocioeconomicOutcome
+name	association	biolink:Association
+name	disease associated with response to chemical entity association	biolink:DiseaseAssociatedWithResponseToChemicalEntityAssociation
+name	chemical entity assesses named thing association	biolink:ChemicalEntityAssessesNamedThingAssociation
+name	contributor association	biolink:ContributorAssociation
+name	genotype to genotype part association	biolink:GenotypeToGenotypePartAssociation
+name	genotype to gene association	biolink:GenotypeToGeneAssociation
+name	genotype to variant association	biolink:GenotypeToVariantAssociation
+name	gene to gene association	biolink:GeneToGeneAssociation
+name	gene to gene homology association	biolink:GeneToGeneHomologyAssociation
+name	gene to gene family association	biolink:GeneToGeneFamilyAssociation
+name	gene family to gene or gene product or gene family association	biolink:GeneFamilyToGeneOrGeneProductOrGeneFamilyAssociation
+name	gene or gene product or gene family to biological process or activity association	biolink:GeneOrGeneProductOrGeneFamilyToBiologicalProcessOrActivityAssociation
+name	biological process or activity to gene or gene product or gene family association	biolink:BiologicalProcessOrActivityToGeneOrGeneProductOrGeneFamilyAssociation
+name	biological process or activity to biological process or activity association	biolink:BiologicalProcessOrActivityToBiologicalProcessOrActivityAssociation
+name	gene expression mixin	biolink:GeneExpressionMixin
+name	gene to gene coexpression association	biolink:GeneToGeneCoexpressionAssociation
+name	pairwise gene to gene interaction	biolink:PairwiseGeneToGeneInteraction
+name	pairwise molecular interaction	biolink:PairwiseMolecularInteraction
+name	cell line to entity association mixin	biolink:CellLineToEntityAssociationMixin
+name	cell line to disease or phenotypic feature association	biolink:CellLineToDiseaseOrPhenotypicFeatureAssociation
+name	chemical entity to entity association mixin	biolink:ChemicalEntityToEntityAssociationMixin
+name	drug to entity association mixin	biolink:DrugToEntityAssociationMixin
+name	chemical to entity association mixin	biolink:ChemicalToEntityAssociationMixin
+name	case to entity association mixin	biolink:CaseToEntityAssociationMixin
+name	chemical entity to chemical entity association	biolink:ChemicalEntityToChemicalEntityAssociation
+name	reaction to participant association	biolink:ReactionToParticipantAssociation
+name	reaction to catalyst association	biolink:ReactionToCatalystAssociation
+name	chemical entity to chemical derivation association	biolink:ChemicalEntityToChemicalDerivationAssociation
+name	chemical entity to disease or phenotypic feature association	biolink:ChemicalEntityToDiseaseOrPhenotypicFeatureAssociation
+name	chemical or drug or treatment to disease or phenotypic feature association	biolink:ChemicalOrDrugOrTreatmentToDiseaseOrPhenotypicFeatureAssociation
+name	chemical or drug or treatment adverse event association	biolink:ChemicalOrDrugOrTreatmentAdverseEventAssociation
+name	chemical or drug or treatment side effect association	biolink:ChemicalOrDrugOrTreatmentSideEffectAssociation
+name	gene to pathway association	biolink:GeneToPathwayAssociation
+name	molecular activity to pathway association	biolink:MolecularActivityToPathwayAssociation
+name	chemical entity to pathway association	biolink:ChemicalEntityToPathwayAssociation
+name	chemical entity to biological process association	biolink:ChemicalEntityToBiologicalProcessAssociation
+name	named thing associated with likelihood of named thing association	biolink:NamedThingAssociatedWithLikelihoodOfNamedThingAssociation
+name	chemical gene interaction association	biolink:ChemicalGeneInteractionAssociation
+name	macromolecular machine has substrate association	biolink:MacromolecularMachineHasSubstrateAssociation
+name	gene regulates gene association	biolink:GeneRegulatesGeneAssociation
+name	process regulates process association	biolink:ProcessRegulatesProcessAssociation
+name	chemical affects biological entity association	biolink:ChemicalAffectsBiologicalEntityAssociation
+name	chemical affects gene association	biolink:ChemicalAffectsGeneAssociation
+name	chemical gene sensitivity association	biolink:ChemicalGeneSensitivityAssociation
+name	gene affects chemical association	biolink:GeneAffectsChemicalAssociation
+name	drug to gene association	biolink:DrugToGeneAssociation
+name	material sample to entity association mixin	biolink:MaterialSampleToEntityAssociationMixin
+name	material sample derivation association	biolink:MaterialSampleDerivationAssociation
+name	material sample to disease or phenotypic feature association	biolink:MaterialSampleToDiseaseOrPhenotypicFeatureAssociation
+name	disease to entity association mixin	biolink:DiseaseToEntityAssociationMixin
+name	entity to exposure event association mixin	biolink:EntityToExposureEventAssociationMixin
+name	disease to exposure event association	biolink:DiseaseToExposureEventAssociation
+name	entity to outcome association mixin	biolink:EntityToOutcomeAssociationMixin
+name	exposure event to outcome association	biolink:ExposureEventToOutcomeAssociation
+name	frequency qualifier mixin	biolink:FrequencyQualifierMixin
+name	entity to feature or disease qualifiers mixin	biolink:EntityToFeatureOrDiseaseQualifiersMixin
+name	entity to feature or variant qualifiers mixin	biolink:EntityToFeatureOrVariantQualifiersMixin
+name	entity to feature or gene qualifiers mixin	biolink:EntityToFeatureOrGeneQualifiersMixin
+name	feature or disease qualifiers to entity mixin	biolink:FeatureOrDiseaseQualifiersToEntityMixin
+name	entity to phenotypic feature association mixin	biolink:EntityToPhenotypicFeatureAssociationMixin
+name	phenotypic feature to entity association mixin	biolink:PhenotypicFeatureToEntityAssociationMixin
+name	phenotypic feature to phenotypic feature association	biolink:PhenotypicFeatureToPhenotypicFeatureAssociation
+name	information content entity to named thing association	biolink:InformationContentEntityToNamedThingAssociation
+name	entity to disease association mixin	biolink:EntityToDiseaseAssociationMixin
+name	disease or phenotypic feature to entity association mixin	biolink:DiseaseOrPhenotypicFeatureToEntityAssociationMixin
+name	disease or phenotypic feature to location association	biolink:DiseaseOrPhenotypicFeatureToLocationAssociation
+name	disease or phenotypic feature to genetic inheritance association	biolink:DiseaseOrPhenotypicFeatureToGeneticInheritanceAssociation
+name	entity to disease or phenotypic feature association mixin	biolink:EntityToDiseaseOrPhenotypicFeatureAssociationMixin
+name	genotype to entity association mixin	biolink:GenotypeToEntityAssociationMixin
+name	genotype to phenotypic feature association	biolink:GenotypeToPhenotypicFeatureAssociation
+name	exposure event to phenotypic feature association	biolink:ExposureEventToPhenotypicFeatureAssociation
+name	disease to phenotypic feature association	biolink:DiseaseToPhenotypicFeatureAssociation
+name	disease to disease association	biolink:DiseaseToDiseaseAssociation
+name	case to phenotypic feature association	biolink:CaseToPhenotypicFeatureAssociation
+name	case to disease association	biolink:CaseToDiseaseAssociation
+name	case to variant association	biolink:CaseToVariantAssociation
+name	case to gene association	biolink:CaseToGeneAssociation
+name	behavior to behavioral feature association	biolink:BehaviorToBehavioralFeatureAssociation
+name	gene to entity association mixin	biolink:GeneToEntityAssociationMixin
+name	variant to entity association mixin	biolink:VariantToEntityAssociationMixin
+name	gene to phenotypic feature association	biolink:GeneToPhenotypicFeatureAssociation
+name	gene to disease association	biolink:GeneToDiseaseAssociation
+name	causal gene to disease association	biolink:CausalGeneToDiseaseAssociation
+name	correlated gene to disease association	biolink:CorrelatedGeneToDiseaseAssociation
+name	druggable gene to disease association	biolink:DruggableGeneToDiseaseAssociation
+name	phenotypic feature to disease association	biolink:PhenotypicFeatureToDiseaseAssociation
+name	variant to gene association	biolink:VariantToGeneAssociation
+name	variant to gene expression association	biolink:VariantToGeneExpressionAssociation
+name	variant to population association	biolink:VariantToPopulationAssociation
+name	population to population association	biolink:PopulationToPopulationAssociation
+name	variant to phenotypic feature association	biolink:VariantToPhenotypicFeatureAssociation
+name	variant to disease association	biolink:VariantToDiseaseAssociation
+name	genotype to disease association	biolink:GenotypeToDiseaseAssociation
+name	model to disease association mixin	biolink:ModelToDiseaseAssociationMixin
+name	gene as a model of disease association	biolink:GeneAsAModelOfDiseaseAssociation
+name	variant as a model of disease association	biolink:VariantAsAModelOfDiseaseAssociation
+name	genotype as a model of disease association	biolink:GenotypeAsAModelOfDiseaseAssociation
+name	cell line as a model of disease association	biolink:CellLineAsAModelOfDiseaseAssociation
+name	organismal entity as a model of disease association	biolink:OrganismalEntityAsAModelOfDiseaseAssociation
+name	organism to organism association	biolink:OrganismToOrganismAssociation
+name	taxon to taxon association	biolink:TaxonToTaxonAssociation
+name	gene has variant that contributes to disease association	biolink:GeneHasVariantThatContributesToDiseaseAssociation
+name	gene to expression site association	biolink:GeneToExpressionSiteAssociation
+name	sequence variant modulates treatment association	biolink:SequenceVariantModulatesTreatmentAssociation
+name	functional association	biolink:FunctionalAssociation
+name	macromolecular machine to entity association mixin	biolink:MacromolecularMachineToEntityAssociationMixin
+name	macromolecular machine to molecular activity association	biolink:MacromolecularMachineToMolecularActivityAssociation
+name	macromolecular machine to biological process association	biolink:MacromolecularMachineToBiologicalProcessAssociation
+name	macromolecular machine to cellular component association	biolink:MacromolecularMachineToCellularComponentAssociation
+name	molecular activity to chemical entity association	biolink:MolecularActivityToChemicalEntityAssociation
+name	molecular activity to molecular activity association	biolink:MolecularActivityToMolecularActivityAssociation
+name	gene to go term association	biolink:GeneToGoTermAssociation
+name	entity to disease association	biolink:EntityToDiseaseAssociation
+name	entity to phenotypic feature association	biolink:EntityToPhenotypicFeatureAssociation
+name	sequence association	biolink:SequenceAssociation
+name	genomic sequence localization	biolink:GenomicSequenceLocalization
+name	sequence feature relationship	biolink:SequenceFeatureRelationship
+name	transcript to gene relationship	biolink:TranscriptToGeneRelationship
+name	gene to gene product relationship	biolink:GeneToGeneProductRelationship
+name	exon to transcript relationship	biolink:ExonToTranscriptRelationship
+name	chemical entity or gene or gene product regulates gene association	biolink:ChemicalEntityOrGeneOrGeneProductRegulatesGeneAssociation
+name	anatomical entity to anatomical entity association	biolink:AnatomicalEntityToAnatomicalEntityAssociation
+name	anatomical entity has part anatomical entity association	biolink:AnatomicalEntityHasPartAnatomicalEntityAssociation
+name	anatomical entity part of anatomical entity association	biolink:AnatomicalEntityPartOfAnatomicalEntityAssociation
+name	anatomical entity to anatomical entity ontogenic association	biolink:AnatomicalEntityToAnatomicalEntityOntogenicAssociation
+name	gene or gene product or gene family to anatomical entity association	biolink:GeneOrGeneProductOrGeneFamilyToAnatomicalEntityAssociation
+name	biological process or activity to anatomical entity association	biolink:BiologicalProcessOrActivityToAnatomicalEntityAssociation
+name	organism taxon to entity association	biolink:OrganismTaxonToEntityAssociation
+name	organism taxon to organism taxon association	biolink:OrganismTaxonToOrganismTaxonAssociation
+name	organism taxon to organism taxon specialization	biolink:OrganismTaxonToOrganismTaxonSpecialization
+name	organism taxon to organism taxon interaction	biolink:OrganismTaxonToOrganismTaxonInteraction
+name	organism taxon to environment association	biolink:OrganismTaxonToEnvironmentAssociation
+name	information content	biolink:InformationContent
+name	equivalent identifiers	biolink:EquivalentIdentifiers
+name	chembl drug warning	biolink:ChemblDrugWarning
+name	chembl prodrug	biolink:ChemblProdrug
+name	chembl chirality	biolink:ChemblChirality
+name	chembl black box warning	biolink:ChemblBlackBoxWarning
+name	chembl natural product	biolink:ChemblNaturalProduct
+name	chembl availability type	biolink:ChemblAvailabilityType
+name	chembl binding site name	biolink:ChemblBindingSiteName
+name	chembl binding site comment	biolink:ChemblBindingSiteComment
+name	chembl mechanism of action description	biolink:ChemblMechanismOfActionDescription
+name	chembl mechanism of action comment	biolink:ChemblMechanismOfActionComment
+name	chembl mutation	biolink:ChemblMutation
+name	chembl mutation accession	biolink:ChemblMutationAccession
+name	chembl selectivity comment	biolink:ChemblSelectivityComment
+name	chembl assay description	biolink:ChemblAssayDescription
+name	chembl confidence score	biolink:ChemblConfidenceScore
+name	dgidb relative drug specificity score	biolink:DgidbRelativeDrugSpecificityScore
+name	dgidb relative gene specificity score	biolink:DgidbRelativeGeneSpecificityScore
+name	intact confidence value	biolink:IntactConfidenceValue
+name	dgidb interaction score	biolink:DgidbInteractionScore
+name	dgidb evidence score	biolink:DgidbEvidenceScore
+name	diseases confidence score	biolink:DiseasesConfidenceScore
+name	drug_rep_hub disease area	biolink:DrugRepHubDiseaseArea
+name	gene2phenotype confidence category	biolink:Gene2phenotypeConfidenceCategory
+name	signor confidence score	biolink:SignorConfidenceScore
+name	stringdb combined score	biolink:StringdbCombinedScore
+name	stringdb experimental score	biolink:StringdbExperimentalScore
+name	stringdb coexpression score	biolink:StringdbCoexpressionScore
+name	node property	biolink:NodeProperty
+name	nodes	biolink:Nodes
+name	edges	biolink:Edges
+name	has attribute	biolink:HasAttribute
+name	has attribute type	biolink:HasAttributeType
+name	has qualitative value	biolink:HasQualitativeValue
+name	has quantitative value	biolink:HasQuantitativeValue
+name	has numeric value	biolink:HasNumericValue
+name	has binary relation	biolink:HasBinaryRelation
+name	has unit	biolink:HasUnit
+name	has unit prefix	biolink:HasUnitPrefix
+name	base coordinate	biolink:BaseCoordinate
+name	id	biolink:Id
+name	iri	biolink:Iri
+name	type	biolink:Type
+name	category	biolink:Category
+name	publication type	biolink:PublicationType
+name	name	biolink:Name
+name	hgvs nomenclature	biolink:HgvsNomenclature
+name	stoichiometry	biolink:Stoichiometry
+name	reaction direction	biolink:ReactionDirection
+name	reaction balanced	biolink:ReactionBalanced
+name	reaction side	biolink:ReactionSide
+name	symbol	biolink:Symbol
+name	synonym	biolink:Synonym
+name	exact synonym	biolink:ExactSynonym
+name	broad synonym	biolink:BroadSynonym
+name	narrow synonym	biolink:NarrowSynonym
+name	related synonym	biolink:RelatedSynonym
+name	deprecated	biolink:Deprecated
+name	has topic	biolink:HasTopic
+name	xref	biolink:Xref
+name	subsets	biolink:Subsets
+name	url	biolink:Url
+name	semmed agreement count	biolink:SemmedAgreementCount
+name	support graphs	biolink:SupportGraphs
+name	resource id	biolink:ResourceId
+name	resource role	biolink:ResourceRole
+name	retrieval source ids	biolink:RetrievalSourceIds
+name	full name	biolink:FullName
+name	upstream resource ids	biolink:UpstreamResourceIds
+name	source record urls	biolink:SourceRecordUrls
+name	description	biolink:Description
+name	systematic synonym	biolink:SystematicSynonym
+name	affiliation	biolink:Affiliation
+name	address	biolink:Address
+name	latitude	biolink:Latitude
+name	longitude	biolink:Longitude
+name	timepoint	biolink:Timepoint
+name	creation date	biolink:CreationDate
+name	update date	biolink:UpdateDate
+name	aggregate statistic	biolink:AggregateStatistic
+name	has count	biolink:HasCount
+name	has total	biolink:HasTotal
+name	has quotient	biolink:HasQuotient
+name	has percentage	biolink:HasPercentage
+name	has taxonomic rank	biolink:HasTaxonomicRank
+name	has dataset	biolink:HasDataset
+name	source web page	biolink:SourceWebPage
+name	source logo	biolink:SourceLogo
+name	retrieved on	biolink:RetrievedOn
+name	version of	biolink:VersionOf
+name	version	biolink:Version
+name	license	biolink:License
+name	rights	biolink:Rights
+name	format	biolink:Format
+name	created with	biolink:CreatedWith
+name	download url	biolink:DownloadUrl
+name	dataset download url	biolink:DatasetDownloadUrl
+name	distribution download url	biolink:DistributionDownloadUrl
+name	ingest date	biolink:IngestDate
+name	has distribution	biolink:HasDistribution
+name	published in	biolink:PublishedIn
+name	iso abbreviation	biolink:IsoAbbreviation
+name	authors	biolink:Authors
+name	volume	biolink:Volume
+name	chapter	biolink:Chapter
+name	issue	biolink:Issue
+name	pages	biolink:Pages
+name	summary	biolink:Summary
+name	keywords	biolink:Keywords
+name	mesh terms	biolink:MeshTerms
+name	exposure type	biolink:ExposureType
+name	exposure vehicle	biolink:ExposureVehicle
+name	exposure route	biolink:ExposureRoute
+name	exposure start age	biolink:ExposureStartAge
+name	exposure end age	biolink:ExposureEndAge
+name	exposure duration	biolink:ExposureDuration
+name	exposure magnitude	biolink:ExposureMagnitude
+name	exposure additional condition	biolink:ExposureAdditionalCondition
+name	elevate to prediction	biolink:ElevateToPrediction
+name	clinical trial phase	biolink:ClinicalTrialPhase
+name	clinical trial primary purpose	biolink:ClinicalTrialPrimaryPurpose
+name	clinical trial intervention model	biolink:ClinicalTrialInterventionModel
+name	clinical trial time perspective	biolink:ClinicalTrialTimePerspective
+name	clinical trial overall status	biolink:ClinicalTrialOverallStatus
+name	clinical trial intervention boxed warning	biolink:ClinicalTrialInterventionBoxedWarning
+name	clinical trial tested intervention	biolink:ClinicalTrialTestedIntervention
+name	clinical trial brief title	biolink:ClinicalTrialBriefTitle
+name	clinical trial enrollment type	biolink:ClinicalTrialEnrollmentType
+name	clinical trial start date	biolink:ClinicalTrialStartDate
+name	clinical trial enrollment	biolink:ClinicalTrialEnrollment
+name	clinical trial age stage	biolink:ClinicalTrialAgeStage
+name	clinical trial age range	biolink:ClinicalTrialAgeRange
+name	clinical trial interventions	biolink:ClinicalTrialInterventions
+name	clinical trial conditions	biolink:ClinicalTrialConditions
+name	has biological sequence	biolink:HasBiologicalSequence
+name	has gene or gene product	biolink:HasGeneOrGeneProduct
+name	has gene	biolink:HasGene
+name	inheritance	biolink:Inheritance
+name	has zygosity	biolink:HasZygosity
+name	has chemical formula	biolink:HasChemicalFormula
+name	is metabolite	biolink:IsMetabolite
+name	has constituent	biolink:HasConstituent
+name	has drug	biolink:HasDrug
+name	has device	biolink:HasDevice
+name	has procedure	biolink:HasProcedure
+name	has receptor	biolink:HasReceptor
+name	has stressor	biolink:HasStressor
+name	has route	biolink:HasRoute
+name	response context qualifier	biolink:ResponseContextQualifier
+name	response target context qualifier	biolink:ResponseTargetContextQualifier
+name	population context qualifier	biolink:PopulationContextQualifier
+name	temporal context qualifier	biolink:TemporalContextQualifier
+name	temporal interval qualifier	biolink:TemporalIntervalQualifier
+name	is supplement	biolink:IsSupplement
+name	trade name	biolink:TradeName
+name	available from	biolink:AvailableFrom
+name	is toxic	biolink:IsToxic
+name	has chemical role	biolink:HasChemicalRole
+name	is chemical role of	biolink:IsChemicalRoleOf
+name	max tolerated dose	biolink:MaxToleratedDose
+name	animal model available from	biolink:AnimalModelAvailableFrom
+name	FDA adverse event level	biolink:FDAAdverseEventLevel
+name	highest FDA approval status	biolink:Highest_fDAApprovalStatus
+name	FDA regulatory approvals	biolink:FDARegulatoryApprovals
+name	drug regulatory status world wide	biolink:DrugRegulatoryStatusWorldWide
+name	routes of delivery	biolink:RoutesOfDelivery
+name	form or variant qualifier	biolink:FormOrVariantQualifier
+name	specialization qualifier	biolink:SpecializationQualifier
+name	aspect qualifier	biolink:AspectQualifier
+name	derivative qualifier	biolink:DerivativeQualifier
+name	part qualifier	biolink:PartQualifier
+name	context qualifier	biolink:ContextQualifier
+name	process qualifier	biolink:ProcessQualifier
+name	direction qualifier	biolink:DirectionQualifier
+name	mapped predicate	biolink:MappedPredicate
+name	predicate mappings	biolink:PredicateMappings
+name	exact matches	biolink:ExactMatches
+name	narrow matches	biolink:NarrowMatches
+name	broad matches	biolink:BroadMatches
+name	subject aspect qualifier	biolink:SubjectAspectQualifier
+name	subject specialization qualifier	biolink:SubjectSpecializationQualifier
+name	subject form or variant qualifier	biolink:SubjectFormOrVariantQualifier
+name	subject part qualifier	biolink:SubjectPartQualifier
+name	subject derivative qualifier	biolink:SubjectDerivativeQualifier
+name	subject activity qualifier	biolink:SubjectActivityQualifier
+name	subject process qualifier	biolink:SubjectProcessQualifier
+name	subject context qualifier	biolink:SubjectContextQualifier
+name	subject direction qualifier	biolink:SubjectDirectionQualifier
+name	object aspect qualifier	biolink:ObjectAspectQualifier
+name	object specialization qualifier	biolink:ObjectSpecializationQualifier
+name	object form or variant qualifier	biolink:ObjectFormOrVariantQualifier
+name	object part qualifier	biolink:ObjectPartQualifier
+name	object derivative qualifier	biolink:ObjectDerivativeQualifier
+name	object activity qualifier	biolink:ObjectActivityQualifier
+name	object process qualifier	biolink:ObjectProcessQualifier
+name	object context qualifier	biolink:ObjectContextQualifier
+name	object direction qualifier	biolink:ObjectDirectionQualifier
+name	qualified predicate	biolink:QualifiedPredicate
+name	statement qualifier	biolink:StatementQualifier
+name	causal mechanism qualifier	biolink:CausalMechanismQualifier
+name	anatomical context qualifier	biolink:AnatomicalContextQualifier
+name	species context qualifier	biolink:SpeciesContextQualifier
+name	disease context qualifier	biolink:DiseaseContextQualifier
+name	association basis qualifier	biolink:AssociationBasisQualifier
+name	statistical significance qualifier	biolink:StatisticalSignificanceQualifier
+name	qualifiers	biolink:Qualifiers
+name	frequency qualifier	biolink:FrequencyQualifier
+name	severity qualifier	biolink:SeverityQualifier
+name	sex qualifier	biolink:SexQualifier
+name	onset qualifier	biolink:OnsetQualifier
+name	clinical modifier qualifier	biolink:ClinicalModifierQualifier
+name	sequence variant qualifier	biolink:SequenceVariantQualifier
+name	quantifier qualifier	biolink:QuantifierQualifier
+name	catalyst qualifier	biolink:CatalystQualifier
+name	stage qualifier	biolink:StageQualifier
+name	related to	biolink:RelatedTo
+name	related to at concept level	biolink:RelatedToAtConceptLevel
+name	related to at instance level	biolink:RelatedToAtInstanceLevel
+name	associated with	biolink:AssociatedWith
+name	superclass of	biolink:SuperclassOf
+name	subclass of	biolink:SubclassOf
+name	same as	biolink:SameAs
+name	close match	biolink:CloseMatch
+name	exact match	biolink:ExactMatch
+name	broad match	biolink:BroadMatch
+name	narrow match	biolink:NarrowMatch
+name	member of	biolink:MemberOf
+name	has member	biolink:HasMember
+name	opposite of	biolink:OppositeOf
+name	affects likelihood of	biolink:AffectsLikelihoodOf
+name	likelihood affected by	biolink:LikelihoodAffectedBy
+name	associated with likelihood of	biolink:AssociatedWithLikelihoodOf
+name	likelihood associated with	biolink:LikelihoodAssociatedWith
+name	associated with increased likelihood of	biolink:AssociatedWithIncreasedLikelihoodOf
+name	increased likelihood associated with	biolink:IncreasedLikelihoodAssociatedWith
+name	associated with decreased likelihood of	biolink:AssociatedWithDecreasedLikelihoodOf
+name	decreased likelihood associated with	biolink:DecreasedLikelihoodAssociatedWith
+name	target for	biolink:TargetFor
+name	has target	biolink:HasTarget
+name	active in	biolink:ActiveIn
+name	has active component	biolink:HasActiveComponent
+name	acts upstream of	biolink:ActsUpstreamOf
+name	has upstream actor	biolink:HasUpstreamActor
+name	acts upstream of positive effect	biolink:ActsUpstreamOfPositiveEffect
+name	has positive upstream actor	biolink:HasPositiveUpstreamActor
+name	acts upstream of negative effect	biolink:ActsUpstreamOfNegativeEffect
+name	has negative upstream actor	biolink:HasNegativeUpstreamActor
+name	acts upstream of or within	biolink:ActsUpstreamOfOrWithin
+name	has upstream or within actor	biolink:HasUpstreamOrWithinActor
+name	acts upstream of or within positive effect	biolink:ActsUpstreamOfOrWithinPositiveEffect
+name	has positive upstream or within actor	biolink:HasPositiveUpstreamOrWithinActor
+name	acts upstream of or within negative effect	biolink:ActsUpstreamOfOrWithinNegativeEffect
+name	has negative upstream or within actor	biolink:HasNegativeUpstreamOrWithinActor
+name	mentions	biolink:Mentions
+name	mentioned by	biolink:MentionedBy
+name	contributor	biolink:Contributor
+name	has contributor	biolink:HasContributor
+name	provider	biolink:Provider
+name	has provider	biolink:HasProvider
+name	publisher	biolink:Publisher
+name	has publisher	biolink:HasPublisher
+name	editor	biolink:Editor
+name	has editor	biolink:HasEditor
+name	author	biolink:Author
+name	has author	biolink:HasAuthor
+name	was tested for effect on	biolink:WasTestedForEffectOn
+name	was tested for effect of	biolink:WasTestedForEffectOf
+name	interacts with	biolink:InteractsWith
+name	physically interacts with	biolink:PhysicallyInteractsWith
+name	directly physically interacts with	biolink:DirectlyPhysicallyInteractsWith
+name	binds	biolink:Binds
+name	indirectly physically interacts with	biolink:IndirectlyPhysicallyInteractsWith
+name	genetically interacts with	biolink:GeneticallyInteractsWith
+name	pharmacologically interacts with	biolink:PharmacologicallyInteractsWith
+name	gene_fusion_with	biolink:GeneFusionWith
+name	genetic_neighborhood_of	biolink:GeneticNeighborhoodOf
+name	affects	biolink:Affects
+name	affected by	biolink:AffectedBy
+name	associated with response to	biolink:AssociatedWithResponseTo
+name	response associated with	biolink:ResponseAssociatedWith
+name	associated with sensitivity to	biolink:AssociatedWithSensitivityTo
+name	sensitivity associated with	biolink:SensitivityAssociatedWith
+name	associated with resistance to	biolink:AssociatedWithResistanceTo
+name	resistance associated with	biolink:ResistanceAssociatedWith
+name	diagnoses	biolink:Diagnoses
+name	is diagnosed by	biolink:IsDiagnosedBy
+name	increases amount or activity of	biolink:IncreasesAmountOrActivityOf
+name	amount or activity increased by	biolink:AmountOrActivityIncreasedBy
+name	decreases amount or activity of	biolink:DecreasesAmountOrActivityOf
+name	amount or activity decreased by	biolink:AmountOrActivityDecreasedBy
+name	chemical role mixin	biolink:ChemicalRoleMixin
+name	biological role mixin	biolink:BiologicalRoleMixin
+name	affects sensitivity to	biolink:AffectsSensitivityTo
+name	sensitivity affected by	biolink:SensitivityAffectedBy
+name	increases sensitivity to	biolink:IncreasesSensitivityTo
+name	sensitivity increased by	biolink:SensitivityIncreasedBy
+name	decreases sensitivity to	biolink:DecreasesSensitivityTo
+name	sensitivity decreased by	biolink:SensitivityDecreasedBy
+name	regulates	biolink:Regulates
+name	regulated by	biolink:RegulatedBy
+name	disrupts	biolink:Disrupts
+name	disrupted by	biolink:DisruptedBy
+name	gene product of	biolink:GeneProductOf
+name	has gene product	biolink:HasGeneProduct
+name	transcribed to	biolink:TranscribedTo
+name	transcribed from	biolink:TranscribedFrom
+name	translates to	biolink:TranslatesTo
+name	translation of	biolink:TranslationOf
+name	homologous to	biolink:HomologousTo
+name	paralogous to	biolink:ParalogousTo
+name	orthologous to	biolink:OrthologousTo
+name	xenologous to	biolink:XenologousTo
+name	coexists with	biolink:CoexistsWith
+name	in pathway with	biolink:InPathwayWith
+name	in complex with	biolink:InComplexWith
+name	in cell population with	biolink:InCellPopulationWith
+name	colocalizes with	biolink:ColocalizesWith
+name	genetic association	biolink:GeneticAssociation
+name	genetically associated with	biolink:GeneticallyAssociatedWith
+name	gene associated with condition	biolink:GeneAssociatedWithCondition
+name	condition associated with gene	biolink:ConditionAssociatedWithGene
+name	contributes to	biolink:ContributesTo
+name	contribution from	biolink:ContributionFrom
+name	causes	biolink:Causes
+name	caused by	biolink:CausedBy
+name	ameliorates condition	biolink:AmelioratesCondition
+name	condition ameliorated by	biolink:ConditionAmelioratedBy
+name	preventative for condition	biolink:PreventativeForCondition
+name	has preventative intervention	biolink:HasPreventativeIntervention
+name	promotes condition	biolink:PromotesCondition
+name	condition promoted by	biolink:ConditionPromotedBy
+name	predisposes to condition	biolink:PredisposesToCondition
+name	condition predisposed by	biolink:ConditionPredisposedBy
+name	exacerbates condition	biolink:ExacerbatesCondition
+name	condition exacerbated by	biolink:ConditionExacerbatedBy
+name	treats	biolink:Treats
+name	treated by	biolink:TreatedBy
+name	studied to treat	biolink:StudiedToTreat
+name	in clinical trials for	biolink:InClinicalTrialsFor
+name	tested by clinical trials of	biolink:TestedByClinicalTrialsOf
+name	treated in studies by	biolink:TreatedInStudiesBy
+name	tested by preclinical trials of	biolink:TestedByPreclinicalTrialsOf
+name	in preclinical trials for	biolink:InPreclinicalTrialsFor
+name	beneficial in models for	biolink:BeneficialInModelsFor
+name	models demonstrating benefits for	biolink:ModelsDemonstratingBenefitsFor
+name	applied to treat	biolink:AppliedToTreat
+name	treatment applications from	biolink:TreatmentApplicationsFrom
+name	treats or applied or studied to treat	biolink:TreatsOrAppliedOrStudiedToTreat
+name	subject of treatment application or study for treatment by	biolink:SubjectOfTreatmentApplicationOrStudyForTreatmentBy
+name	correlated with	biolink:CorrelatedWith
+name	positively correlated with	biolink:PositivelyCorrelatedWith
+name	negatively correlated with	biolink:NegativelyCorrelatedWith
+name	occurs together in literature with	biolink:OccursTogetherInLiteratureWith
+name	coexpressed with	biolink:CoexpressedWith
+name	has biomarker	biolink:HasBiomarker
+name	biomarker for	biolink:BiomarkerFor
+name	expressed in	biolink:ExpressedIn
+name	expresses	biolink:Expresses
+name	has phenotype	biolink:HasPhenotype
+name	phenotype of	biolink:PhenotypeOf
+name	occurs in	biolink:OccursIn
+name	contains process	biolink:ContainsProcess
+name	located in	biolink:LocatedIn
+name	location of	biolink:LocationOf
+name	disease has location	biolink:DiseaseHasLocation
+name	location of disease	biolink:LocationOfDisease
+name	similar to	biolink:SimilarTo
+name	chemically similar to	biolink:ChemicallySimilarTo
+name	has sequence location	biolink:HasSequenceLocation
+name	sequence location of	biolink:SequenceLocationOf
+name	model of	biolink:ModelOf
+name	models	biolink:Models
+name	overlaps	biolink:Overlaps
+name	has part	biolink:HasPart
+name	has plasma membrane part	biolink:HasPlasmaMembranePart
+name	composed primarily of	biolink:ComposedPrimarilyOf
+name	primarily composed of	biolink:PrimarilyComposedOf
+name	plasma membrane part of	biolink:PlasmaMembranePartOf
+name	part of	biolink:PartOf
+name	has input	biolink:HasInput
+name	is input of	biolink:IsInputOf
+name	has output	biolink:HasOutput
+name	is output of	biolink:IsOutputOf
+name	has participant	biolink:HasParticipant
+name	catalyzes	biolink:Catalyzes
+name	has catalyst	biolink:HasCatalyst
+name	has substrate	biolink:HasSubstrate
+name	is substrate of	biolink:IsSubstrateOf
+name	participates in	biolink:ParticipatesIn
+name	actively involved in	biolink:ActivelyInvolvedIn
+name	actively involves	biolink:ActivelyInvolves
+name	capable of	biolink:CapableOf
+name	can be carried out by	biolink:CanBeCarriedOutBy
+name	enables	biolink:Enables
+name	enabled by	biolink:EnabledBy
+name	derives into	biolink:DerivesInto
+name	derives from	biolink:DerivesFrom
+name	is metabolite of	biolink:IsMetaboliteOf
+name	has metabolite	biolink:HasMetabolite
+name	food component of	biolink:FoodComponentOf
+name	has food component	biolink:HasFoodComponent
+name	nutrient of	biolink:NutrientOf
+name	has nutrient	biolink:HasNutrient
+name	is active ingredient of	biolink:IsActiveIngredientOf
+name	has active ingredient	biolink:HasActiveIngredient
+name	is excipient of	biolink:IsExcipientOf
+name	has excipient	biolink:HasExcipient
+name	manifestation of	biolink:ManifestationOf
+name	has manifestation	biolink:HasManifestation
+name	mode of inheritance of	biolink:ModeOfInheritanceOf
+name	has mode of inheritance	biolink:HasModeOfInheritance
+name	produces	biolink:Produces
+name	produced by	biolink:ProducedBy
+name	consumes	biolink:Consumes
+name	consumed by	biolink:ConsumedBy
+name	temporally related to	biolink:TemporallyRelatedTo
+name	precedes	biolink:Precedes
+name	preceded by	biolink:PrecededBy
+name	has variant part	biolink:HasVariantPart
+name	variant part of	biolink:VariantPartOf
+name	related condition	biolink:RelatedCondition
+name	is sequence variant of	biolink:IsSequenceVariantOf
+name	has sequence variant	biolink:HasSequenceVariant
+name	is missense variant of	biolink:IsMissenseVariantOf
+name	has missense variant	biolink:HasMissenseVariant
+name	is synonymous variant of	biolink:IsSynonymousVariantOf
+name	has synonymous variant	biolink:HasSynonymousVariant
+name	is nonsense variant of	biolink:IsNonsenseVariantOf
+name	has nonsense variant	biolink:HasNonsenseVariant
+name	is frameshift variant of	biolink:IsFrameshiftVariantOf
+name	has frameshift variant	biolink:HasFrameshiftVariant
+name	is splice site variant of	biolink:IsSpliceSiteVariantOf
+name	has splice site variant	biolink:HasSpliceSiteVariant
+name	is nearby variant of	biolink:IsNearbyVariantOf
+name	has nearby variant	biolink:HasNearbyVariant
+name	is non coding variant of	biolink:IsNonCodingVariantOf
+name	has non coding variant	biolink:HasNonCodingVariant
+name	disease has basis in	biolink:DiseaseHasBasisIn
+name	occurs in disease	biolink:OccursInDisease
+name	has adverse event	biolink:HasAdverseEvent
+name	adverse event of	biolink:AdverseEventOf
+name	has side effect	biolink:HasSideEffect
+name	is side effect of	biolink:IsSideEffectOf
+name	contraindicated in	biolink:ContraindicatedIn
+name	chemical entity or drug or treatment	biolink:ChemicalEntityOrDrugOrTreatment
+name	has contraindication	biolink:HasContraindication
+name	has not completed	biolink:HasNotCompleted
+name	not completed by	biolink:NotCompletedBy
+name	has completed	biolink:HasCompleted
+name	completed by	biolink:CompletedBy
+name	in linkage disequilibrium with	biolink:InLinkageDisequilibriumWith
+name	has increased amount	biolink:HasIncreasedAmount
+name	increased amount of	biolink:IncreasedAmountOf
+name	has decreased amount	biolink:HasDecreasedAmount
+name	decreased amount in	biolink:DecreasedAmountIn
+name	lacks part	biolink:LacksPart
+name	missing from	biolink:MissingFrom
+name	develops from	biolink:DevelopsFrom
+name	develops into	biolink:DevelopsInto
+name	taxon	biolink:Taxon
+name	in taxon	biolink:InTaxon
+name	in taxon label	biolink:InTaxonLabel
+name	taxon of	biolink:TaxonOf
+name	has molecular consequence	biolink:HasMolecularConsequence
+name	is molecular consequence of	biolink:IsMolecularConsequenceOf
+name	association slot	biolink:AssociationSlot
+name	qualifier	biolink:Qualifier
+name	original subject	biolink:OriginalSubject
+name	original object	biolink:OriginalObject
+name	original predicate	biolink:OriginalPredicate
+name	subject feature name	biolink:SubjectFeatureName
+name	object feature name	biolink:ObjectFeatureName
+name	subject closure	biolink:SubjectClosure
+name	object closure	biolink:ObjectClosure
+name	subject category	biolink:SubjectCategory
+name	object category	biolink:ObjectCategory
+name	subject category closure	biolink:SubjectCategoryClosure
+name	object category closure	biolink:ObjectCategoryClosure
+name	subject label closure	biolink:SubjectLabelClosure
+name	object label closure	biolink:ObjectLabelClosure
+name	subject namespace	biolink:SubjectNamespace
+name	object namespace	biolink:ObjectNamespace
+name	subject	biolink:Subject
+name	object	biolink:Object
+name	predicate	biolink:Predicate
+name	logical interpretation	biolink:LogicalInterpretation
+name	relation	biolink:Relation
+name	negated	biolink:Negated
+name	has confidence level	biolink:HasConfidenceLevel
+name	has confidence score	biolink:HasConfidenceScore
+name	has evidence of type	biolink:HasEvidenceOfType
+name	has evidence	biolink:HasEvidence
+name	has study results	biolink:HasStudyResults
+name	log odds ratio	biolink:LogOddsRatio
+name	log odds ratio 95 ci	biolink:LogOddsRatio95Ci
+name	total sample size	biolink:TotalSampleSize
+name	mechanism of action	biolink:MechanismOfAction
+name	knowledge source	biolink:KnowledgeSource
+name	provided by	biolink:ProvidedBy
+name	primary knowledge source	biolink:PrimaryKnowledgeSource
+name	aggregator knowledge source	biolink:AggregatorKnowledgeSource
+name	supporting data source	biolink:SupportingDataSource
+name	supporting data set	biolink:SupportingDataSet
+name	chi squared statistic	biolink:ChiSquaredStatistic
+name	chi squared dof	biolink:ChiSquaredDof
+name	chi squared p	biolink:ChiSquaredP
+name	fisher exact odds ratio	biolink:FisherExactOddsRatio
+name	fisher exact p	biolink:FisherExactP
+name	z score	biolink:ZScore
+name	p value	biolink:PValue
+name	evidence count	biolink:EvidenceCount
+name	dataset count	biolink:DatasetCount
+name	concept count subject	biolink:ConceptCountSubject
+name	concept count object	biolink:ConceptCountObject
+name	concept pair count	biolink:ConceptPairCount
+name	expected count	biolink:ExpectedCount
+name	relative frequency subject	biolink:RelativeFrequencySubject
+name	relative frequency object	biolink:RelativeFrequencyObject
+name	relative frequency subject confidence interval	biolink:RelativeFrequencySubjectConfidenceInterval
+name	relative frequency object confidence interval	biolink:RelativeFrequencyObjectConfidenceInterval
+name	adjusted p value	biolink:AdjustedPValue
+name	bonferonni adjusted p value	biolink:BonferonniAdjustedPValue
+name	effect size	biolink:EffectSize
+name	effect type	biolink:EffectType
+name	supporting text	biolink:SupportingText
+name	supporting documents	biolink:SupportingDocuments
+name	subject location in text	biolink:SubjectLocationInText
+name	object location in text	biolink:ObjectLocationInText
+name	extraction confidence score	biolink:ExtractionConfidenceScore
+name	supporting document type	biolink:SupportingDocumentType
+name	supporting document year	biolink:SupportingDocumentYear
+name	supporting text section type	biolink:SupportingTextSectionType
+name	ln ratio	biolink:LnRatio
+name	ln ratio confidence interval	biolink:LnRatioConfidenceInterval
+name	interacting molecules category	biolink:InteractingMoleculesCategory
+name	expression site	biolink:ExpressionSite
+name	phenotypic state	biolink:PhenotypicState
+name	allelic requirement	biolink:AllelicRequirement
+name	pIC50	biolink:PIC50
+name	pEC50	biolink:PEC50
+name	pAC50	biolink:PAC50
+name	pXC50	biolink:PXC50
+name	pKi	biolink:PKi
+name	pKon	biolink:PKon
+name	pKoff	biolink:PKoff
+name	pKd	biolink:PKd
+name	publications	biolink:Publications
+name	sources	biolink:Sources
+name	associated environmental context	biolink:AssociatedEnvironmentalContext
+name	sequence localization attribute	biolink:SequenceLocalizationAttribute
+name	interbase coordinate	biolink:InterbaseCoordinate
+name	start interbase coordinate	biolink:StartInterbaseCoordinate
+name	end interbase coordinate	biolink:EndInterbaseCoordinate
+name	start coordinate	biolink:StartCoordinate
+name	end coordinate	biolink:EndCoordinate
+name	genome build	biolink:GenomeBuild
+name	strand	biolink:Strand
+name	phase	biolink:Phase
+name	clinical approval status	biolink:ClinicalApprovalStatus
+name	max research phase	biolink:MaxResearchPhase
+name	number of cases	biolink:NumberOfCases
+name	has studies	biolink:HasStudies
+name	has supporting studies	biolink:HasSupportingStudies
+name	study metadata	biolink:StudyMetadata
+name	study method types	biolink:StudyMethodTypes
+name	study method description	biolink:StudyMethodDescription
+name	study size	biolink:StudySize
+name	study cohort	biolink:StudyCohort
+name	study date range	biolink:StudyDateRange
+name	study context	biolink:StudyContext
+name	supporting study metadata	biolink:SupportingStudyMetadata
+name	supporting study method types	biolink:SupportingStudyMethodTypes
+name	supporting study method description	biolink:SupportingStudyMethodDescription
+name	supporting study size	biolink:SupportingStudySize
+name	supporting study cohort	biolink:SupportingStudyCohort
+name	supporting study date range	biolink:SupportingStudyDateRange
+name	supporting study context	biolink:SupportingStudyContext
+name	knowledge level	biolink:KnowledgeLevel
+name	agent type	biolink:AgentType
+name	has biological sex	biolink:HasBiologicalSex
+name	druggable gene category	biolink:DruggableGeneCategory
+name	BinaryRelationEnum	biolink:BinaryRelationEnum
+name	ResponseEnum	biolink:ResponseEnum
+name	ResponseTargetEnum	biolink:ResponseTargetEnum
+name	ClinicalTrialStatusEnum	biolink:ClinicalTrialStatusEnum
+name	ClinicalTrialAgeStageEnum	biolink:ClinicalTrialAgeStageEnum
+name	ApprovalStatusEnum	biolink:ApprovalStatusEnum
+name	ClinicalApprovalStatusEnum	biolink:ClinicalApprovalStatusEnum
+name	ResearchPhaseEnum	biolink:ResearchPhaseEnum
+name	DirectionQualifierEnum	biolink:DirectionQualifierEnum
+name	ChemicalEntityDerivativeEnum	biolink:ChemicalEntityDerivativeEnum
+name	ChemicalOrGeneOrGeneProductFormOrVariantEnum	biolink:ChemicalOrGeneOrGeneProductFormOrVariantEnum
+name	GeneOrGeneProductOrChemicalPartQualifierEnum	biolink:GeneOrGeneProductOrChemicalPartQualifierEnum
+name	GeneOrGeneProductOrChemicalEntityAspectEnum	biolink:GeneOrGeneProductOrChemicalEntityAspectEnum
+name	EffectTypeEnum	biolink:EffectTypeEnum
+name	StatisticalSignificanceQualifierEnum	biolink:StatisticalSignificanceQualifierEnum
+name	CausalMechanismQualifierEnum	biolink:CausalMechanismQualifierEnum
+name	LogicalInterpretationEnum	biolink:LogicalInterpretationEnum
+name	ReactionDirectionEnum	biolink:ReactionDirectionEnum
+name	ReactionSideEnum	biolink:ReactionSideEnum
+name	PhaseEnum	biolink:PhaseEnum
+name	StrandEnum	biolink:StrandEnum
+name	SequenceEnum	biolink:SequenceEnum
+name	DruggableGeneCategoryEnum	biolink:DruggableGeneCategoryEnum
+name	DrugAvailabilityEnum	biolink:DrugAvailabilityEnum
+name	DrugDeliveryEnum	biolink:DrugDeliveryEnum
+name	ResourceRoleEnum	biolink:ResourceRoleEnum
+name	FDAIDAAdverseEventEnum	biolink:FDAIDAAdverseEventEnum
+name	AgentTypeEnum	biolink:AgentTypeEnum
+name	KnowledgeLevelEnum	biolink:KnowledgeLevelEnum
+name	GeneToPhenotypicFeaturePredicateEnum	biolink:GeneToPhenotypicFeaturePredicateEnum
+name	GeneToDiseasePredicateEnum	biolink:GeneToDiseasePredicateEnum
+name	AssociationBasisEnum	biolink:AssociationBasisEnum
+name	string	biolink:String
+name	integer	biolink:Integer
+name	boolean	biolink:Boolean
+name	float	biolink:Float
+name	double	biolink:Double
+name	decimal	biolink:Decimal
+name	time	biolink:Time
+name	date	biolink:Date
+name	datetime	biolink:Datetime
+name	date_or_datetime	biolink:DateOrDatetime
+name	uriorcurie	biolink:Uriorcurie
+name	curie	biolink:Curie
+name	uri	biolink:Uri
+name	ncname	biolink:Ncname
+name	objectidentifier	biolink:Objectidentifier
+name	nodeidentifier	biolink:Nodeidentifier
+name	jsonpointer	biolink:Jsonpointer
+name	jsonpath	biolink:Jsonpath
+name	sparqlpath	biolink:Sparqlpath
+name	chemical formula value	biolink:ChemicalFormulaValue
+name	iri type	biolink:IriType
+name	label type	biolink:LabelType
+name	narrative text	biolink:NarrativeText
+name	symbol type	biolink:SymbolType
+name	frequency value	biolink:FrequencyValue
+name	percentage frequency value	biolink:PercentageFrequencyValue
+name	quotient	biolink:Quotient
+name	unit	biolink:Unit
+name	unit prefix	biolink:UnitPrefix
+name	time type	biolink:TimeType
+name	biological sequence	biolink:BiologicalSequence
+name	model_organism_database	biolink:ModelOrganismDatabase
+name	translator_minimal	biolink:TranslatorMinimal
+name	samples	biolink:Samples
+name	testing	biolink:Testing
+alias	taxon	biolink:OrganismTaxon
+alias	taxonomic classification	biolink:OrganismTaxon
+alias	group	biolink:Agent
+alias	information	biolink:InformationContentEntity
+alias	information artefact	biolink:InformationContentEntity
+alias	information entity	biolink:InformationContentEntity
+alias	evidence code	biolink:EvidenceType
+alias	journal	biolink:Serial
+alias	biospecimen	biolink:MaterialSample
+alias	sample	biolink:MaterialSample
+alias	biosample	biolink:MaterialSample
+alias	physical sample	biolink:MaterialSample
+alias	bioentity	biolink:BiologicalEntity
+alias	chemical substance	biolink:SmallMolecule
+alias	sequence feature	biolink:NucleicAcidEntity
+alias	genomic entity	biolink:NucleicAcidEntity
+alias	regulatory element	biolink:RegulatoryRegion
+alias	dnase-seq accessible region	biolink:AccessibleDnaRegion
+alias	atac-seq accessible region	biolink:AccessibleDnaRegion
+alias	tf binding site	biolink:TranscriptionFactorBindingSite
+alias	binding site	biolink:TranscriptionFactorBindingSite
+alias	molecular function	biolink:MolecularActivity
+alias	molecular event	biolink:MolecularActivity
+alias	reaction	biolink:MolecularActivity
+alias	physiology	biolink:PhysiologicalProcess
+alias	phenotypic properties	biolink:PhenotypicQuality
+alias	inheritance	biolink:GeneticInheritance
+alias	organism	biolink:IndividualOrganism
+alias	phenome	biolink:DiseaseOrPhenotypicFeature
+alias	condition	biolink:Disease
+alias	disorder	biolink:Disease
+alias	medical condition	biolink:Disease
+alias	sign	biolink:PhenotypicFeature
+alias	symptom	biolink:PhenotypicFeature
+alias	phenotype	biolink:PhenotypicFeature
+alias	trait	biolink:PhenotypicFeature
+alias	endophenotype	biolink:PhenotypicFeature
+alias	cell component	biolink:CellularComponent
+alias	cell part	biolink:CellularComponent
+alias	tissue	biolink:GrossAnatomicalStructure
+alias	organ	biolink:GrossAnatomicalStructure
+alias	amino acid entity	biolink:Polypeptide
+alias	proteoform	biolink:ProteinIsoform
+alias	consensus sequence	biolink:NucleicAcidSequenceMotif
+alias	small interfering RNA	biolink:SiRNA
+alias	RNAi	biolink:SiRNA
+alias	orthogroup	biolink:GeneFamily
+alias	protein family	biolink:GeneFamily
+alias	allele	biolink:SequenceVariant
+alias	single nucleotide variant	biolink:Snv
+alias	single nucleotide polymorphism	biolink:Snv
+alias	snp	biolink:Snv
+alias	sequence targeting reagent	biolink:ReagentTargetedGene
+alias	patient	biolink:Case
+alias	proband	biolink:Case
+alias	exposure	biolink:ExposureEvent
+alias	experimental condition	biolink:ExposureEvent
+alias	drug intake	biolink:DrugExposure
+alias	drug dose	biolink:DrugExposure
+alias	medication intake	biolink:DrugExposure
+alias	medical action	biolink:Treatment
+alias	medical intervention	biolink:Treatment
+alias	viral exposure	biolink:BioticExposure
+alias	bacterial exposure	biolink:BioticExposure
+alias	molecular or genetic interaction	biolink:GeneToGeneAssociation
+alias	functional association	biolink:GeneToGoTermAssociation
+alias	intact miscore	biolink:IntactConfidenceValue
+alias	intact interaction score	biolink:IntactConfidenceValue
+alias	one-based	biolink:BaseCoordinate
+alias	fully-closed	biolink:BaseCoordinate
+alias	label	biolink:Name
+alias	display name	biolink:Name
+alias	title	biolink:Name
+alias	alias	biolink:Synonym
+alias	topic	biolink:HasTopic
+alias	descriptors	biolink:HasTopic
+alias	dbxref	biolink:Xref
+alias	Dbxref	biolink:Xref
+alias	DbXref	biolink:Xref
+alias	record_url	biolink:Xref
+alias	source_record_urls	biolink:Xref
+alias	definition	biolink:Description
+alias	duration	biolink:Timepoint
+alias	publication date	biolink:CreationDate
+alias	date started	biolink:CreationDate
+alias	abstract	biolink:Summary
+alias	primary purpose	biolink:ClinicalTrialPrimaryPurpose
+alias	has stimulus	biolink:HasStressor
+alias	max phase	biolink:DrugRegulatoryStatusWorldWide
+alias	was assayed against	biolink:WasTestedForEffectOn
+alias	was experimentally tested against	biolink:WasTestedForEffectOn
+alias	drug drug interaction	biolink:PharmacologicallyInteractsWith
+alias	disease causes disruption of	biolink:Disrupts
+alias	in homology relationship with	biolink:HomologousTo
+alias	disease associated with gene	biolink:ConditionAssociatedWithGene
+alias	disease caused by disruption of	biolink:CausedBy
+alias	disease has basis in dysfunction of	biolink:CausedBy
+alias	realized in response to	biolink:CausedBy
+alias	realized in response to stimulus	biolink:CausedBy
+alias	ameliorates	biolink:AmelioratesCondition
+alias	beneficial for condition	biolink:AmelioratesCondition
+alias	therapeutic for condition	biolink:AmelioratesCondition
+alias	prophylactic for	biolink:PreventativeForCondition
+alias	prevents	biolink:PreventativeForCondition
+alias	risk factor for	biolink:PredisposesToCondition
+alias	exacerbates	biolink:ExacerbatesCondition
+alias	detrimental for condition	biolink:ExacerbatesCondition
+alias	is substance that treats	biolink:Treats
+alias	indicated for	biolink:Treats
+alias	ameliorates or prevents condition	biolink:Treats
+alias	administered to treat	biolink:AppliedToTreat
+alias	used to treat	biolink:AppliedToTreat
+alias	given to treat	biolink:AppliedToTreat
+alias	anatomy expresses gene	biolink:Expresses
+alias	disease presents symptom	biolink:HasPhenotype
+alias	site of	biolink:LocationOf
+alias	involved in	biolink:ActivelyInvolvedIn
+alias	is normal cell origin of disease	biolink:DerivesInto
+alias	may be normal cell origin of disease	biolink:DerivesInto
+alias	gene product sequence variation encoded by gene mutant	biolink:IsSequenceVariantOf
+alias	allelic variant of	biolink:IsSequenceVariantOf
+alias	gene product variant of gene product	biolink:IsSequenceVariantOf
+alias	stop gained	biolink:HasSynonymousVariant
+alias	frameshift variant	biolink:IsFrameshiftVariantOf
+alias	start lost	biolink:IsFrameshiftVariantOf
+alias	stop lost	biolink:IsFrameshiftVariantOf
+alias	splice region variant	biolink:HasFrameshiftVariant
+alias	splice acceptor variant	biolink:HasFrameshiftVariant
+alias	splice donor variant	biolink:HasFrameshiftVariant
+alias	downstream gene variant	biolink:HasSpliceSiteVariant
+alias	upstream gene variant	biolink:HasSpliceSiteVariant
+alias	intron variant	biolink:HasNearbyVariant
+alias	3 prime UTR variant	biolink:HasNearbyVariant
+alias	5 prime UTR variant	biolink:HasNearbyVariant
+alias	5 prime UTR premature start codon gain variant	biolink:HasNearbyVariant
+alias	non coding transcript exon variant	biolink:HasNearbyVariant
+alias	adverse effect	biolink:HasAdverseEvent
+alias	adverse drug reaction	biolink:HasSideEffect
+alias	instance of	biolink:InTaxon
+alias	is organism source of gene product	biolink:InTaxon
+alias	organism has gene	biolink:InTaxon
+alias	gene found in organism	biolink:InTaxon
+alias	gene product has organism source	biolink:InTaxon
+alias	allele has activity	biolink:HasMolecularConsequence
+alias	edge property	biolink:AssociationSlot
+alias	statement property	biolink:AssociationSlot
+alias	node qualifier	biolink:AssociationSlot
+alias	edge qualifier	biolink:AssociationSlot
+alias	statement qualifier	biolink:AssociationSlot
+alias	original relation	biolink:OriginalPredicate
+alias	relation	biolink:OriginalPredicate
+alias	subject prefix	biolink:SubjectNamespace
+alias	object prefix	biolink:ObjectNamespace
+alias	z-score	biolink:ZScore
+alias	z-value	biolink:ZScore
+alias	standard score	biolink:ZScore
+alias	normal score	biolink:ZScore
+alias	unadjusted p value	biolink:PValue
+alias	supporting publications	biolink:Publications
+alias	supporting documents	biolink:Publications
+alias	source retrieval provenance	biolink:Sources
+alias	zero-based	biolink:InterbaseCoordinate
+alias	half-open	biolink:InterbaseCoordinate
+alias	space-based	biolink:InterbaseCoordinate
+alias	start	biolink:StartCoordinate
+alias	end	biolink:EndCoordinate
+alias	knowledge type	biolink:KnowledgeLevel
+alias	ratio	biolink:Quotient
+id	AGRKB:primaryId	biolink:Id
+id	AGRKB:symbol	biolink:Symbol
+id	AGRKB:synonyms	biolink:Synonym
+id	APO:0000017	biolink:PhenotypicFeature
+id	BFO:0000001	biolink:NamedThing
+id	BFO:0000003	biolink:Occurrent
+id	BFO:0000019	biolink:PhenotypicFeature
+id	BFO:0000050	biolink:PartOf
+id	BFO:0000051	biolink:HasPart
+id	BFO:0000054	biolink:RelatedTo
+id	BFO:0000055	biolink:HasPart
+id	BFO:0000056	biolink:ParticipatesIn
+id	BFO:0000062	biolink:PrecededBy
+id	BFO:0000063	biolink:Precedes
+id	BFO:0000066	biolink:OccursIn
+id	BFO:0000067	biolink:OccursIn
+id	BFO:0000117	biolink:HasPart
+id	BFO:0000167	biolink:HasParticipant
+id	BSPO:0000096	biolink:CoexistsWith
+id	BSPO:0000097	biolink:CoexistsWith
+id	BSPO:0000098	biolink:CoexistsWith
+id	BSPO:0000099	biolink:CoexistsWith
+id	BSPO:0000100	biolink:CoexistsWith
+id	BSPO:0000102	biolink:CoexistsWith
+id	BSPO:0000104	biolink:CoexistsWith
+id	BSPO:0000107	biolink:LocatedIn
+id	BSPO:0000108	biolink:LocatedIn
+id	BSPO:0000110	biolink:CoexistsWith
+id	BSPO:0000113	biolink:CoexistsWith
+id	BSPO:0000120	biolink:LocatedIn
+id	BSPO:0000121	biolink:LocatedIn
+id	BSPO:0000122	biolink:LocatedIn
+id	BSPO:0000123	biolink:LocatedIn
+id	BSPO:0000124	biolink:LocatedIn
+id	BSPO:0000125	biolink:LocatedIn
+id	BSPO:0000126	biolink:LocatedIn
+id	BSPO:0001100	biolink:LocatedIn
+id	BSPO:0001101	biolink:LocatedIn
+id	BSPO:0001106	biolink:PartOf
+id	BSPO:0001107	biolink:LocatedIn
+id	BSPO:0001108	biolink:PartOf
+id	BSPO:0001113	biolink:PartOf
+id	BSPO:0001115	biolink:PartOf
+id	BSPO:0005001	biolink:Overlaps
+id	BSPO:0015001	biolink:CoexistsWith
+id	BSPO:0015002	biolink:CoexistsWith
+id	BSPO:0015003	biolink:CoexistsWith
+id	BSPO:0015005	biolink:CoexistsWith
+id	BSPO:0015006	biolink:CoexistsWith
+id	BSPO:0015007	biolink:CoexistsWith
+id	BSPO:0015008	biolink:CoexistsWith
+id	BSPO:0015009	biolink:CoexistsWith
+id	BSPO:0015012	biolink:CoexistsWith
+id	BSPO:0015014	biolink:CoexistsWith
+id	BSPO:0015101	biolink:LocatedIn
+id	BSPO:0015102	biolink:LocatedIn
+id	BSPO:0015202	biolink:LocatedIn
+id	BSPO:parallel_to	biolink:CoexistsWith
+id	BTO:develops_from	biolink:DevelopsFrom
+id	BTO:related_to	biolink:RelatedTo
+id	CARO:0000000	biolink:AnatomicalEntity
+id	CARO:0001010	biolink:OrganismalEntity
+id	CHADO:feature_relationship	biolink:SequenceFeatureRelationship
+id	CHEBI:23367	biolink:MolecularEntity
+id	CHEBI:23888	biolink:Drug
+id	CHEBI:24431	biolink:ChemicalEntity
+id	CHEBI:24432	biolink:BiologicalRoleMixin
+id	CHEBI:33290	biolink:Food
+id	CHEBI:33697	biolink:RNAProduct
+id	CHEBI:59999	biolink:SmallMolecule
+id	CHEBI:64047	biolink:FoodAdditive
+id	CHEBI:78299	biolink:EnvironmentalFoodContaminant
+id	CHEBI:is_conjugate_acid_of	biolink:RelatedTo
+id	CHEBI:is_conjugate_base_of	biolink:RelatedTo
+id	CHEBI:is_substituent_group_from	biolink:PartOf
+id	CHEMBL.MECHANISM:disrupting_agent	biolink:Disrupts
+id	CHEMBL.MECHANISM:equivalent_to	biolink:SameAs
+id	CHEMBL.MECHANISM:modulator	biolink:Regulates
+id	CHEMBL.MECHANISM:overlaps_with	biolink:Overlaps
+id	CHEMBL.MECHANISM:subset_of	biolink:SubclassOf
+id	CHEMBL.MECHANISM:superset_of	biolink:SuperclassOf
+id	CIO:0000028	biolink:ConfidenceLevel
+id	CL:0000000	biolink:Cell
+id	CL:has_completed	biolink:HasCompleted
+id	CL:has_high_plasma_membrane_amount	biolink:HasIncreasedAmount
+id	CL:has_low_plasma_membrane_amount	biolink:HasDecreasedAmount
+id	CL:has_not_completed	biolink:HasNotCompleted
+id	CL:lacks_part	biolink:LacksPart
+id	CL:lacks_plasma_membrane_part	biolink:LacksPart
+id	CLO:0000031	biolink:CellLine
+id	CPT:has_add_on_code	biolink:RelatedTo
+id	CPT:has_possibly_included_panel_element	biolink:HasAttribute
+id	CPT:mapped_to	biolink:RelatedTo
+id	CPT:panel_element_of	biolink:PartOf
+id	CPT:panel_element_of_possibly_included	biolink:PartOf
+id	CTD:affects_binding	biolink:DirectlyPhysicallyInteractsWith
+id	CTD:affects_response_to	biolink:AffectsSensitivityTo
+id	CTD:decreases_response_to	biolink:DecreasesSensitivityTo
+id	CTD:decreases_response_to_substance	biolink:DecreasesSensitivityTo
+id	CTD:increases_response_to	biolink:IncreasesSensitivityTo
+id	CTD:inferred	biolink:Affects
+id	CTD:marker_mechanism	biolink:ContributesTo
+id	CTD:negative_correlation	biolink:NegativelyCorrelatedWith
+id	CTD:positive_correlation	biolink:PositivelyCorrelatedWith
+id	CTD:prediction_hypothesis	biolink:Affects
+id	DDANAT:develops_from	biolink:DevelopsFrom
+id	DGIdb:affects	biolink:Affects
+id	DGIdb:binder	biolink:Binds
+id	DGIdb:cofactor	biolink:DirectlyPhysicallyInteractsWith
+id	DOID-PROPERTY:derives_from	biolink:DerivesFrom
+id	DOID-PROPERTY:has_symptom	biolink:HasPhenotype
+id	DOID:4	biolink:Disease
+id	DRUGBANK:category	biolink:HasAttribute
+id	DRUGBANK:chelator	biolink:DirectlyPhysicallyInteractsWith
+id	DRUGBANK:component_of	biolink:PartOf
+id	DRUGBANK:drug-interaction	biolink:PhysicallyInteractsWith
+id	DRUGBANK:external-identifier	biolink:SameAs
+id	DRUGBANK:pathway	biolink:ParticipatesIn
+id	DRUGBANK:target	biolink:GeneOrGeneProduct
+id	DRUGBANK:treats	biolink:Treats
+id	DrugCentral:5271	biolink:Diagnoses
+id	ECO:0000000	biolink:EvidenceType
+id	ECTO:0000509	biolink:DrugExposure
+id	ECTO:9000000	biolink:ChemicalExposure
+id	EDAM-DATA:1668	biolink:ZScore
+id	EDAM-DATA:1669	biolink:PValue
+id	EFO:0000784	biolink:LocatedIn
+id	EFO:0001444	biolink:ClinicalMeasurement
+id	EFO:0001697	biolink:HasUnit
+id	EFO:0006351	biolink:RelatedTo
+id	EFO:0009708	biolink:PathologicalProcess
+id	EFO:0010558	biolink:PreprintPublication
+id	EFO:is_executed_in	biolink:HasAttribute
+id	EMAPA:0	biolink:AnatomicalEntity
+id	ENVO:01000254	biolink:EnvironmentalFeature
+id	ENVO:01001307	biolink:CoexistsWith
+id	ENVO:02500000	biolink:EnvironmentalProcess
+id	ExO:0000000	biolink:HasStressor
+id	ExO:0000001	biolink:HasReceptor
+id	ExO:0000055	biolink:HasRoute
+id	FBbt:10000000	biolink:AnatomicalEntity
+id	FBcv:0001347	biolink:PhenotypicFeature
+id	FMA:62955	biolink:AnatomicalEntity
+id	FMA:adheres_to	biolink:PhysicallyInteractsWith
+id	FMA:adjacent_to	biolink:CoexistsWith
+id	FMA:afferent_to	biolink:CoexistsWith
+id	FMA:anterior_to	biolink:CoexistsWith
+id	FMA:anteroinferior_to	biolink:CoexistsWith
+id	FMA:anterolateral_to	biolink:CoexistsWith
+id	FMA:anteromedial_to	biolink:CoexistsWith
+id	FMA:anterosuperior_to	biolink:CoexistsWith
+id	FMA:arterial_supply_of	biolink:CoexistsWith
+id	FMA:articulates_with	biolink:CoexistsWith
+id	FMA:attaches_to	biolink:CoexistsWith
+id	FMA:bounded_by	biolink:CoexistsWith
+id	FMA:bounds	biolink:CoexistsWith
+id	FMA:branch_of	biolink:CoexistsWith
+id	FMA:connected_to	biolink:RelatedTo
+id	FMA:connection_type_of	biolink:CoexistsWith
+id	FMA:constitutional_part_of	biolink:PartOf
+id	FMA:contained_in	biolink:PartOf
+id	FMA:contains	biolink:HasPart
+id	FMA:continuation_branch_of	biolink:CoexistsWith
+id	FMA:continuous_distally_with	biolink:CoexistsWith
+id	FMA:continuous_proximally_with	biolink:CoexistsWith
+id	FMA:continuous_with	biolink:RelatedTo
+id	FMA:corresponds_to	biolink:CoexistsWith
+id	FMA:derives	biolink:DerivesInto
+id	FMA:derives_from	biolink:DerivesFrom
+id	FMA:development_type_of	biolink:CoexistsWith
+id	FMA:developmental_stage_of	biolink:CoexistsWith
+id	FMA:develops_from	biolink:DevelopsFrom
+id	FMA:develops_into	biolink:DevelopsFrom
+id	FMA:direct_cell_shape_of	biolink:CoexistsWith
+id	FMA:direct_left_of	biolink:CoexistsWith
+id	FMA:direct_right_of	biolink:CoexistsWith
+id	FMA:distal_to	biolink:CoexistsWith
+id	FMA:drains_into	biolink:CoexistsWith
+id	FMA:efferent_to	biolink:CoexistsWith
+id	FMA:external_to	biolink:CoexistsWith
+id	FMA:formed_by	biolink:CoexistsWith
+id	FMA:forms	biolink:CoexistsWith
+id	FMA:full_grown_phenotype_of	biolink:CoexistsWith
+id	FMA:fuses_with	biolink:CoexistsWith
+id	FMA:fusion_of	biolink:CoexistsWith
+id	FMA:germ_origin_of	biolink:CoexistsWith
+id	FMA:has_adherent	biolink:CoexistsWith
+id	FMA:has_arterial_supply	biolink:CoexistsWith
+id	FMA:has_branch	biolink:CoexistsWith
+id	FMA:has_connection_type	biolink:CoexistsWith
+id	FMA:has_constitutional_part	biolink:HasPart
+id	FMA:has_continuation_branch	biolink:CoexistsWith
+id	FMA:has_development_type	biolink:CoexistsWith
+id	FMA:has_developmental_stage	biolink:CoexistsWith
+id	FMA:has_direct_cell_shape	biolink:CoexistsWith
+id	FMA:has_full_grown_phenotype	biolink:CoexistsWith
+id	FMA:has_fusion	biolink:CoexistsWith
+id	FMA:has_germ_origin	biolink:CoexistsWith
+id	FMA:has_inherent_3d_shape	biolink:CoexistsWith
+id	FMA:has_insertion	biolink:CoexistsWith
+id	FMA:has_location	biolink:LocatedIn
+id	FMA:has_lymphatic_drainage	biolink:CoexistsWith
+id	FMA:has_member	biolink:HasPart
+id	FMA:has_nerve_supply	biolink:CoexistsWith
+id	FMA:has_observed_anatomical_entity	biolink:CoexistsWith
+id	FMA:has_origin	biolink:CoexistsWith
+id	FMA:has_part	biolink:HasPart
+id	FMA:has_primary_segmental_supply	biolink:CoexistsWith
+id	FMA:has_projection	biolink:CoexistsWith
+id	FMA:has_regional_part	biolink:CoexistsWith
+id	FMA:has_related_developmental_entity	biolink:CoexistsWith
+id	FMA:has_secondary_segmental_supply	biolink:CoexistsWith
+id	FMA:has_segmental_composition	biolink:CoexistsWith
+id	FMA:has_segmental_supply	biolink:CoexistsWith
+id	FMA:has_tributary	biolink:CoexistsWith
+id	FMA:has_venous_drainage	biolink:CoexistsWith
+id	FMA:homonym_of	biolink:RelatedTo
+id	FMA:inferior_to	biolink:CoexistsWith
+id	FMA:inferolateral_to	biolink:CoexistsWith
+id	FMA:inferomedial_to	biolink:CoexistsWith
+id	FMA:inherent_3d_shape_of	biolink:CoexistsWith
+id	FMA:insertion_of	biolink:CoexistsWith
+id	FMA:internal_to	biolink:CoexistsWith
+id	FMA:lateral_to	biolink:CoexistsWith
+id	FMA:left_lateral_to	biolink:CoexistsWith
+id	FMA:left_medial_to	biolink:CoexistsWith
+id	FMA:location_of	biolink:LocationOf
+id	FMA:lymphatic_drainage_of	biolink:CoexistsWith
+id	FMA:matures_from	biolink:CoexistsWith
+id	FMA:matures_into	biolink:CoexistsWith
+id	FMA:medial_to	biolink:CoexistsWith
+id	FMA:member_of	biolink:PartOf
+id	FMA:merges_with	biolink:CoexistsWith
+id	FMA:nerve_supply_of	biolink:CoexistsWith
+id	FMA:origin_of	biolink:CoexistsWith
+id	FMA:part_of	biolink:PartOf
+id	FMA:posterior_to	biolink:CoexistsWith
+id	FMA:posteroinferior_to	biolink:CoexistsWith
+id	FMA:posterolateral_to	biolink:CoexistsWith
+id	FMA:posteromedial_to	biolink:CoexistsWith
+id	FMA:posterosuperior_to	biolink:CoexistsWith
+id	FMA:primary_segmental_supply_of	biolink:CoexistsWith
+id	FMA:projects_from	biolink:CoexistsWith
+id	FMA:projects_to	biolink:CoexistsWith
+id	FMA:proximal_to	biolink:CoexistsWith
+id	FMA:receives_attachment_from	biolink:CoexistsWith
+id	FMA:receives_drainage_from	biolink:CoexistsWith
+id	FMA:receives_input_from	biolink:CoexistsWith
+id	FMA:receives_projection	biolink:CoexistsWith
+id	FMA:regional_part_of	biolink:PartOf
+id	FMA:related_developmental_entity_of	biolink:RelatedTo
+id	FMA:related_part	biolink:CoexistsWith
+id	FMA:right_lateral_to	biolink:CoexistsWith
+id	FMA:right_medial_to	biolink:CoexistsWith
+id	FMA:secondary_segmental_supply_of	biolink:CoexistsWith
+id	FMA:segmental_composition_of	biolink:CoexistsWith
+id	FMA:segmental_supply_of	biolink:CoexistsWith
+id	FMA:sends_output_to	biolink:CoexistsWith
+id	FMA:superior_to	biolink:CoexistsWith
+id	FMA:superolateral_to	biolink:CoexistsWith
+id	FMA:superomedial_to	biolink:CoexistsWith
+id	FMA:surrounded_by	biolink:CoexistsWith
+id	FMA:surrounds	biolink:CoexistsWith
+id	FMA:transforms_from	biolink:PrecededBy
+id	FMA:transforms_into	biolink:Precedes
+id	FMA:tributary_of	biolink:CoexistsWith
+id	FMA:venous_drainage_of	biolink:CoexistsWith
+id	FOODON:00001301	biolink:ModelOf
+id	FOODON:00001563	biolink:HasPart
+id	FOODON:00002403	biolink:Food
+id	FOODON:00002420	biolink:HasPart
+id	FOODON:00002452	biolink:Invertebrate
+id	FOODON:03315605	biolink:Fungus
+id	FOODON:03411134	biolink:Mammal
+id	FOODON:03411261	biolink:Fungus
+id	FYPO:0000001	biolink:PhenotypicFeature
+id	GENEPIO:0001739	biolink:PrecededBy
+id	GENO:0000002	biolink:SequenceVariant
+id	GENO:0000133	biolink:Zygosity
+id	GENO:0000141	biolink:GeneticInheritance
+id	GENO:0000382	biolink:HasVariantPart
+id	GENO:0000504	biolink:ReagentTargetedGene
+id	GENO:0000536	biolink:Genotype
+id	GENO:0000790	biolink:RelatedCondition
+id	GENO:0000840	biolink:GeneAssociatedWithCondition
+id	GENO:0000841	biolink:GeneAssociatedWithCondition
+id	GENO:0000871	biolink:Haplotype
+id	GENO:0000897	biolink:GenomicEntity
+id	GENO:0000907	biolink:GeneProductMixin
+id	GO:0003674	biolink:MolecularActivity
+id	GO:0005575	biolink:CellularComponent
+id	GO:0005623	biolink:Cell
+id	GO:0007165	biolink:Pathway
+id	GO:0007610	biolink:Behavior
+id	GO:0008150	biolink:BiologicalProcess
+id	GO:0032991	biolink:MacromolecularComplex
+id	GO:0110165	biolink:AnatomicalEntity
+id	GO:inverse_isa	biolink:SuperclassOf
+id	GO:isa	biolink:SubclassOf
+id	GOREL:0000040	biolink:Causes
+id	GOREL:0001004	biolink:LocatedIn
+id	GOREL:0001006	biolink:Affects
+id	GOREL:0002005	biolink:RelatedTo
+id	GOREL:0012006	biolink:RelatedTo
+id	HANCESTRO:0301	biolink:HasAttribute
+id	HANCESTRO:0308	biolink:HasAttribute
+id	HANCESTRO:0330	biolink:Synonym
+id	HCPCS:mapped_to	biolink:RelatedTo
+id	HMDB:at_cellular_location	biolink:LocatedIn
+id	HMDB:at_tissue	biolink:LocatedIn
+id	HMDB:disease	biolink:RelatedTo
+id	HMDB:has_protein_association	biolink:RelatedTo
+id	HMDB:in_biospecimen	biolink:LocatedIn
+id	HMDB:in_pathway	biolink:ParticipatesIn
+id	HP:0000005	biolink:GeneticInheritance
+id	HP:0003674	biolink:Onset
+id	HP:0031797	biolink:ClinicalCourse
+id	HsapDv:0000000	biolink:LifeStage
+id	IAO:0000013	biolink:Publication
+id	IAO:0000030	biolink:InformationContentEntity
+id	IAO:0000039	biolink:HasUnit
+id	IAO:0000100	biolink:Dataset
+id	IAO:0000115	biolink:Description
+id	IAO:0000142	biolink:Mentions
+id	IAO:0000311	biolink:Publication
+id	IAO:0000313	biolink:Patent
+id	IDO:0000664	biolink:ContributesTo
+id	INO:0000154	biolink:HasAttribute
+id	LOINC:MTHU019741	biolink:MechanismOfAction
+id	LOINC:analyzes	biolink:QuantifierQualifier
+id	LOINC:class_of	biolink:SubclassOf
+id	LOINC:component_of	biolink:PartOf
+id	LOINC:has_action_guidance	biolink:HasAttribute
+id	LOINC:has_adjustment	biolink:HasAttribute
+id	LOINC:has_aggregation_view	biolink:HasAttribute
+id	LOINC:has_answer	biolink:RelatedTo
+id	LOINC:has_approach_guidance	biolink:HasAttribute
+id	LOINC:has_archetype	biolink:SubclassOf
+id	LOINC:has_challenge	biolink:RelatedTo
+id	LOINC:has_class	biolink:SubclassOf
+id	LOINC:has_component	biolink:HasPart
+id	LOINC:has_count	biolink:HasCount
+id	LOINC:has_divisor	biolink:HasAttribute
+id	LOINC:has_evaluation	biolink:RelatedTo
+id	LOINC:has_exam	biolink:HasAttribute
+id	LOINC:has_fragments_for_synonyms	biolink:HasInput
+id	LOINC:has_imaged_location	biolink:OccursIn
+id	LOINC:has_imaging_focus	biolink:LocatedIn
+id	LOINC:has_lateral_anatomic_location	biolink:CoexistsWith
+id	LOINC:has_lateral_location_presence	biolink:CoexistsWith
+id	LOINC:has_member	biolink:HasPart
+id	LOINC:has_method	biolink:HasAttribute
+id	LOINC:has_modality_subtype	biolink:HasAttribute
+id	LOINC:has_modality_type	biolink:HasAttributeType
+id	LOINC:has_object_guidance	biolink:HasAttribute
+id	LOINC:has_parent_group	biolink:SubclassOf
+id	LOINC:has_pharmaceutical_route	biolink:HasRoute
+id	LOINC:has_scale	biolink:HasAttribute
+id	LOINC:has_subject	biolink:HasParticipant
+id	LOINC:has_suffix	biolink:HasAttribute
+id	LOINC:has_supersystem	biolink:PartOf
+id	LOINC:has_system	biolink:HasInput
+id	LOINC:has_time_aspect	biolink:HasAttribute
+id	LOINC:has_time_modifier	biolink:HasAttribute
+id	LOINC:has_timing_of	biolink:HasAttribute
+id	LOINC:has_view_type	biolink:HasAttributeType
+id	LOINC:is_given_pharmaceutical_substance_for	biolink:ParticipatesIn
+id	LOINC:is_presence_guidance_for	biolink:SubclassOf
+id	LOINC:mapped_to	biolink:RelatedTo
+id	LOINC:measured_by	biolink:QuantifierQualifier
+id	LOINC:member_of	biolink:PartOf
+id	LOINC:mth_has_expanded_form	biolink:RelatedTo
+id	LOINC:multipart_of	biolink:PartOf
+id	LOINC:property_of	biolink:QuantifierQualifier
+id	MA:0000001	biolink:AnatomicalEntity
+id	MAXO:0000001	biolink:Procedure
+id	MAXO:0000058	biolink:Treatment
+id	MEDDRA:classified_as	biolink:CloseMatch
+id	MEDDRA:has_member	biolink:HasPart
+id	MEDDRA:member_of	biolink:PartOf
+id	MESH:D002477	biolink:Cell
+id	MESH:D010641	biolink:PhenotypicFeature
+id	MESH:RO	biolink:RelatedTo
+id	MESH:has_mapping_qualifier	biolink:RelatedTo
+id	MESH:inverse_isa	biolink:SuperclassOf
+id	MESH:isa	biolink:SubclassOf
+id	MESH:mapped_to	biolink:RelatedTo
+id	MI:1046	biolink:InteractingMoleculesCategory
+id	MI:2044	biolink:MechanismOfAction
+id	MOD:00000	biolink:PosttranslationalModification
+id	MONDO:0000001	biolink:Disease
+id	MONDO:0042489	biolink:Disease
+id	MONDO:disease_causes_feature	biolink:Causes
+id	MONDO:disease_has_basis_in_accumulation_of	biolink:DiseaseHasBasisIn
+id	MONDO:disease_has_basis_in_development_of	biolink:DiseaseHasBasisIn
+id	MONDO:disease_has_location	biolink:DiseaseHasLocation
+id	MONDO:disease_has_major_feature	biolink:HasPart
+id	MONDO:disease_shares_features_of	biolink:RelatedTo
+id	MONDO:disease_triggers	biolink:Causes
+id	MONDO:equivalentTo	biolink:SameAs
+id	MONDO:part_of_progression_of_disease	biolink:PartOf
+id	MONDO:predisposes_towards	biolink:ContributesTo
+id	MP:0000001	biolink:PhenotypicFeature
+id	MPATH:0	biolink:PathologicalEntityMixin
+id	MPATH:596	biolink:PathologicalProcess
+id	MPATH:603	biolink:PathologicalAnatomicalStructure
+id	NBO-PROPERTY:by_means	biolink:ActivelyInvolvedIn
+id	NBO-PROPERTY:has_participant	biolink:HasParticipant
+id	NBO-PROPERTY:in_response_to	biolink:Causes
+id	NBO-PROPERTY:is_about	biolink:RelatedTo
+id	NBO:0000243	biolink:BehavioralFeature
+id	NCBITaxon:10239	biolink:Virus
+id	NCBITaxon:131567	biolink:CellularOrganism
+id	NCBITaxon:1670606	biolink:Fungus
+id	NCBITaxon:1869227	biolink:Bacterium
+id	NCBITaxon:40674	biolink:Mammal
+id	NCBITaxon:7742	biolink:Vertebrate
+id	NCBITaxon:9606	biolink:Human
+id	NCIT-OBO:C142749	biolink:WebPage
+id	NCIT-OBO:C41203	biolink:DrugLabel
+id	NCIT:A11	biolink:SubclassOf
+id	NCIT:A14	biolink:SubclassOf
+id	NCIT:A16	biolink:SubclassOf
+id	NCIT:A3	biolink:SubclassOf
+id	NCIT:A7	biolink:PhysicallyInteractsWith
+id	NCIT:Anatomic_Structure_Has_Location_Role	biolink:LocationOf
+id	NCIT:C12219	biolink:AnatomicalEntity
+id	NCIT:C13379	biolink:ProteinDomain
+id	NCIT:C14209	biolink:Fungus
+id	NCIT:C142192	biolink:StudyVariable
+id	NCIT:C14225	biolink:Human
+id	NCIT:C14228	biolink:Invertebrate
+id	NCIT:C14234	biolink:Mammal
+id	NCIT:C14258	biolink:Plant
+id	NCIT:C15220	biolink:Diagnoses
+id	NCIT:C16798	biolink:InLinkageDisequilibriumWith
+id	NCIT:C16956	biolink:PathologicalProcess
+id	NCIT:C16977	biolink:PhenotypicFeature
+id	NCIT:C172573	biolink:DrugRegulatoryStatusWorldWide
+id	NCIT:C19151	biolink:PathologicalProcess
+id	NCIT:C19984	biolink:CommonDataElement
+id	NCIT:C20401	biolink:ChemicalMixture
+id	NCIT:C25499	biolink:Event
+id	NCIT:C26548	biolink:GeneProductMixin
+id	NCIT:C2861	biolink:HasSideEffect
+id	NCIT:C2991	biolink:Disease
+id	NCIT:C37933	biolink:ContraindicatedIn
+id	NCIT:C42677	biolink:ReactionDirection
+id	NCIT:C43431	biolink:Activity
+id	NCIT:C44185	biolink:PValue
+id	NCIT:C45822	biolink:Gene
+id	NCIT:C45827	biolink:GeneticInheritance
+id	NCIT:C54680	biolink:MechanismOfAction
+id	NCIT:C63536	biolink:Study
+id	NCIT:C68741	biolink:ZScore
+id	NCIT:C71104	biolink:ClinicalTrial
+id	NCIT:C79659	biolink:Plant
+id	NCIT:R101	biolink:Affects
+id	NCIT:R102	biolink:Affects
+id	NCIT:R108	biolink:HasPhenotype
+id	NCIT:R113	biolink:Affects
+id	NCIT:R115	biolink:HasPhenotype
+id	NCIT:R124	biolink:Affects
+id	NCIT:R130	biolink:ParticipatesIn
+id	NCIT:R131	biolink:ParticipatesIn
+id	NCIT:R133	biolink:Affects
+id	NCIT:R145	biolink:LocatedIn
+id	NCIT:R146	biolink:Affects
+id	NCIT:R150	biolink:Affects
+id	NCIT:R155	biolink:LocatedIn
+id	NCIT:R156	biolink:LocatedIn
+id	NCIT:R158	biolink:Affects
+id	NCIT:R160	biolink:Affects
+id	NCIT:R165	biolink:LocatedIn
+id	NCIT:R166	biolink:LocatedIn
+id	NCIT:R167	biolink:LocatedIn
+id	NCIT:R168	biolink:LocatedIn
+id	NCIT:R169	biolink:LocatedIn
+id	NCIT:R170	biolink:LocatedIn
+id	NCIT:R171	biolink:LocatedIn
+id	NCIT:R172	biolink:DrugRegulatoryStatusWorldWide
+id	NCIT:R173	biolink:Affects
+id	NCIT:R175	biolink:GeneAssociatedWithCondition
+id	NCIT:R176	biolink:ConditionAssociatedWithGene
+id	NCIT:R178	biolink:HasGeneProduct
+id	NCIT:R23	biolink:Affects
+id	NCIT:R25	biolink:Affects
+id	NCIT:R27	biolink:PartOf
+id	NCIT:R29	biolink:Produces
+id	NCIT:R30	biolink:Affects
+id	NCIT:R31	biolink:HasOutput
+id	NCIT:R36	biolink:SubclassOf
+id	NCIT:R37	biolink:ParticipatesIn
+id	NCIT:R38	biolink:GeneAssociatedWithCondition
+id	NCIT:R39	biolink:BiomarkerFor
+id	NCIT:R40	biolink:LocatedIn
+id	NCIT:R42	biolink:SubclassOf
+id	NCIT:R46	biolink:ExpressedIn
+id	NCIT:R47	biolink:BiomarkerFor
+id	NCIT:R48	biolink:GeneAssociatedWithCondition
+id	NCIT:R49	biolink:ExpressedIn
+id	NCIT:R50	biolink:HasPart
+id	NCIT:R51	biolink:ParticipatesIn
+id	NCIT:R52	biolink:CapableOf
+id	NCIT:R53	biolink:ParticipatesIn
+id	NCIT:R72	biolink:Affects
+id	NCIT:R82	biolink:PartOf
+id	NCIT:R88	biolink:HasAttribute
+id	NCIT:R89	biolink:HasPhenotype
+id	NCIT:allele_has_abnormality	biolink:Causes
+id	NCIT:allele_has_activity	biolink:HasMolecularConsequence
+id	NCIT:biological_process_has_result_biological_process	biolink:Causes
+id	NCIT:cdrh_parent_of	biolink:SuperclassOf
+id	NCIT:chemical_or_drug_has_physiologic_effect	biolink:Causes
+id	NCIT:chemical_or_drug_initiates_biological_process	biolink:Causes
+id	NCIT:chromosome_mapped_to_disease	biolink:Causes
+id	NCIT:complex_has_physical_part	biolink:HasPart
+id	NCIT:ctcae_5_parent_of	biolink:SuperclassOf
+id	NCIT:disease_has_molecular_abnormality	biolink:HasBiomarker
+id	NCIT:disease_has_normal_tissue_origin	biolink:Causes
+id	NCIT:disease_is_marked_by_gene	biolink:HasBiomarker
+id	NCIT:disease_may_have_associated_disease	biolink:RelatedTo
+id	NCIT:eo_disease_has_property_or_attribute	biolink:HasAttribute
+id	NCIT:gene_encodes_gene_product	biolink:HasGeneProduct
+id	NCIT:gene_mapped_to_disease	biolink:Affects
+id	NCIT:gene_product_has_chemical_classification	biolink:SubclassOf
+id	NCIT:genetic_biomarker_related_to	biolink:BiomarkerFor
+id	NCIT:has_data_element	biolink:HasAttribute
+id	NCIT:has_pharmaceutical_administration_method	biolink:HasAttribute
+id	NCIT:has_pharmaceutical_basic_dose_form	biolink:HasAttribute
+id	NCIT:has_pharmaceutical_intended_site	biolink:HasAttribute
+id	NCIT:has_pharmaceutical_release_characteristics	biolink:HasAttribute
+id	NCIT:has_pharmaceutical_state_of_matter	biolink:HasAttribute
+id	NCIT:has_pharmaceutical_transformation	biolink:HasAttribute
+id	NCIT:has_salt_form	biolink:ChemicallySimilarTo
+id	NCIT:human_disease_maps_to_eo_disease	biolink:RelatedTo
+id	NCIT:is_abnormal_cell_of_disease	biolink:RelatedTo
+id	NCIT:is_component_of_chemotherapy_regimen	biolink:PartOf
+id	NCIT:is_molecular_abnormality_of_disease	biolink:BiomarkerFor
+id	NCIT:is_qualified_by	biolink:HasAttribute
+id	NCIT:is_related_to_endogenous_product	biolink:RelatedTo
+id	NCIT:process_initiates_biological_process	biolink:Causes
+id	NCIT:process_involves_gene	biolink:HasParticipant
+id	NCIT:qualifier_applies_to	biolink:HasAttribute
+id	NCIT:role_has_domain	biolink:HasAttribute
+id	NCIT:role_has_range	biolink:HasAttribute
+id	NCIT:subset_includes_concept	biolink:SuperclassOf
+id	NDDF:has_dose_form	biolink:SubclassOf
+id	NDDF:has_ingredient	biolink:HasPart
+id	NDDF:ingredient_of	biolink:PartOf
+id	OBAN:association	biolink:Association
+id	OBAN:association_has_object	biolink:Object
+id	OBAN:association_has_object_property	biolink:HasAttribute
+id	OBAN:association_has_predicate	biolink:Predicate
+id	OBAN:association_has_subject	biolink:Subject
+id	OBAN:association_has_subject_property	biolink:HasAttribute
+id	OBI:0000047	biolink:ProcessedMaterial
+id	OBI:0000175	biolink:PValue
+id	OBI:0000181	biolink:PopulationOfIndividualOrganisms
+id	OBI:0000293	biolink:HasParticipant
+id	OBI:0000295	biolink:ParticipatesIn
+id	OBI:0000299	biolink:HasOutput
+id	OBI:0000747	biolink:MaterialSample
+id	OBI:0001927	biolink:HasAttribute
+id	OBI:1110122	biolink:PathologicalProcess
+id	OGMS:0000090	biolink:Treatment
+id	OMIM:has_inheritance_type	biolink:Inheritance
+id	OMIM:has_manifestation	biolink:SuperclassOf
+id	OMIM:manifestation_of	biolink:ManifestationOf
+id	OMIT:0008565	biolink:Invertebrate
+id	OMIT:0015545	biolink:Vertebrate
+id	PATO:0000001	biolink:PhenotypicFeature
+id	PATO:0000047	biolink:BiologicalSex
+id	PATO:0000085	biolink:AssociatedWithSensitivityTo
+id	PATO:0001894	biolink:PhenotypicSex
+id	PATO:0001995	biolink:PhenotypicQuality
+id	PATO:0020000	biolink:GenotypicSex
+id	PATO:correlates_with	biolink:CorrelatedWith
+id	PATO:reciprocal_of	biolink:RelatedTo
+id	PCO:0000001	biolink:PopulationOfIndividualOrganisms
+id	PHAROS:drug_targets	biolink:DirectlyPhysicallyInteractsWith
+id	PO:0000003	biolink:Plant
+id	PR:000000001	biolink:Protein
+id	PR:has_gene_template	biolink:HasGeneProduct
+id	PR:lacks_part	biolink:LacksPart
+id	PR:non-covalently_bound_to	biolink:PhysicallyInteractsWith
+id	PW:0000001	biolink:Pathway
+id	PathWhiz:has_bound	biolink:HasParticipant
+id	PathWhiz:has_compound	biolink:HasParticipant
+id	PathWhiz:has_element_collection	biolink:HasParticipant
+id	PathWhiz:has_element_in_bound	biolink:HasPart
+id	PathWhiz:has_enzyme	biolink:HasParticipant
+id	PathWhiz:has_left_element	biolink:HasInput
+id	PathWhiz:has_location	biolink:OccursIn
+id	PathWhiz:has_nucleic_acid	biolink:HasParticipant
+id	PathWhiz:has_protein	biolink:HasParticipant
+id	PathWhiz:has_protein_in_complex	biolink:HasPart
+id	PathWhiz:has_reaction	biolink:HasParticipant
+id	PathWhiz:has_right_element	biolink:HasOutput
+id	PathWhiz:in_species	biolink:OccursIn
+id	RO:0000052	biolink:RelatedTo
+id	RO:0000056	biolink:ParticipatesIn
+id	RO:0000057	biolink:HasParticipant
+id	RO:0000086	biolink:HasAttribute
+id	RO:0000087	biolink:HasAttribute
+id	RO:0001000	biolink:DerivesFrom
+id	RO:0001001	biolink:DerivesInto
+id	RO:0001015	biolink:LocationOf
+id	RO:0001018	biolink:PartOf
+id	RO:0001019	biolink:HasPart
+id	RO:0001022	biolink:CausedBy
+id	RO:0001025	biolink:LocatedIn
+id	RO:0002001	biolink:RelatedTo
+id	RO:0002002	biolink:RelatedTo
+id	RO:0002003	biolink:RelatedTo
+id	RO:0002007	biolink:PartOf
+id	RO:0002008	biolink:RelatedTo
+id	RO:0002082	biolink:TemporallyRelatedTo
+id	RO:0002083	biolink:TemporallyRelatedTo
+id	RO:0002084	biolink:RelatedTo
+id	RO:0002087	biolink:PrecededBy
+id	RO:0002090	biolink:Precedes
+id	RO:0002092	biolink:RelatedTo
+id	RO:0002093	biolink:RelatedTo
+id	RO:0002100	biolink:Overlaps
+id	RO:0002102	biolink:Overlaps
+id	RO:0002104	biolink:HasPart
+id	RO:0002131	biolink:Overlaps
+id	RO:0002134	biolink:RelatedTo
+id	RO:0002150	biolink:RelatedTo
+id	RO:0002159	biolink:RelatedTo
+id	RO:0002160	biolink:InTaxon
+id	RO:0002162	biolink:InTaxon
+id	RO:0002176	biolink:RelatedTo
+id	RO:0002177	biolink:RelatedTo
+id	RO:0002178	biolink:RelatedTo
+id	RO:0002179	biolink:RelatedTo
+id	RO:0002180	biolink:HasPart
+id	RO:0002200	biolink:HasPhenotype
+id	RO:0002202	biolink:DevelopsFrom
+id	RO:0002203	biolink:DevelopsFrom
+id	RO:0002204	biolink:GeneProductOf
+id	RO:0002205	biolink:HasGeneProduct
+id	RO:0002206	biolink:ExpressedIn
+id	RO:0002207	biolink:DevelopsFrom
+id	RO:0002215	biolink:CapableOf
+id	RO:0002216	biolink:ParticipatesIn
+id	RO:0002219	biolink:CoexistsWith
+id	RO:0002220	biolink:CoexistsWith
+id	RO:0002221	biolink:CoexistsWith
+id	RO:0002223	biolink:TemporallyRelatedTo
+id	RO:0002224	biolink:TemporallyRelatedTo
+id	RO:0002225	biolink:DevelopsFrom
+id	RO:0002226	biolink:DevelopsFrom
+id	RO:0002229	biolink:TemporallyRelatedTo
+id	RO:0002230	biolink:TemporallyRelatedTo
+id	RO:0002231	biolink:OccursIn
+id	RO:0002232	biolink:OccursIn
+id	RO:0002233	biolink:HasInput
+id	RO:0002234	biolink:HasOutput
+id	RO:0002255	biolink:ContributesTo
+id	RO:0002256	biolink:Causes
+id	RO:0002285	biolink:PrecededBy
+id	RO:0002292	biolink:Expresses
+id	RO:0002295	biolink:Regulates
+id	RO:0002296	biolink:HasOutput
+id	RO:0002297	biolink:HasOutput
+id	RO:0002298	biolink:HasOutput
+id	RO:0002299	biolink:HasOutput
+id	RO:0002302	biolink:TreatedBy
+id	RO:0002303	biolink:LocatedIn
+id	RO:0002314	biolink:RelatedTo
+id	RO:0002315	biolink:Causes
+id	RO:0002322	biolink:RelatedTo
+id	RO:0002325	biolink:ColocalizesWith
+id	RO:0002326	biolink:ContributesTo
+id	RO:0002328	biolink:RelatedTo
+id	RO:0002331	biolink:ActivelyInvolvedIn
+id	RO:0002332	biolink:RelatedTo
+id	RO:0002333	biolink:EnabledBy
+id	RO:0002338	biolink:RelatedTo
+id	RO:0002339	biolink:RelatedTo
+id	RO:0002341	biolink:RelatedTo
+id	RO:0002342	biolink:RelatedTo
+id	RO:0002343	biolink:Affects
+id	RO:0002344	biolink:RelatedTo
+id	RO:0002348	biolink:RelatedTo
+id	RO:0002349	biolink:RelatedTo
+id	RO:0002352	biolink:IsInputOf
+id	RO:0002353	biolink:IsOutputOf
+id	RO:0002354	biolink:IsOutputOf
+id	RO:0002355	biolink:Affects
+id	RO:0002356	biolink:RelatedTo
+id	RO:0002371	biolink:RelatedTo
+id	RO:0002372	biolink:RelatedTo
+id	RO:0002373	biolink:RelatedTo
+id	RO:0002374	biolink:RelatedTo
+id	RO:0002376	biolink:PartOf
+id	RO:0002380	biolink:PartOf
+id	RO:0002385	biolink:RelatedTo
+id	RO:0002387	biolink:RelatedTo
+id	RO:0002410	biolink:Causes
+id	RO:0002411	biolink:Precedes
+id	RO:0002412	biolink:Precedes
+id	RO:0002432	biolink:ActiveIn
+id	RO:0002433	biolink:Overlaps
+id	RO:0002435	biolink:GeneticallyInteractsWith
+id	RO:0002436	biolink:DirectlyPhysicallyInteractsWith
+id	RO:0002448	biolink:Regulates
+id	RO:0002451	biolink:RelatedTo
+id	RO:0002488	biolink:TemporallyRelatedTo
+id	RO:0002489	biolink:TemporallyRelatedTo
+id	RO:0002492	biolink:TemporallyRelatedTo
+id	RO:0002493	biolink:TemporallyRelatedTo
+id	RO:0002494	biolink:RelatedTo
+id	RO:0002495	biolink:RelatedTo
+id	RO:0002496	biolink:TemporallyRelatedTo
+id	RO:0002497	biolink:TemporallyRelatedTo
+id	RO:0002500	biolink:CapableOf
+id	RO:0002503	biolink:ActivelyInvolvedIn
+id	RO:0002505	biolink:ParticipatesIn
+id	RO:0002506	biolink:Causes
+id	RO:0002507	biolink:Causes
+id	RO:0002509	biolink:Causes
+id	RO:0002510	biolink:TranscribedFrom
+id	RO:0002511	biolink:TranscribedTo
+id	RO:0002512	biolink:TranslationOf
+id	RO:0002513	biolink:TranslatesTo
+id	RO:0002524	biolink:HasPart
+id	RO:0002551	biolink:HasPart
+id	RO:0002558	biolink:HasEvidence
+id	RO:0002565	biolink:HasParticipant
+id	RO:0002568	biolink:RelatedTo
+id	RO:0002571	biolink:PartOf
+id	RO:0002572	biolink:PartOf
+id	RO:0002573	biolink:RelatedTo
+id	RO:0002576	biolink:PartOf
+id	RO:0002578	biolink:DirectlyPhysicallyInteractsWith
+id	RO:0002588	biolink:HasOutput
+id	RO:0002590	biolink:HasInput
+id	RO:0002591	biolink:Affects
+id	RO:0002592	biolink:Affects
+id	RO:0002604	biolink:OppositeOf
+id	RO:0002606	biolink:Treats
+id	RO:0002607	biolink:BiomarkerFor
+id	RO:0002608	biolink:CausedBy
+id	RO:0002610	biolink:CorrelatedWith
+id	RO:0003000	biolink:Produces
+id	RO:0003001	biolink:ProducedBy
+id	RO:0003301	biolink:ModelOf
+id	RO:0003303	biolink:Causes
+id	RO:0003304	biolink:ContributesTo
+id	RO:0003307	biolink:AmelioratesCondition
+id	RO:0003309	biolink:ExacerbatesCondition
+id	RO:0004000	biolink:ConditionAssociatedWithGene
+id	RO:0004001	biolink:Causes
+id	RO:0004007	biolink:HasParticipant
+id	RO:0004008	biolink:HasOutput
+id	RO:0004009	biolink:HasInput
+id	RO:0004019	biolink:CausedBy
+id	RO:0004021	biolink:HasParticipant
+id	RO:0004022	biolink:HasPhenotype
+id	RO:0004024	biolink:Disrupts
+id	RO:0004025	biolink:Disrupts
+id	RO:0004026	biolink:RelatedTo
+id	RO:0004027	biolink:RelatedTo
+id	RO:0004028	biolink:CausedBy
+id	RO:0004032	biolink:ActsUpstreamOfOrWithinPositiveEffect
+id	RO:0004033	biolink:ActsUpstreamOfOrWithinNegativeEffect
+id	RO:0004034	biolink:ActsUpstreamOfPositiveEffect
+id	RO:0004035	biolink:ActsUpstreamOfNegativeEffect
+id	RO:0009001	biolink:RelatedTo
+id	RO:0009004	biolink:RelatedTo
+id	RO:0009501	biolink:CausedBy
+id	RO:0012003	biolink:Affects
+id	RO:HOM0000000	biolink:SimilarTo
+id	RO:HOM0000001	biolink:HomologousTo
+id	RO:HOM0000011	biolink:ParalogousTo
+id	RO:HOM0000017	biolink:OrthologousTo
+id	RO:HOM0000018	biolink:XenologousTo
+id	RO:has_participant	biolink:HasParticipant
+id	RXNORM:consists_of	biolink:HasPart
+id	RXNORM:constitutes	biolink:PartOf
+id	RXNORM:contained_in	biolink:PartOf
+id	RXNORM:contains	biolink:HasPart
+id	RXNORM:has_dose_form	biolink:SubclassOf
+id	RXNORM:has_doseformgroup	biolink:SubclassOf
+id	RXNORM:has_form	biolink:RelatedTo
+id	RXNORM:has_ingredient	biolink:HasPart
+id	RXNORM:has_part	biolink:HasPart
+id	RXNORM:has_quantified_form	biolink:CloseMatch
+id	RXNORM:has_tradename	biolink:Synonym
+id	RXNORM:ingredient_of	biolink:PartOf
+id	RXNORM:ingredients_of	biolink:PartOf
+id	RXNORM:inverse_isa	biolink:SuperclassOf
+id	RXNORM:isa	biolink:SubclassOf
+id	RXNORM:part_of	biolink:PartOf
+id	RXNORM:precise_ingredient_of	biolink:PartOf
+id	RXNORM:reformulated_to	biolink:RelatedTo
+id	SEMMEDDB:ADMINISTERED_TO	biolink:RelatedTo
+id	SEMMEDDB:AFFECTS	biolink:Affects
+id	SEMMEDDB:ASSOCIATED_WITH	biolink:RelatedTo
+id	SEMMEDDB:CAUSES	biolink:Causes
+id	SEMMEDDB:COEXISTS_WITH	biolink:CoexistsWith
+id	SEMMEDDB:COMPLICATES	biolink:ExacerbatesCondition
+id	SEMMEDDB:CONVERTS_TO	biolink:DerivesInto
+id	SEMMEDDB:DIAGNOSES	biolink:Diagnoses
+id	SEMMEDDB:DISRUPTS	biolink:Disrupts
+id	SEMMEDDB:INTERACTS_WITH	biolink:InteractsWith
+id	SEMMEDDB:ISA	biolink:SubclassOf
+id	SEMMEDDB:LOCATION_OF	biolink:LocationOf
+id	SEMMEDDB:MANIFESTATION_OF	biolink:ManifestationOf
+id	SEMMEDDB:MEASURES	biolink:QuantifierQualifier
+id	SEMMEDDB:OCCURS_IN	biolink:OccursIn
+id	SEMMEDDB:PART_OF	biolink:PartOf
+id	SEMMEDDB:PRECEDES	biolink:Precedes
+id	SEMMEDDB:PREDISPOSES	biolink:PredisposesToCondition
+id	SEMMEDDB:PREVENTS	biolink:PreventativeForCondition
+id	SEMMEDDB:PROCESS_OF	biolink:OccursIn
+id	SEMMEDDB:PRODUCES	biolink:Produces
+id	SEMMEDDB:TREATS	biolink:TreatsOrAppliedOrStudiedToTreat
+id	SEMMEDDB:USES	biolink:HasInput
+id	SEMMEDDB:compared_with	biolink:RelatedTo
+id	SEMMEDDB:higher_than	biolink:RelatedTo
+id	SEMMEDDB:lower_than	biolink:RelatedTo
+id	SEMMEDDB:same_as	biolink:CloseMatch
+id	SEPIO:0000004	biolink:Study
+id	SEPIO:0000168	biolink:HasConfidenceScore
+id	SIO:000006	biolink:BiologicalProcess
+id	SIO:000008	biolink:HasAttribute
+id	SIO:000153	biolink:Patent
+id	SIO:000154	biolink:Article
+id	SIO:000203	biolink:DirectlyPhysicallyInteractsWith
+id	SIO:000302	biolink:WebPage
+id	SIO:000367	biolink:StudyVariable
+id	SIO:000485	biolink:Human
+id	SIO:000614	biolink:Attribute
+id	SIO:000628	biolink:Mentions
+id	SIO:000984	biolink:Genome
+id	SIO:000993	biolink:ChemicalEntityToDiseaseOrPhenotypicFeatureAssociation
+id	SIO:000994	biolink:Study
+id	SIO:001000	biolink:ClinicalTrial
+id	SIO:001005	biolink:DrugExposure
+id	SIO:001050	biolink:MaterialSample
+id	SIO:001061	biolink:PopulationOfIndividualOrganisms
+id	SIO:001066	biolink:Study
+id	SIO:001079	biolink:Genotype
+id	SIO:001225	biolink:RegulatoryRegion
+id	SIO:001235	biolink:Noncoding_rNAProduct
+id	SIO:001250	biolink:ChemicalEntityToPathwayAssociation
+id	SIO:001262	biolink:AnatomicalEntity
+id	SIO:001331	biolink:Diagnoses
+id	SIO:001379	biolink:ProteinDomain
+id	SIO:001390	biolink:CodingSequence
+id	SIO:001397	biolink:MicroRNA
+id	SIO:001398	biolink:Treatment
+id	SIO:001399	biolink:ChemicalExposure
+id	SIO:001400	biolink:CellularComponent
+id	SIO:010000	biolink:IndividualOrganism
+id	SIO:010001	biolink:Cell
+id	SIO:010004	biolink:ChemicalEntity
+id	SIO:010035	biolink:Gene
+id	SIO:010043	biolink:Protein
+id	SIO:010046	biolink:BiologicalEntity
+id	SIO:010056	biolink:PhenotypicFeature
+id	SIO:010080	biolink:TranscribedTo
+id	SIO:010081	biolink:TranscribedFrom
+id	SIO:010082	biolink:TranslatesTo
+id	SIO:010083	biolink:TranslationOf
+id	SIO:010277	biolink:SequenceVariant
+id	SIO:010285	biolink:InComplexWith
+id	SIO:010299	biolink:Disease
+id	SIO:010302	biolink:HomologousTo
+id	SIO:010445	biolink:Exon
+id	SIO:010450	biolink:Transcript
+id	SIO:010526	biolink:Pathway
+id	SNOMED:2949005	biolink:DiagnosticAid
+id	SNOMED:active_ingredient_of	biolink:PartOf
+id	SNOMED:basis_of_strength_substance_of	biolink:PartOf
+id	SNOMED:causative_agent_of	biolink:Causes
+id	SNOMED:cause_of	biolink:Causes
+id	SNOMED:component_of	biolink:PartOf
+id	SNOMED:direct_substance_of	biolink:PartOf
+id	SNOMED:during	biolink:PartOf
+id	SNOMED:entire_anatomy_structure_of	biolink:SubclassOf
+id	SNOMED:focus_of	biolink:PartOf
+id	SNOMED:has_access	biolink:HasAttribute
+id	SNOMED:has_associated_morphology	biolink:RelatedTo
+id	SNOMED:has_associated_procedure	biolink:RelatedTo
+id	SNOMED:has_basic_dose_form	biolink:SuperclassOf
+id	SNOMED:has_clinical_course	biolink:HasAttribute
+id	SNOMED:has_component	biolink:HasPart
+id	SNOMED:has_concentration_strength_denominator_unit	biolink:HasUnit
+id	SNOMED:has_concentration_strength_numerator_unit	biolink:HasUnit
+id	SNOMED:has_concentration_strength_numerator_value	biolink:HasQuantitativeValue
+id	SNOMED:has_count_of_base_of_active_ingredient	biolink:HasAttribute
+id	SNOMED:has_definitional_manifestation	biolink:ManifestationOf
+id	SNOMED:has_dependent	biolink:PartOf
+id	SNOMED:has_direct_device	biolink:ParticipatesIn
+id	SNOMED:has_direct_morphology	biolink:RelatedTo
+id	SNOMED:has_direct_procedure_site	biolink:OccursIn
+id	SNOMED:has_direct_site	biolink:OccursIn
+id	SNOMED:has_disposition	biolink:RelatedTo
+id	SNOMED:has_dose_form	biolink:SubclassOf
+id	SNOMED:has_dose_form_administration_method	biolink:HasAttribute
+id	SNOMED:has_dose_form_intended_site	biolink:HasRoute
+id	SNOMED:has_dose_form_release_characteristic	biolink:HasAttribute
+id	SNOMED:has_dose_form_transformation	biolink:HasAttribute
+id	SNOMED:has_finding_context	biolink:HasAttribute
+id	SNOMED:has_finding_informer	biolink:HasAttribute
+id	SNOMED:has_finding_method	biolink:HasInput
+id	SNOMED:has_finding_site	biolink:LocatedIn
+id	SNOMED:has_indirect_device	biolink:HasParticipant
+id	SNOMED:has_indirect_morphology	biolink:RelatedTo
+id	SNOMED:has_indirect_procedure_site	biolink:LocatedIn
+id	SNOMED:has_inherent_attribute	biolink:HasAttribute
+id	SNOMED:has_inherent_location	biolink:LocatedIn
+id	SNOMED:has_intent	biolink:HasAttribute
+id	SNOMED:has_interpretation	biolink:HasAttribute
+id	SNOMED:has_laterality	biolink:HasAttribute
+id	SNOMED:has_measurement_method	biolink:HasAttribute
+id	SNOMED:has_method	biolink:HasAttribute
+id	SNOMED:has_modification	biolink:RelatedTo
+id	SNOMED:has_occurrence	biolink:OccursIn
+id	SNOMED:has_pathological_process	biolink:Affects
+id	SNOMED:has_precondition	biolink:HasInput
+id	SNOMED:has_presentation_strength_denominator_unit	biolink:HasUnit
+id	SNOMED:has_presentation_strength_denominator_value	biolink:HasQuantitativeValue
+id	SNOMED:has_presentation_strength_numerator_unit	biolink:HasUnit
+id	SNOMED:has_presentation_strength_numerator_value	biolink:HasQuantitativeValue
+id	SNOMED:has_priority	biolink:HasAttribute
+id	SNOMED:has_procedure_context	biolink:HasAttribute
+id	SNOMED:has_procedure_device	biolink:HasParticipant
+id	SNOMED:has_procedure_morphology	biolink:RelatedTo
+id	SNOMED:has_procedure_site	biolink:OccursIn
+id	SNOMED:has_process_duration	biolink:HasAttribute
+id	SNOMED:has_process_output	biolink:Produces
+id	SNOMED:has_property	biolink:HasAttribute
+id	SNOMED:has_realization	biolink:Causes
+id	SNOMED:has_recipient_category	biolink:HasParticipant
+id	SNOMED:has_revision_status	biolink:HasAttribute
+id	SNOMED:has_route_of_administration	biolink:HasRoute
+id	SNOMED:has_scale_type	biolink:HasAttribute
+id	SNOMED:has_severity	biolink:HasAttribute
+id	SNOMED:has_specimen	biolink:HasAttribute
+id	SNOMED:has_specimen_source_identity	biolink:HasInput
+id	SNOMED:has_specimen_source_morphology	biolink:RelatedTo
+id	SNOMED:has_specimen_source_topography	biolink:DerivesFrom
+id	SNOMED:has_specimen_substance	biolink:HasInput
+id	SNOMED:has_state_of_matter	biolink:HasAttribute
+id	SNOMED:has_subject_relationship_context	biolink:HasAttribute
+id	SNOMED:has_surgical_approach	biolink:HasAttribute
+id	SNOMED:has_technique	biolink:HasAttribute
+id	SNOMED:has_temporal_context	biolink:HasAttribute
+id	SNOMED:has_time_aspect	biolink:HasAttribute
+id	SNOMED:has_unit_of_presentation	biolink:HasUnit
+id	SNOMED:has_units	biolink:HasAttribute
+id	SNOMED:inherent_location_of	biolink:LocationOf
+id	SNOMED:inheres_in	biolink:RelatedTo
+id	SNOMED:is_interpreted_by	biolink:RelatedTo
+id	SNOMED:occurs_before	biolink:Precedes
+id	SNOMED:occurs_in	biolink:OccursIn
+id	SNOMED:part_anatomy_structure_of	biolink:PartOf
+id	SNOMED:plays_role	biolink:Treats
+id	SNOMED:precise_active_ingredient_of	biolink:PartOf
+id	SNOMED:relative_to_part_of	biolink:RelatedTo
+id	SNOMED:specimen_procedure_of	biolink:Produces
+id	SNOMED:temporally_related_to	biolink:TemporallyRelatedTo
+id	SNOMED:uses_access_device	biolink:HasInput
+id	SNOMED:uses_device	biolink:HasInput
+id	SNOMED:uses_energy	biolink:HasInput
+id	SNOMED:uses_substance	biolink:HasInput
+id	SNOMEDCT:32485007	biolink:Hospitalization
+id	SNOMEDCT:418038007	biolink:AssociatedWithSensitivityTo
+id	SNOMEDCT:47429007	biolink:AssociatedWith
+id	SNOMEDCT:49616005	biolink:ChemicalMixture
+id	SNOMEDCT:8116006	biolink:PhenotypicFeature
+id	SO:0000104	biolink:Polypeptide
+id	SO:0000110	biolink:NucleicAcidEntity
+id	SO:0000147	biolink:Exon
+id	SO:0000235	biolink:TranscriptionFactorBindingSite
+id	SO:0000276	biolink:MicroRNA
+id	SO:0000316	biolink:CodingSequence
+id	SO:0000646	biolink:SiRNA
+id	SO:0000655	biolink:Noncoding_rNAProduct
+id	SO:0000673	biolink:Transcript
+id	SO:0000704	biolink:Gene
+id	SO:0001024	biolink:Haplotype
+id	SO:0001026	biolink:Genome
+id	SO:0001060	biolink:SequenceVariant
+id	SO:0001483	biolink:Snv
+id	SO:0001583	biolink:IsMissenseVariantOf
+id	SO:0001589	biolink:IsFrameshiftVariantOf
+id	SO:0001629	biolink:IsSpliceSiteVariantOf
+id	SO:0001819	biolink:IsSynonymousVariantOf
+id	SO:0002054	biolink:IsNonsenseVariantOf
+id	SO:0002231	biolink:AccessibleDnaRegion
+id	SO:0005836	biolink:RegulatoryRegion
+id	SO:has_origin	biolink:CoexistsWith
+id	SO:similar_to	biolink:SimilarTo
+id	STATO:0000030	biolink:ChiSquaredStatistic
+id	STATO:0000085	biolink:EffectSize
+id	STATO:0000104	biolink:ZScore
+id	STATO:0000258	biolink:StudyVariable
+id	STY:T002	biolink:Plant
+id	STY:T004	biolink:Fungus
+id	STY:T005	biolink:Virus
+id	STY:T007	biolink:Bacterium
+id	STY:T008	biolink:OrganismalEntity
+id	STY:T010	biolink:Vertebrate
+id	STY:T011	biolink:Invertebrate
+id	STY:T015	biolink:Mammal
+id	STY:T016	biolink:Human
+id	STY:T017	biolink:AnatomicalEntity
+id	STY:T018	biolink:GrossAnatomicalStructure
+id	STY:T019	biolink:Disease
+id	STY:T020	biolink:Disease
+id	STY:T023	biolink:GrossAnatomicalStructure
+id	STY:T024	biolink:GrossAnatomicalStructure
+id	STY:T025	biolink:Cell
+id	STY:T026	biolink:CellularComponent
+id	STY:T028	biolink:GenomicEntity
+id	STY:T029	biolink:AnatomicalEntity
+id	STY:T030	biolink:AnatomicalEntity
+id	STY:T031	biolink:AnatomicalEntity
+id	STY:T032	biolink:OrganismAttribute
+id	STY:T034	biolink:Phenomenon
+id	STY:T037	biolink:PathologicalProcess
+id	STY:T038	biolink:Phenomenon
+id	STY:T039	biolink:PhysiologicalProcess
+id	STY:T040	biolink:PhysiologicalProcess
+id	STY:T041	biolink:Behavior
+id	STY:T042	biolink:PhysiologicalProcess
+id	STY:T043	biolink:PhysiologicalProcess
+id	STY:T044	biolink:MolecularActivity
+id	STY:T046	biolink:PathologicalProcess
+id	STY:T047	biolink:Disease
+id	STY:T048	biolink:Disease
+id	STY:T049	biolink:Disease
+id	STY:T050	biolink:BiologicalEntity
+id	STY:T051	biolink:Event
+id	STY:T052	biolink:Activity
+id	STY:T053	biolink:Behavior
+id	STY:T054	biolink:Behavior
+id	STY:T055	biolink:Behavior
+id	STY:T056	biolink:Activity
+id	STY:T057	biolink:Activity
+id	STY:T058	biolink:Activity
+id	STY:T059	biolink:Procedure
+id	STY:T060	biolink:Procedure
+id	STY:T061	biolink:Procedure
+id	STY:T062	biolink:Activity
+id	STY:T063	biolink:Procedure
+id	STY:T064	biolink:Activity
+id	STY:T065	biolink:Activity
+id	STY:T066	biolink:Activity
+id	STY:T067	biolink:Phenomenon
+id	STY:T068	biolink:Phenomenon
+id	STY:T069	biolink:Phenomenon
+id	STY:T070	biolink:Phenomenon
+id	STY:T071	biolink:NamedThing
+id	STY:T072	biolink:PhysicalEntity
+id	STY:T073	biolink:PhysicalEntity
+id	STY:T074	biolink:Device
+id	STY:T075	biolink:Device
+id	STY:T077	biolink:InformationContentEntity
+id	STY:T078	biolink:InformationContentEntity
+id	STY:T079	biolink:InformationContentEntity
+id	STY:T080	biolink:InformationContentEntity
+id	STY:T081	biolink:InformationContentEntity
+id	STY:T082	biolink:InformationContentEntity
+id	STY:T083	biolink:GeographicLocation
+id	STY:T085	biolink:MolecularEntity
+id	STY:T086	biolink:NucleicAcidEntity
+id	STY:T087	biolink:Polypeptide
+id	STY:T088	biolink:MolecularEntity
+id	STY:T089	biolink:InformationContentEntity
+id	STY:T092	biolink:Agent
+id	STY:T093	biolink:Agent
+id	STY:T094	biolink:Agent
+id	STY:T095	biolink:Agent
+id	STY:T096	biolink:Agent
+id	STY:T097	biolink:Cohort
+id	STY:T098	biolink:PopulationOfIndividualOrganisms
+id	STY:T099	biolink:Cohort
+id	STY:T100	biolink:Cohort
+id	STY:T101	biolink:Cohort
+id	STY:T102	biolink:InformationContentEntity
+id	STY:T103	biolink:ChemicalEntity
+id	STY:T109	biolink:SmallMolecule
+id	STY:T110	biolink:SmallMolecule
+id	STY:T111	biolink:SmallMolecule
+id	STY:T114	biolink:NucleicAcidEntity
+id	STY:T115	biolink:SmallMolecule
+id	STY:T116	biolink:Polypeptide
+id	STY:T118	biolink:SmallMolecule
+id	STY:T119	biolink:SmallMolecule
+id	STY:T121	biolink:Drug
+id	STY:T123	biolink:ChemicalEntity
+id	STY:T124	biolink:SmallMolecule
+id	STY:T125	biolink:SmallMolecule
+id	STY:T126	biolink:Protein
+id	STY:T127	biolink:SmallMolecule
+id	STY:T129	biolink:BiologicalEntity
+id	STY:T130	biolink:DiagnosticAid
+id	STY:T131	biolink:ChemicalEntity
+id	STY:T167	biolink:ChemicalEntity
+id	STY:T169	biolink:InformationContentEntity
+id	STY:T170	biolink:Publication
+id	STY:T171	biolink:InformationContentEntity
+id	STY:T184	biolink:PhenotypicFeature
+id	STY:T185	biolink:InformationContentEntity
+id	STY:T190	biolink:PhenotypicFeature
+id	STY:T191	biolink:Disease
+id	STY:T192	biolink:Protein
+id	STY:T195	biolink:Drug
+id	STY:T196	biolink:SmallMolecule
+id	STY:T197	biolink:SmallMolecule
+id	STY:T200	biolink:Drug
+id	STY:T201	biolink:ClinicalAttribute
+id	STY:T203	biolink:Device
+id	TO:0000387	biolink:PhenotypicFeature
+id	UBERGRAPH:is_decrease_of	biolink:Affects
+id	UBERGRAPH:is_increase_of	biolink:Affects
+id	UBERON:0000105	biolink:LifeStage
+id	UBERON:0001062	biolink:AnatomicalEntity
+id	UBERON:0010000	biolink:GrossAnatomicalStructure
+id	UBERON:anastomoses_with	biolink:CoexistsWith
+id	UBERON:anteriorly_connected_to	biolink:CoexistsWith
+id	UBERON:channel_for	biolink:CoexistsWith
+id	UBERON:channels_from	biolink:CoexistsWith
+id	UBERON:channels_into	biolink:CoexistsWith
+id	UBERON:conduit_for	biolink:CoexistsWith
+id	UBERON:distally_connected_to	biolink:CoexistsWith
+id	UBERON:existence_starts_and_ends_during	biolink:CoexistsWith
+id	UBERON:extends_fibers_into	biolink:CoexistsWith
+id	UBERON:filtered_through	biolink:CoexistsWith
+id	UBERON:in_central_side_of	biolink:CoexistsWith
+id	UBERON:in_innermost_side_of	biolink:CoexistsWith
+id	UBERON:in_outermost_side_of	biolink:CoexistsWith
+id	UBERON:indirectly_supplies	biolink:CoexistsWith
+id	UBERON:posteriorly_connected_to	biolink:CoexistsWith
+id	UBERON:protects	biolink:CoexistsWith
+id	UBERON:proximally_connected_to	biolink:CoexistsWith
+id	UBERON:sexually_homologous_to	biolink:CoexistsWith
+id	UBERON:site_of	biolink:OccursIn
+id	UBERON:subdivision_of	biolink:PartOf
+id	UBERON:synapsed_by	biolink:RelatedTo
+id	UBERON_CORE:anastomoses_with	biolink:CoexistsWith
+id	UBERON_CORE:anteriorly_connected_to	biolink:CoexistsWith
+id	UBERON_CORE:channel_for	biolink:CoexistsWith
+id	UBERON_CORE:channels_from	biolink:CoexistsWith
+id	UBERON_CORE:channels_into	biolink:CoexistsWith
+id	UBERON_CORE:conduit_for	biolink:CoexistsWith
+id	UBERON_CORE:distally_connected_to	biolink:CoexistsWith
+id	UBERON_CORE:extends_fibers_into	biolink:CoexistsWith
+id	UBERON_CORE:filtered_through	biolink:CoexistsWith
+id	UBERON_CORE:in_central_side_of	biolink:LocatedIn
+id	UBERON_CORE:in_innermost_side_of	biolink:LocatedIn
+id	UBERON_CORE:in_outermost_side_of	biolink:LocatedIn
+id	UBERON_CORE:indirectly_supplies	biolink:CoexistsWith
+id	UBERON_CORE:layer_part_of	biolink:PartOf
+id	UBERON_CORE:posteriorly_connected_to	biolink:CoexistsWith
+id	UBERON_CORE:protects	biolink:RelatedTo
+id	UBERON_CORE:proximally_connected_to	biolink:CoexistsWith
+id	UBERON_CORE:sexually_homologous_to	biolink:HomologousTo
+id	UBERON_CORE:site_of	biolink:OccursIn
+id	UBERON_CORE:subdivision_of	biolink:PartOf
+id	UBERON_CORE:synapsed_by	biolink:CoexistsWith
+id	UBERON_CORE:transitively_anteriorly_connected_to	biolink:CoexistsWith
+id	UBERON_CORE:transitively_connected_to	biolink:CoexistsWith
+id	UBERON_CORE:transitively_distally_connected_to	biolink:CoexistsWith
+id	UBERON_CORE:transitively_proximally_connected_to	biolink:CoexistsWith
+id	UBERON_CORE:trunk_part_of	biolink:PartOf
+id	UBERON_NONAMESPACE:connected_to	biolink:RelatedTo
+id	UBERON_NONAMESPACE:distally_connected_to	biolink:CoexistsWith
+id	UBERON_NONAMESPACE:innervated_by	biolink:RelatedTo
+id	UBERON_NONAMESPACE:subdivision_of	biolink:CoexistsWith
+id	UMLS:C1514562	biolink:ProteinDomain
+id	UMLS:C4021819	biolink:PhenotypicFeature
+id	UMLS:RB	biolink:SuperclassOf
+id	UMLS:RO	biolink:RelatedTo
+id	UMLS:RQ	biolink:RelatedTo
+id	UMLS:SY	biolink:CloseMatch
+id	UMLS:class_code_classified_by	biolink:RelatedTo
+id	UMLS:component_of	biolink:PartOf
+id	UMLS:exhibited_by	biolink:RelatedTo
+id	UMLS:has_component	biolink:HasPart
+id	UMLS:has_context_binding	biolink:RelatedTo
+id	UMLS:has_form	biolink:RelatedTo
+id	UMLS:has_mapping_qualifier	biolink:RelatedTo
+id	UMLS:has_owning_affiliate	biolink:PartOf
+id	UMLS:has_physiologic_effect	biolink:Causes
+id	UMLS:has_structural_class	biolink:HasAttribute
+id	UMLS:has_supported_concept_property	biolink:HasAttribute
+id	UMLS:has_supported_concept_relationship	biolink:HasAttribute
+id	UMLS:larger_than	biolink:RelatedTo
+id	UMLS:mapped_to	biolink:RelatedTo
+id	UMLS:may_be_qualified_by	biolink:HasAttribute
+id	UMLS:measures	biolink:QuantifierQualifier
+id	UMLS:owning_section_of	biolink:RelatedTo
+id	UMLS:owning_subsection_of	biolink:PartOf
+id	UMLS:related_to	biolink:RelatedTo
+id	UMLSSG:ACTI	biolink:ActivityAndBehavior
+id	UMLSSG:ANAT	biolink:AnatomicalEntity
+id	UMLSSG:CONC	biolink:InformationContentEntity
+id	UMLSSG:DEVI	biolink:Device
+id	UMLSSG:DISO	biolink:Disease
+id	UMLSSG:GEOG	biolink:GeographicLocation
+id	UMLSSG:LIVB	biolink:OrganismalEntity
+id	UMLSSG:OBJC	biolink:NamedThing
+id	UMLSSG:ORGA	biolink:Agent
+id	UMLSSG:PHEN	biolink:Phenomenon
+id	UMLSSG:PROC	biolink:Procedure
+id	UO-PROPERTY:is_unit_of	biolink:HasUnit
+id	UPHENO:0000001	biolink:Affects
+id	UPHENO:0001001	biolink:PhenotypicFeature
+id	VANDF:ingredient_of	biolink:PartOf
+id	VANDF:inverse_isa	biolink:SuperclassOf
+id	VANDF:isa	biolink:SubclassOf
+id	VMC:Allele	biolink:SequenceVariant
+id	VMC:Haplotype	biolink:Haplotype
+id	WBPhenotype:0000886	biolink:PhenotypicFeature
+id	WBVocab:Gene-GO-Association	biolink:GeneToGoTermAssociation
+id	WBVocab:Gene-Phenotype-Association	biolink:GeneToPhenotypicFeatureAssociation
+id	WBbt:0000100	biolink:AnatomicalEntity
+id	WIKIDATA:P2888	biolink:ExactMatch
+id	WIKIDATA:P3433	biolink:IsSequenceVariantOf
+id	WIKIDATA:P681	biolink:CellularComponent
+id	WIKIDATA:P682	biolink:BiologicalProcess
+id	WIKIDATA:Q104053	biolink:PhenotypicFeature
+id	WIKIDATA:Q11053	biolink:RNAProduct
+id	WIKIDATA:Q12136	biolink:Disease
+id	WIKIDATA:Q12140	biolink:Drug
+id	WIKIDATA:Q1303415	biolink:Cohort
+id	WIKIDATA:Q15304597	biolink:SequenceVariant
+id	WIKIDATA:Q16521	biolink:OrganismTaxon
+id	WIKIDATA:Q169872	biolink:PhenotypicFeature
+id	WIKIDATA:Q181394	biolink:HasNutrient
+id	WIKIDATA:Q1980247	biolink:Chapter
+id	WIKIDATA:Q203221	biolink:SiRNA
+id	WIKIDATA:Q22325163	biolink:MacromolecularComplex
+id	WIKIDATA:Q25203551	biolink:PhenotypicFeature
+id	WIKIDATA:Q28845870	biolink:BiologicalEntity
+id	WIKIDATA:Q2996394	biolink:BiologicalProcess
+id	WIKIDATA:Q30892994	biolink:PhysiologicalProcess
+id	WIKIDATA:Q310899	biolink:MicroRNA
+id	WIKIDATA:Q3140971	biolink:Hospitalization
+id	WIKIDATA:Q3238407	biolink:RegulatoryRegion
+id	WIKIDATA:Q333291	biolink:Summary
+id	WIKIDATA:Q35120	biolink:NamedThing
+id	WIKIDATA:Q373027	biolink:Exon
+id	WIKIDATA:Q39893449	biolink:ExactMatch
+id	WIKIDATA:Q39893967	biolink:NarrowMatch
+id	WIKIDATA:Q39894595	biolink:BroadMatch
+id	WIKIDATA:Q424689	biolink:GeneProductMixin
+id	WIKIDATA:Q43460564	biolink:ChemicalEntity
+id	WIKIDATA:Q4915012	biolink:Pathway
+id	WIKIDATA:Q4936952	biolink:AnatomicalEntity
+id	WIKIDATA:Q5058355	biolink:CellularComponent
+id	WIKIDATA:Q66088480	biolink:SuperclassOf
+id	WIKIDATA:Q7020	biolink:Genome
+id	WIKIDATA:Q7187	biolink:Gene
+id	WIKIDATA:Q7229825	biolink:StudyPopulation
+id	WIKIDATA:Q7239	biolink:OrganismalEntity
+id	WIKIDATA:Q7243183	biolink:Transcript
+id	WIKIDATA:Q7868	biolink:Cell
+id	WIKIDATA:Q795052	biolink:IndividualOrganism
+id	WIKIDATA:Q79529	biolink:ChemicalEntity
+id	WIKIDATA:Q8054	biolink:Protein
+id	WIKIDATA_PROPERTY:P1056	biolink:Produces
+id	WIKIDATA_PROPERTY:P1160	biolink:IsoAbbreviation
+id	WIKIDATA_PROPERTY:P123	biolink:Publisher
+id	WIKIDATA_PROPERTY:P128	biolink:Regulates
+id	WIKIDATA_PROPERTY:P129	biolink:PhysicallyInteractsWith
+id	WIKIDATA_PROPERTY:P1433	biolink:PublishedIn
+id	WIKIDATA_PROPERTY:P1476	biolink:Name
+id	WIKIDATA_PROPERTY:P1542	biolink:Causes
+id	WIKIDATA_PROPERTY:P1557	biolink:ManifestationOf
+id	WIKIDATA_PROPERTY:P156	biolink:Precedes
+id	WIKIDATA_PROPERTY:P2175	biolink:Treats
+id	WIKIDATA_PROPERTY:P2176	biolink:TreatedBy
+id	WIKIDATA_PROPERTY:P225	biolink:InTaxonLabel
+id	WIKIDATA_PROPERTY:P2283	biolink:HasParticipant
+id	WIKIDATA_PROPERTY:P2293	biolink:GeneticallyAssociatedWith
+id	WIKIDATA_PROPERTY:P2701	biolink:Format
+id	WIKIDATA_PROPERTY:P274	biolink:HasChemicalFormula
+id	WIKIDATA_PROPERTY:P275	biolink:License
+id	WIKIDATA_PROPERTY:P276	biolink:LocationOf
+id	WIKIDATA_PROPERTY:P279	biolink:SubclassOf
+id	WIKIDATA_PROPERTY:P2888	biolink:SameAs
+id	WIKIDATA_PROPERTY:P304	biolink:Pages
+id	WIKIDATA_PROPERTY:P361	biolink:PartOf
+id	WIKIDATA_PROPERTY:P433	biolink:Issue
+id	WIKIDATA_PROPERTY:P478	biolink:Volume
+id	WIKIDATA_PROPERTY:P50	biolink:Author
+id	WIKIDATA_PROPERTY:P527	biolink:HasPart
+id	WIKIDATA_PROPERTY:P577	biolink:CreationDate
+id	WIKIDATA_PROPERTY:P684	biolink:OrthologousTo
+id	WIKIDATA_PROPERTY:P688	biolink:HasGeneProduct
+id	WIKIDATA_PROPERTY:P703	biolink:InTaxon
+id	WIKIDATA_PROPERTY:P828	biolink:CausedBy
+id	WIKIDATA_PROPERTY:P854	biolink:Iri
+id	WIKIDATA_PROPERTY:P98	biolink:Editor
+id	XAO:0000000	biolink:AnatomicalEntity
+id	XCO:0000000	biolink:ExposureEvent
+id	XPO:00000000	biolink:PhenotypicFeature
+id	ZFA:0100000	biolink:AnatomicalEntity
+id	ZP:00000000	biolink:PhenotypicFeature
+id	bioschemas:ChemicalSubstance	biolink:SmallMolecule
+id	bioschemas:MolecularEntity	biolink:MolecularEntity
+id	bioschemas:Protein	biolink:Protein
+id	bioschemas:Taxon	biolink:OrganismTaxon
+id	bioschemas:gene	biolink:Gene
+id	dcat:Distribution	biolink:DatasetDistribution
+id	dcat:downloadURL	biolink:DistributionDownloadUrl
+id	dcid:Allele	biolink:SequenceVariant
+id	dcid:BiologicalSpecies	biolink:OrganismTaxon
+id	dcid:ChemicalCompound	biolink:ChemicalMixture
+id	dcid:Chromosome	biolink:GenomicSequenceLocalization
+id	dcid:Dataset	biolink:Dataset
+id	dcid:Disease	biolink:Disease
+id	dcid:DiseaseSymptomAssociation	biolink:DiseaseToPhenotypicFeatureAssociation
+id	dcid:Drug	biolink:Drug
+id	dcid:Gene	biolink:Gene
+id	dcid:GenomeAnnotation	biolink:GenomicSequenceLocalization
+id	dcid:GenomeAssemblyUnit	biolink:Genome
+id	dcid:GeologicalEvent	biolink:GeographicExposure
+id	dcid:IceStoremEvent	biolink:GeographicExposure
+id	dcid:LakeEffectSnowEvent	biolink:GeographicExposure
+id	dcid:LandslideEvent	biolink:GeographicExposure
+id	dcid:MarineDenseFogEvent	biolink:GeographicExposure
+id	dcid:MarineLighteningEvent	biolink:GeographicExposure
+id	dcid:MarineStrongWindEvent	biolink:GeographicExposure
+id	dcid:MarineThunderstormWindEvent	biolink:GeographicExposure
+id	dcid:MeSHTerm	biolink:MeshTerms
+id	dcid:MedicalProcedure	biolink:Procedure
+id	dcid:ProteinProteinInteraction	biolink:PairwiseGeneToGeneInteraction
+id	dcid:RNATranscript	biolink:Transcript
+id	dcid:StormEvent	biolink:GeographicExposure
+id	dcid:StormSurgeTideEvent	biolink:GeographicExposure
+id	dcid:StrongWindEvent	biolink:GeographicExposure
+id	dcid:Thing	biolink:NamedThing
+id	dcid:ThunderstormWindEvent	biolink:GeographicExposure
+id	dcid:TornadoEvent	biolink:GeographicExposure
+id	dcid:TropicalDepressionEvent	biolink:GeographicExposure
+id	dcid:WinterStoremEvent	biolink:GeographicExposure
+id	dct:Agent	biolink:Agent
+id	dct:abstract	biolink:Summary
+id	dct:contributor	biolink:Contributor
+id	dct:createdOn	biolink:CreationDate
+id	dct:creator	biolink:Author
+id	dct:format	biolink:Format
+id	dct:isVersionOf	biolink:VersionOf
+id	dct:issued	biolink:IngestDate
+id	dct:license	biolink:License
+id	dct:publisher	biolink:Publisher
+id	dct:rights	biolink:Rights
+id	dct:title	biolink:Name
+id	dctypes:Dataset	biolink:Dataset
+id	fabio:JournalArticle	biolink:JournalArticle
+id	fabio:Patent	biolink:Patent
+id	fabio:Preprint	biolink:PreprintPublication
+id	fabio:WebPage	biolink:WebPage
+id	fabio:article	biolink:Article
+id	faldo:location	biolink:HasSequenceLocation
+id	foaf:Person	biolink:IndividualOrganism
+id	foaf:topic	biolink:HasTopic
+id	gff3:Alias	biolink:Synonym
+id	gff3:Dbxref	biolink:Xref
+id	gff3:Description	biolink:Description
+id	gff3:ID	biolink:Id
+id	gff3:Name	biolink:Name
+id	gff3:end	biolink:EndCoordinate
+id	gff3:phase	biolink:Phase
+id	gff3:start	biolink:StartCoordinate
+id	gff3:type	biolink:Type
+id	gpi:DB_Object_ID	biolink:Id
+id	gpi:DB_Object_Name	biolink:Name
+id	gpi:DB_Object_Symbol	biolink:Symbol
+id	gpi:DB_Object_Synonyms	biolink:Synonym
+id	gpi:DB_Object_Type	biolink:Type
+id	gpi:DB_Xrefs	biolink:Xref
+id	oboInOwl:ObsoleteClass	biolink:Deprecated
+id	oboInOwl:hasBroadSynonym	biolink:BroadSynonym
+id	oboInOwl:hasDbXref	biolink:CloseMatch
+id	oboInOwl:hasExactSynonym	biolink:ExactSynonym
+id	oboInOwl:hasNarrowSynonym	biolink:NarrowSynonym
+id	oboInOwl:hasRelatedSynonym	biolink:RelatedSynonym
+id	oboInOwl:inSubset	biolink:Subsets
+id	orphanet:317343	biolink:Causes
+id	orphanet:317344	biolink:Causes
+id	orphanet:317346	biolink:Causes
+id	orphanet:317348	biolink:ActivelyInvolvedIn
+id	orphanet:317349	biolink:ActivelyInvolvedIn
+id	orphanet:327767	biolink:ActivelyInvolvedIn
+id	orphanet:410295	biolink:Causes
+id	orphanet:410296	biolink:Causes
+id	orphanet:465410	biolink:BiomarkerFor
+id	orphanet:C016	biolink:HasAttribute
+id	orphanet:C017	biolink:HasAttribute
+id	os:LogicalInterpretation	biolink:LogicalInterpretation
+id	owl:Axiom	biolink:Association
+id	owl:Class	biolink:OntologyClass
+id	owl:annotatedProperty	biolink:Predicate
+id	owl:annotatedSource	biolink:Subject
+id	owl:annotatedTarget	biolink:Object
+id	owl:equivalentClass	biolink:SameAs
+id	owl:sameAs	biolink:SameAs
+id	owl:topObjectProperty	biolink:RelatedTo
+id	owl:versionInfo	biolink:Version
+id	pav:createdWith	biolink:CreatedWith
+id	pav:providedBy	biolink:KnowledgeSource
+id	pav:retrievedOn	biolink:RetrievedOn
+id	pav:version	biolink:Version
+id	prov:Activity	biolink:Activity
+id	prov:Agent	biolink:Agent
+id	qud:unit	biolink:HasUnit
+id	rdf:Statement	biolink:Association
+id	rdfs:subClassOf	biolink:SubclassOf
+id	rdfs:subPropertyOf	biolink:SubclassOf
+id	schema:Class	biolink:OntologyClass
+id	schema:dataset	biolink:Dataset
+id	skos:altLabel	biolink:Synonym
+id	skos:broadMatch	biolink:BroadMatch
+id	skos:closeMatch	biolink:CloseMatch
+id	skos:definitions	biolink:Description
+id	skos:exactMatch	biolink:ExactMatch
+id	skos:narrowMatch	biolink:NarrowMatch
+id	wgs:lat	biolink:Latitude
+id	wgs:long	biolink:Longitude

@@ -1,0 +1,38 @@
+@prefix :      <http://example.org/> .
+
+:Leaf   a       <http://www.w3.org/2002/07/owl#Class> ;
+        <http://www.w3.org/2000/01/rdf-schema#comment>
+                "A \"flat\" organ." ;
+        <http://www.w3.org/2000/01/rdf-schema#label>
+                "leaf"@en ;
+        <http://www.w3.org/2000/01/rdf-schema#seeAlso>
+                5 ;
+        <http://www.w3.org/2000/01/rdf-schema#subClassOf>
+                :Organ ;
+        <http://www.w3.org/2000/01/rdf-schema#subClassOf>
+                [ a       <http://www.w3.org/2002/07/owl#Restriction> ;
+                  <http://www.w3.org/2002/07/owl#onProperty>
+                          :partOf ;
+                  <http://www.w3.org/2002/07/owl#someValuesFrom>
+                          [ a       <http://www.w3.org/2002/07/owl#Class> ;
+                            <http://www.w3.org/2002/07/owl#intersectionOf>
+                                    [ a       <http://www.w3.org/1999/02/22-rdf-syntax-ns#List> ;
+                                      <http://www.w3.org/1999/02/22-rdf-syntax-ns#first>
+                                              :Plant ;
+                                      <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest>
+                                              [ a       <http://www.w3.org/1999/02/22-rdf-syntax-ns#List> ;
+                                                <http://www.w3.org/1999/02/22-rdf-syntax-ns#first>
+                                                        [ a       <http://www.w3.org/2002/07/owl#Restriction> ;
+                                                          <http://www.w3.org/2002/07/owl#onProperty>
+                                                                  :adjacentTo ;
+                                                          <http://www.w3.org/2002/07/owl#someValuesFrom>
+                                                                  :Organ
+                                                        ] ;
+                                                <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest>
+                                                        ()
+                                              ]
+                                    ]
+                          ]
+                ] .
+
+:Plant  a       <http://www.w3.org/2002/07/owl#Class> .

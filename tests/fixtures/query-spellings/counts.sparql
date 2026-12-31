@@ -1,0 +1,2 @@
+PREFIX : <http://example.org/>
+SELECT (COUNT(?v) AS ?n) (COUNT(DISTINCT ?v) AS ?d) WHERE { ?s :p|:q|:r ?v }

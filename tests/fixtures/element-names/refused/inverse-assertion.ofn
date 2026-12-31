@@ -1,0 +1,11 @@
+Prefix(ex:=<http://example.org/>)
+Prefix(n:=<http://example.org/n/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/o>
+Declaration(Class(ex:Y))
+Declaration(Class(ex:Z))
+Declaration(NamedIndividual(ex:i))
+Declaration(NamedIndividual(ex:j))
+Declaration(ObjectProperty(<http://example.org/n/>))
+ObjectPropertyAssertion(ObjectInverseOf(<http://example.org/n/>) ex:i ex:j)
+)

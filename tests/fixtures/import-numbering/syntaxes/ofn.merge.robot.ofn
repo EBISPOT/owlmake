@@ -1,0 +1,44 @@
+Prefix(:=<http://example.org/root.owl#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/root.owl>
+Annotation(rdfs:seeAlso _:genid2147483656)
+
+Declaration(Class(ex:C))
+Declaration(Class(ex:D))
+Declaration(Class(ex:F))
+Declaration(ObjectProperty(ex:op))
+Declaration(DataProperty(ex:deepdp))
+
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:D (ex:D)
+
+SubClassOf(ex:D ObjectSomeValuesFrom(ex:op ex:C))
+
+# Class: ex:F (ex:F)
+
+SubClassOf(ex:F ObjectSomeValuesFrom(ex:op ex:C))
+
+
+ClassAssertion(ex:F _:genid2147483650)
+ClassAssertion(ex:F _:genid2147483652)
+ClassAssertion(ex:C _:genid2147483654)
+ClassAssertion(ex:C _:genid2147483655)
+ClassAssertion(ex:C _:genid2147483657)
+ClassAssertion(ex:C _:genid2147483658)
+ObjectPropertyAssertion(ex:op _:genid2147483650 _:genid2147483652)
+ObjectPropertyAssertion(ex:op _:genid2147483658 _:genid2147483657)
+AnnotationAssertion(rdfs:label _:genid2147483659 "Import(<http://example.org/no.owl>)")
+)

@@ -1,0 +1,35 @@
+Prefix(:=<http://purl.obolibrary.org/obo/x.owl#>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/x.owl>
+
+Declaration(Annotation(rdfs:comment "new") Class(obo:X_1))
+Declaration(Annotation(rdfs:comment "new") Class(obo:X_2))
+Declaration(Annotation(rdfs:comment "new") Class(obo:X_3))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:X_1 (one)
+
+AnnotationAssertion(Annotation(rdfs:comment "new") rdfs:label obo:X_1 "one")
+SubClassOf(Annotation(rdfs:comment "keep me") Annotation(rdfs:comment "new") obo:X_1 obo:X_2)
+
+# Class: obo:X_2 (obo:X_2)
+
+SubClassOf(Annotation(rdfs:comment "new") obo:X_2 obo:X_3)
+
+# Class: obo:X_3 (obo:X_3)
+
+EquivalentClasses(Annotation(rdfs:comment "new") obo:X_3 ObjectComplementOf(obo:X_1))
+
+
+)

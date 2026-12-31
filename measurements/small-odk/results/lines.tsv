@@ -1,0 +1,139 @@
+ontology-metadata	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+ontology-metadata	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+rex	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+rex	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+fix	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+fix	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+drosophila-developmental-ontology	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+drosophila-developmental-ontology	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+drosophila-developmental-ontology	imports	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+adult-mouse-anatomy-ontology	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+adult-mouse-anatomy-ontology	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+adult-mouse-anatomy-ontology	fast	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true prepare_release_fast
+adult-mouse-anatomy-ontology	imports	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true refresh-imports
+adult-mouse-anatomy-ontology	components	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true recreate-components
+unit-ontology	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+unit-ontology	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+unit-ontology	imports	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+idpo	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+idpo	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+idpo	imports	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+biological-spatial-ontology	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+biological-spatial-ontology	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+biological-spatial-ontology	imports	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+semanticchemistry	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+semanticchemistry	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+semanticchemistry	full	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
+ogms	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+ogms	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+ogms	imports	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+fbbi	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+fbbi	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+fbbi	imports	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+OMRSE	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+OMRSE	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+pbpko	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' IMP=false PAT=false MIR=false test
+pbpko	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release_fast
+pbpko	metadata	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' metadata_release_test
+pbpko	imports	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+zebrafish-anatomical-ontology	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+zebrafish-anatomical-ontology	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+zebrafish-anatomical-ontology	imports	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+c-elegans-development-ontology	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+c-elegans-development-ontology	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+c-elegans-development-ontology	imports	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+porifera-ontology	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+porifera-ontology	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+rxno	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+rxno	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+hancestro	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+hancestro	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+apollo-sv	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+apollo-sv	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+flybase-controlled-vocabulary	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+flybase-controlled-vocabulary	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+drosophila-phenotype-ontology	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+drosophila-phenotype-ontology	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+rsc-cmo	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+rsc-cmo	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+GENO-ontology	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+GENO-ontology	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+GENO-ontology	fast	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release_fast
+GENO-ontology	imports	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+hao	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+hao	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+hao	imports	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+genepio	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+genepio	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+c-elegans-gross-anatomy-ontology	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+c-elegans-gross-anatomy-ontology	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+c-elegans-gross-anatomy-ontology	diff	IMP=FALSE PAT=FALSE MIR=FALSE wbbt.owl
+c-elegans-gross-anatomy-ontology	imports	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+foodon	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+foodon	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+drosophila-anatomy-developmental-ontology	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' travis_checks IMP=false PAT=false MIR=false
+drosophila-anatomy-developmental-ontology	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+drosophila-anatomy-developmental-ontology	integration	fbbt.owl ../mappings/fbbt.sssom.tsv MIR=false IMP=false PAT=false
+prefer_ontology	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+prefer_ontology	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+prefer_ontology	diff	IMP=FALSE PAT=FALSE MIR=FALSE prefer-base.owl
+aism	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+aism	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+environmental-exposure-ontology	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+environmental-exposure-ontology	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+vertebrate-breed-ontology	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+vertebrate-breed-ontology	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+vertebrate-breed-ontology	dadis_local	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true IMP=false MIR=false dadis-local-sync
+vertebrate-breed-ontology	dadis_trans	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true IMP=false MIR=false dadis-transboundary-sync
+c-elegans-phenotype-ontology	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+c-elegans-phenotype-ontology	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+phipo	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+phipo	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+ecocore	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+ecocore	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+fypo	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+fypo	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+fypo	own_release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true synonyms fix_quality_issue clear_obsoletes prepare_release_fast normalise_xsd_string
+fypo	definitions	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true ../patterns/definitions.owl
+fypo	imports	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true refresh-imports
+mammalian-phenotype-ontology	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+mammalian-phenotype-ontology	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+mammalian-phenotype-ontology	fast	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true prepare_release_fast
+mammalian-phenotype-ontology	diff	IMP=FALSE PAT=FALSE MIR=FALSE mp.owl
+mammalian-phenotype-ontology	definitions	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true ../patterns/definitions.owl
+mammalian-phenotype-ontology	patternised	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true remove_patternised_classes
+mammalian-phenotype-ontology	imports	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true refresh-imports
+MAxO	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+MAxO	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+zebrafish-phenotype-ontology	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+zebrafish-phenotype-ontology	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+pato	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+pato	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+pato	fast	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true prepare_release_fast
+pato	diff	IMP=FALSE PAT=FALSE MIR=FALSE pato.owl
+pato	components	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true recreate-components
+pato	imports	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true refresh-imports
+obo-relations	fast	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release_fast
+obo-relations	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+c-elegans-phenotype-ontology	patterns	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
+phipo	patterns	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
+ecocore	patterns	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
+drosophila-phenotype-ontology	patterns	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
+hancestro	imports	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+ogms	full	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
+hancestro	full	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
+drosophila-developmental-ontology	full	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
+c-elegans-development-ontology	full	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
+cell-ontology	qc	test IMP=false PAT=false MIR=false
+cell-ontology	diff	IMP=FALSE PAT=FALSE MIR=FALSE cl-base.owl
+cell-ontology	allocate	allocate-definitive-ids
+cell-ontology	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+bio-attribute-ontology	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+bio-attribute-ontology	qc_patterns	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false MIR=false
+bio-attribute-ontology	definitions	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true ../patterns/definitions.owl
+bio-attribute-ontology	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+environmental-exposure-ontology	patterns	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
+zebrafish-phenotype-ontology	own_release	TODAY=2026-12-30 IMP=false PAT=false MIR=false COMP=false prepare_release_fast && make zfin_exports
+zebrafish-phenotype-ontology	update	refresh_zfin_data && make -B zp_labels.csv && make IMP=false PAT=true MIR=false COMP=false zp_pipeline_prepare_data && make IMP=false PAT=true MIR=false COMP=true templates patterns && make IMP=true PAT=false MIR=true COMP=false refresh-merged && make IMP=false PAT=true MIR=false COMP=true patterns && make -B zp_labels.csv && make IMP=false PAT=false MIR=false test
+obo-relations	template	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' merge_template
+pbpko	own_release	VERSION=2026-12-30 prepare_release_fast && make VERSION=2026-12-30 metadata_release_test && cp ../../pbpko.owl . && make release_diff && rm -f pbpko.owl

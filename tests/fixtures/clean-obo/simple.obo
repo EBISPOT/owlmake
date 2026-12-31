@@ -1,0 +1,38 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+ontology: t
+
+[Term]
+id: T:0000001
+name: one
+
+[Term]
+id: T:0000002
+name: two a
+def: "d a" []
+comment: c a
+
+[Term]
+id: T:0000003
+
+[Term]
+id: T:0000006
+disjoint_from: T:0000007
+
+[Term]
+id: T:0000013
+name: thirteen
+
+[Term]
+id: T:0000017
+
+[Term]
+id: T:0000019
+
+[Term]
+id: T:0000020
+
+[Typedef]
+id: T:1000008
+name: p a
+

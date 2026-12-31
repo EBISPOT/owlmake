@@ -1,0 +1,10 @@
+exit 0
+robot convert -i b.src -o converted.ofn
+robot convert -i b.src -o named.ofn
+robot convert -i b.src -o staged.tmp.ofn
+robot merge -i staged.tmp.ofn -i a.ofn -o staged.ofn
+robot query -i b.src -q classes.rq queried.csv
+robot convert -i b.src -o tolerated.ofn || true
+cp a.ofn made.src
+robot convert -i made.src -o made.ofn
+cp a.ofn copied.src && robot convert -i copied.src -o copied.ofn

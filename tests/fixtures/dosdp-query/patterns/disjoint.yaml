@@ -1,0 +1,15 @@
+pattern_name: disjoint
+classes:
+  acquired: MONDO:0021141
+  disease: MONDO:0000001
+  owl_thing: owl:Thing
+relations:
+  has characteristic: RO:0000053
+vars:
+  disease: "'disease'"
+equivalentTo:
+  text: "%s and 'has characteristic' some 'acquired'"
+  vars: [disease]
+disjointWith:
+  text: "%s"
+  vars: [disease]

@@ -1,0 +1,5 @@
+rename   EX:0000003	from'kidney'to'nephros'
+obsolete EX:0000004 with alternative EX:0000003 ,EX:0000005
+change definition of EX:0000001 to 'A text
+of two lines.'
+create class EX:0000021 'rename'

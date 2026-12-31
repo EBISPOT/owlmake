@@ -16,12 +16,14 @@
 //!   file is written back in its edit format;
 //! - the **files the standard build reads** are created where they are missing —
 //!   import modules and term files, components, templates, mapping and
-//!   translation tables, the pattern products, `context.json`,
+//!   translation tables, the rules of the bridges, the pattern products, `context.json`,
 //!   `keeprelations.txt`, the ID ranges — with the placeholder ODK gives each;
 //! - the **SPARQL queries** of the standard build are written over whatever is
 //!   there, as ODK does: they belong to the standard build, not the repository.
 //!
-//! `manage_import_declarations: false` leaves the catalog and the edit file alone.
+//! `manage_import_declarations: false` leaves the catalog and the edit file alone, and so
+//! does the `odk-1.5` standard build, which has no such option and writes a catalog only
+//! where there is none.
 //!
 //! What ODK's target also writes and this does not is what is about ODK itself:
 //! the generated Makefile and its `run.sh` wrapper, the CI workflows that run the
@@ -52,6 +54,16 @@ const QUERIES: &[(&str, &str)] = &[
     ("xrefs.sparql", include_str!("update/sparql/xrefs.sparql")),
 ];
 
+/// Those of them that put their rows in an order in the `odk-1.7` standard
+/// build, with what they are ordered by.
+const ORDERED_IN_1_7: &[(&str, &str)] = &[
+    ("basic-report.sparql", "?cls"),
+    ("class-count-by-prefix.sparql", "?prefix"),
+    ("edges.sparql", "?x ?p ?y"),
+    ("synonyms.sparql", "?cls ?pred ?val ?synType"),
+    ("xrefs.sparql", "?cls ?xref"),
+];
+
 /// The checks the standard build ships a query for, by the name a repository
 /// lists them under. `@FILTER@` is the test for a term of the ontology's own.
 const CHECKS: &[(&str, &str)] = &[
@@ -67,6 +79,14 @@ const CHECKS: &[(&str, &str)] = &[
     ("dc-properties", include_str!("update/checks/dc-properties-violation.sparql")),
 ];
 
+/// The queries that only the `odk-1.5` standard build reads: the labels of a subset's terms,
+/// and what declares each subset and synonym type of a module as one.
+const LABELS_IN_1_5: &str = include_str!("update/sparql/labels.sparql");
+const DECLARATIONS_IN_1_5: [(&str, &str, &str); 2] = [
+    ("inject-subset-declaration.ru", "SubsetProperty", "inSubset"),
+    ("inject-synonymtype-declaration.ru", "SynonymTypeProperty", "hasSynonymType"),
+];
+
 /// `<uribase>/<suffix or id>`: what the ontology's modules hang off.
 fn base(c: &Config) -> String {
     format!("{}/{}", c.uribase, c.uribase_suffix.as_deref().unwrap_or(&c.id))
@@ -77,15 +97,9 @@ fn base(c: &Config) -> String {
 fn declared_imports(c: &Config) -> Vec<(String, String)> {
     let base = base(c);
     let mut out = Vec::new();
-    if let Some(group) = &c.import_group {
-        if group.use_base_merging {
-            out.push((format!("{base}/imports/merged_import.owl"), "imports/merged_import.owl".to_string()));
-        } else {
-            for p in &group.products {
-                let file = format!("imports/{}_import.owl", p.id);
-                out.push((format!("{base}/{file}"), file));
-            }
-        }
+    for name in c.import_group.iter().flat_map(|g| g.module_names()) {
+        let file = format!("imports/{name}_import.owl");
+        out.push((format!("{base}/{file}"), file));
     }
     for p in c.components.iter().flat_map(|g| &g.products) {
         let file = format!("components/{}", p.filename);
@@ -113,14 +127,26 @@ pub fn update_repo(repo: &OdkRepo) -> Result<()> {
     let mut wrote = 0;
     wrote += write_stubs(config, &repo.dir)?;
     wrote += write_queries(config, &repo.dir)?;
-    if config.manage_import_declarations {
+    if config.is_1_7() {
+        date_new_components(config, &repo.dir)?;
+    }
+    if config.manages_import_declarations() {
         let imports = declared_imports(config);
         update_catalog(&repo.dir.join(&config.catalog_file), &imports)?;
         update_import_declarations(config, &repo.dir, &imports)?;
     } else {
+        let catalog = repo.dir.join(&config.catalog_file);
+        if config.is_1_5() && !catalog.exists() {
+            update_catalog(&catalog, &declared_imports(config))?;
+        }
         status!(
-            "update_repo: `manage_import_declarations` is off, so the edit file and the XML \
-             catalog are yours to update for any import or component added or removed"
+            "update_repo: {}, so the edit file and the XML catalog are yours to update for any \
+             import or component added or removed",
+            if config.is_1_5() {
+                "the odk-1.5 standard build leaves the import declarations to the editors"
+            } else {
+                "`manage_import_declarations` is off"
+            }
         );
     }
     status!("update_repo: done ({wrote} file(s) written besides the edit file and the catalog)");
@@ -149,6 +175,33 @@ fn always(path: &Path, text: &str) -> Result<usize> {
     Ok(1)
 }
 
+/// Have the next build make each component that is still the placeholder this
+/// writes: the file is dated a minute ago, and the stamp it is made after now.
+/// Of the `odk-1.7` standard build.
+fn date_new_components(c: &Config, dir: &Path) -> Result<()> {
+    let now = std::time::SystemTime::now();
+    for p in c.components.iter().flat_map(|g| &g.products) {
+        let component = dir.join("components").join(&p.filename);
+        let is_new = std::fs::read_to_string(&component)
+            .is_ok_and(|text| text.contains("<!-- This is a placeholder, it will be regenerated"));
+        if !is_new {
+            continue;
+        }
+        let made = std::fs::File::options().write(true).open(&component)?;
+        made.set_modified(now - std::time::Duration::from_secs(60))
+            .with_context(|| format!("dating {}", component.display()))?;
+        let stamp = dir.join("tmp").join(format!("stamp-component-{}", p.filename));
+        std::fs::create_dir_all(dir.join("tmp"))?;
+        std::fs::File::options()
+            .create(true)
+            .append(true)
+            .open(&stamp)
+            .and_then(|file| file.set_modified(now))
+            .with_context(|| format!("writing {}", stamp.display()))?;
+    }
+    Ok(())
+}
+
 /// The files ODK's template lays down for these options, in the template's
 /// order: `Some` for one the build reads, `None` where ODK writes something
 /// this does not (a README, the generated Makefile, the registry metadata).
@@ -172,16 +225,13 @@ fn stubs(c: &Config, dir: &Path) -> Vec<Option<(std::path::PathBuf, String)>> {
     )));
     pack.push(None);
     if let Some(group) = &c.import_group {
-        let module = |name: &str| {
-            let text = include_str!("update/import.ofn").replace("@IRI@", &format!("{base}/imports/{name}"));
-            Some((dir.join("imports").join(name), text))
-        };
-        if group.use_base_merging {
-            pack.push(module("merged_import.owl"));
-        } else {
-            pack.extend(group.products.iter().map(|p| module(&format!("{}_import.owl", p.id))));
+        for name in group.module_names() {
+            let file = format!("{name}_import.owl");
+            let text = include_str!("update/import.ofn").replace("@IRI@", &format!("{base}/imports/{file}"));
+            pack.push(Some((dir.join("imports").join(file), text)));
         }
-        for p in &group.products {
+        // The module of the people an ontology names is cut against no terms.
+        for p in group.products.iter().filter(|p| p.module_type.as_deref() != Some("orcidio")) {
             pack.push(Some((dir.join(format!("imports/{}_terms.txt", p.id)), String::new())));
         }
     }
@@ -198,7 +248,7 @@ fn stubs(c: &Config, dir: &Path) -> Vec<Option<(std::path::PathBuf, String)>> {
             }
         }
     }
-    if c.use_mappings {
+    if if c.is_1_7() { c.sssom_mappingset_group.is_some() } else { c.use_mappings } {
         pack.push(None);
         for set in c.sssom_mappingset_group.iter().flat_map(|g| g.products.iter().flatten()) {
             pack.push(Some((
@@ -210,6 +260,12 @@ fn stubs(c: &Config, dir: &Path) -> Vec<Option<(std::path::PathBuf, String)>> {
                     .replace("@ID@", &c.id),
             )));
         }
+    }
+    for bridge in c.bridges().into_iter().flatten() {
+        pack.push(Some((
+            src.join(format!("scripts/bridge-{}.sssomt", bridge.ruleset)),
+            include_str!("update/bridge.sssomt").replace("@URIBASE@", &c.uribase).replace("@ID_UPPER@", &upper),
+        )));
     }
     if c.use_translations {
         pack.push(None);
@@ -276,7 +332,21 @@ fn write_queries(c: &Config, dir: &Path) -> Result<usize> {
     };
     let mut n = 0;
     for (name, text) in QUERIES {
-        n += always(&sparql.join(name), text)?;
+        let order = ORDERED_IN_1_7.iter().find(|(query, _)| c.is_1_7() && query == name);
+        n += match order {
+            Some((_, by)) => always(&sparql.join(name), &format!("{}\nORDER BY {by}\n", text.trim_end()))?,
+            None => always(&sparql.join(name), text)?,
+        };
+    }
+    if c.is_1_5() {
+        n += always(&sparql.join("labels.sparql"), LABELS_IN_1_5)?;
+        for (name, parent, property) in DECLARATIONS_IN_1_5 {
+            let text = include_str!("update/inject-declaration.ru")
+                .replace("@URIBASE@", &c.uribase)
+                .replace("@PARENT@", parent)
+                .replace("@PROPERTY@", property);
+            n += always(&sparql.join(name), &text)?;
+        }
     }
     // One pack again (see `stubs`): the last of these ends in a blank line.
     let report = &c.report;

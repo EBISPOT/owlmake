@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<catalog prefer="public" xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+    <uri name="http://e.org/imp.ofn" uri="imp.ofn"/>
+    <uri name="http://e.org/apart.ofn" uri="apart.ofn"/>
+</catalog>

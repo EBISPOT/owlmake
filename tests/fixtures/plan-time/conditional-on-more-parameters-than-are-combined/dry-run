@@ -1,0 +1,2 @@
+exit 0
+echo "unset unset unset unset unset unset" > out.txt

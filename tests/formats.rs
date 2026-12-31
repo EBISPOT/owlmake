@@ -1,5 +1,7 @@
 //! Round-trip tests for the OBO Graphs JSON, Manchester and Turtle bridges.
 
+mod scratch;
+
 use horned_owl::model::{
     AnnotationAssertion, AnnotationSubject, AnnotationValue, Build, ClassExpression as CE, Component,
     DeclareClass, Literal, MutableOntology, SubClassOf,
@@ -109,20 +111,20 @@ fn obograph_json_writes_an_individuals_existential_as_an_edge() {
     );
 }
 
-/// Turns the switch off as a build emulating an ODK release does, and back on
-/// when dropped, so the tests after it see the default whatever it asserts.
+/// Has the process write as ODK 1.7 until it is dropped, so the tests after it see the
+/// default whatever it asserts.
 struct EmulatingOdk;
 
 impl EmulatingOdk {
     fn start() -> EmulatingOdk {
-        owlmake::io::obograph::set_individual_restrictions(false);
+        owlmake::emulation::set(Some(owlmake::emulation::Emulation::of(Some((1, 7, 0)), None)));
         EmulatingOdk
     }
 }
 
 impl Drop for EmulatingOdk {
     fn drop(&mut self) {
-        owlmake::io::obograph::set_individual_restrictions(true);
+        owlmake::emulation::set(None);
     }
 }
 
@@ -139,6 +141,46 @@ fn obograph_json_omits_an_individuals_existential_when_emulating_odk() {
     };
     let edges = edges_of(&json);
     assert!(!edges.iter().any(|e| e["pred"] == format!("{NS}r")), "{edges:?}");
+}
+
+/// The values of a property are ordered in a JSON graph by what the document
+/// itself types its untyped literals: `xsd:string` in Turtle, after an
+/// `xsd:anyURI`, and `rdf:PlainLiteral` in functional syntax, before it. A
+/// Turtle document written as RDF/XML by the same process leaves the order of a
+/// functional one as it was. ROBOT 1.9.10 orders each document's so.
+#[test]
+fn obograph_json_orders_literals_by_the_documents_own_untyped_datatype() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let comments = |m: &Model| -> serde_json::Value {
+        let mut json = Vec::new();
+        io::write_to_ref(m, &mut json, Format::OboGraph).unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        doc["graphs"][0]["nodes"][0]["meta"]["comments"].clone()
+    };
+    let read = |text: &str, format: Format| io::load_from(std::io::Cursor::new(text.as_bytes().to_vec()), format).unwrap();
+    let mut turtle = read(
+        "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+         @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\
+         @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         <http://x/o> a owl:Ontology .\n\
+         <http://x/A> a owl:Class ; rdfs:comment \"m\" , \"z\"^^xsd:anyURI .\n",
+        Format::Turtle,
+    );
+    let functional = read(
+        "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+         Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\n\
+         Ontology(<http://x/o>\n\
+         Declaration(Class(<http://x/A>))\n\
+         AnnotationAssertion(rdfs:comment <http://x/A> \"m\")\n\
+         AnnotationAssertion(rdfs:comment <http://x/A> \"z\"^^xsd:anyURI)\n)\n",
+        Format::Functional,
+    );
+    assert_eq!(comments(&turtle), serde_json::json!(["z", "m"]));
+    assert_eq!(comments(&functional), serde_json::json!(["m", "z"]));
+    let out = scratch::dir().join("formats_untyped.owl");
+    io::save(&mut turtle, &out).unwrap();
+    let _ = std::fs::remove_file(&out);
+    assert_eq!(comments(&functional), serde_json::json!(["m", "z"]));
 }
 
 #[test]
@@ -275,7 +317,7 @@ fn an_equivalence_between_two_inverses_survives_rdfxml() {
     ])));
     let mut model = Model::from_parts(ont, owlmake::model::default_prefixes());
 
-    let dir = std::env::temp_dir().join(format!("om-inveq-{}", std::process::id()));
+    let dir = scratch::dir().join("inveq");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("t.owl");
     io::save_as(&mut model, &path, Format::RdfXml).unwrap();
@@ -332,7 +374,7 @@ fn an_annotated_property_assertion_survives_rdfxml() {
     ont.insert(ac);
     let mut model = Model::from_parts(ont, owlmake::model::default_prefixes());
 
-    let dir = std::env::temp_dir().join(format!("om-annopa-{}", std::process::id()));
+    let dir = scratch::dir().join("annopa");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("t.owl");
     io::save_as(&mut model, &path, Format::RdfXml).unwrap();

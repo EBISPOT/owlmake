@@ -1,0 +1,22 @@
+exit 0
+mkdir -p tmp
+cp a.ofn tmp/mirror-a.owl
+mkdir -p mirror
+cp tmp/mirror-a.owl mirror/a.owl
+mkdir -p imports && cp mirror/a.owl imports/a_import.owl
+sed s/one/made/ a.ofn > made.ofn
+mkdir -p logs
+echo prep > logs/prep.txt
+cp made.ofn tmp/mirror-b.owl
+cp tmp/mirror-b.owl mirror/b.owl
+mkdir -p imports && cp mirror/b.owl imports/b_import.owl
+mkdir -p cache
+cp a.ofn cache/d.owl && cp cache/d.owl mirror/d.owl
+mkdir -p imports && cp mirror/d.owl imports/d_import.owl
+cat imports/a_import.owl imports/b_import.owl imports/d_import.owl > out.txt
+make mirror/c.owl; echo "mirror/c.owl: $?" >> out.txt
+make mirror/a.owl; echo "mirror/a.owl: $?" >> out.txt
+mkdir -p tmp
+cp a.ofn tmp/mirror-a.owl
+mkdir -p mirror
+cp tmp/mirror-a.owl mirror/a.owl

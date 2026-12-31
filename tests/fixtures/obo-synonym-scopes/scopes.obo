@@ -1,0 +1,41 @@
+format-version: 1.2
+idspace: q http://example.org/q/
+synonymtypedef: foo "a foo" EXACT
+subsetdef: sub "a sub"
+ontology: x
+
+[Term]
+id: X:1
+name: one
+synonym: "s1" foo []
+synonym: "s2" EXACT []
+synonym: "s3" rdfs:label []
+synonym: "s4" Y:5 []
+synonym: "s5" http://example.org/p []
+synonym: "s6" exact []
+synonym: "s7" foo TYPE [D:1]
+synonym: "s9" []
+synonym: "s10" part_of []
+synonym: "s11" q:z []
+synonym: "s12" EXACTLY []
+synonym: "s13" hasExactSynonym []
+synonym: "s14" oboInOwl:hasExactSynonym []
+synonym: "s15" sub [] {c="d"}
+synonym: "s16" related NARROW []
+synonym: "s17" OMO:0003000 []
+
+[Typedef]
+id: r
+name: r
+synonym: "t1" foo []
+synonym: "t2" part_of []
+synonym: "t3" s1 []
+
+[Typedef]
+id: part_of
+xref: BFO:0000050
+
+[Typedef]
+id: s1
+xref: RO:0001
+is_metadata_tag: true

@@ -1,0 +1,2 @@
+exit 0
+echo --mode "careful and slow" > out.txt

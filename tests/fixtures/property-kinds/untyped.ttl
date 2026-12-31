@@ -1,0 +1,15 @@
+@prefix : <http://example.org/untyped#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+<http://example.org/untyped> a owl:Ontology .
+:C a owl:Class .
+:D a owl:Class .
+:by-domain rdfs:domain :C .
+:by-domain-and-range rdfs:domain :C ; rdfs:range :D .
+:under-by-domain rdfs:subPropertyOf :by-domain .
+:object a owl:ObjectProperty ; rdfs:domain :C .
+:functional a owl:FunctionalProperty ; rdfs:label "says no kind" .
+:functional-object a owl:FunctionalProperty , owl:ObjectProperty .
+:deprecated a owl:DeprecatedProperty .
+:deprecated-annotation a owl:DeprecatedProperty , owl:AnnotationProperty .
+:old a owl:DeprecatedClass ; rdfs:subClassOf :C .

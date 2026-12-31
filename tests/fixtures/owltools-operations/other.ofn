@@ -1,0 +1,11 @@
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://purl.obolibrary.org/obo/other.owl>
+Declaration(Class(obo:X_1))
+Declaration(Class(obo:Z_1))
+Declaration(Class(obo:Z_2))
+AnnotationAssertion(rdfs:label obo:Z_1 "above the whole")
+SubClassOf(obo:X_1 obo:Z_1)
+SubClassOf(obo:Z_2 ObjectSomeValuesFrom(obo:BFO_0000050 obo:Z_1))
+)

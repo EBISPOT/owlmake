@@ -1,0 +1,13 @@
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+
+Ontology(<http://purl.obolibrary.org/obo/unsatisfiable-with-import.owl>
+Import(<http://purl.obolibrary.org/obo/imported.owl>)
+Declaration(Class(obo:X_1))
+Declaration(Class(obo:X_2))
+DisjointClasses(obo:X_1 obo:X_6)
+SubClassOf(obo:X_2 obo:X_1)
+SubClassOf(obo:X_2 obo:X_6)
+)

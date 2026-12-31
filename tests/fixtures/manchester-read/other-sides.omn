@@ -1,0 +1,35 @@
+Prefix: : <http://e.org/>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+
+Ontology: <http://e.org/o>
+
+AnnotationProperty: :note
+
+ObjectProperty: :p
+    SuperPropertyOf: :q, inverse :r
+
+ObjectProperty: :q
+
+ObjectProperty: :r
+
+DataProperty: :d
+
+Class: :A
+    SubClassOf: :p some Self , :B and (inverse :p SOME self)
+    Individuals: 
+        
+            Annotations: :note "1, 2", :note "3"^^xsd:string, :note "vier"@de
+        _:x,
+        :i
+
+Class: :B
+    SuperClassOf: Annotations: :note "above" :p some Self, not :A
+    Individuals: _:y, _:x
+
+Class: (:d some xsd:integer)
+    INDIVIDUALS: :i
+
+Individual: :i
+
+Individual: _:x
+    Facts: :p :i

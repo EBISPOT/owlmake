@@ -21,7 +21,8 @@ use std::collections::{HashMap, HashSet};
 
 use horned_owl::model::{ClassExpression as CE, Component, RcStr};
 
-use crate::cmd::explain_blackbox::{bucket, copy_capacity, presized_capacity};
+use crate::cmd::explain_blackbox::{bucket, presized_capacity};
+use crate::owlapi_hash::copy_capacity;
 use crate::io::natural_order::{iri_cmp, str_cmp};
 use crate::model::Model;
 use crate::owlapi_hash::class_hash;
@@ -265,7 +266,7 @@ struct Hierarchy<'a> {
 
 impl<'a> Hierarchy<'a> {
     fn of(model: &'a Model) -> Hierarchy<'a> {
-        let parents = crate::cmd::reason::told_parents(model);
+        let parents = crate::cmd::reason::told_parents(model.ont.iter());
         let mut children: HashMap<&str, Vec<&str>> = HashMap::new();
         let mut signature: HashSet<&str> = HashSet::new();
         for ac in model.ont.iter() {

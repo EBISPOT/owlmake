@@ -1,0 +1,4 @@
+exit 0
+make inner.txt
+echo "made again" > inner.txt
+cat inner.txt > out.txt

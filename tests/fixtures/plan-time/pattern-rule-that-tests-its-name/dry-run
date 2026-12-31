@@ -1,0 +1,8 @@
+exit 0
+if [ "mouse" = human ]; then echo "a person" > mouse-kind.txt; else echo "mouse is no person" > mouse-kind.txt; fi
+if [ "human" = human ]; then echo "a person" > human-kind.txt; else echo "human is no person" > human-kind.txt; fi
+if [ "rat" = human ]; then echo "a person" > rat-kind.txt; else echo "rat is no person" > rat-kind.txt; fi
+if [ "NCBITaxon:9606" = NCBITaxon:9606 ]; then echo "known: human" > human-known.txt; else cat src/one.txt > human-known.txt; fi
+if [ "" = NCBITaxon:9606 ]; then echo "known: rat" > rat-known.txt; else cat src/one.txt > rat-known.txt; fi
+echo "human.x b.y .owl two.txt" > human-words.txt
+echo "a.b_c.x b.y .owl " > a.b_c-words.txt

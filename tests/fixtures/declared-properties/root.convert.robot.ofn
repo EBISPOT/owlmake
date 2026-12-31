@@ -1,0 +1,97 @@
+Prefix(:=<http://example.org/root.owl#>)
+Prefix(x:=<http://example.org/x#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/root.owl>
+Import(<http://example.org/imp.owl>)
+Annotation(x:d "of the ontology")
+
+Declaration(Class(x:C))
+Declaration(ObjectProperty(x:o))
+Declaration(ObjectProperty(x:o2))
+Declaration(DataProperty(x:both))
+Declaration(DataProperty(x:d))
+Declaration(DataProperty(x:d2))
+Declaration(DataProperty(x:two))
+Declaration(NamedIndividual(x:C))
+Declaration(NamedIndividual(x:both))
+Declaration(NamedIndividual(x:i))
+Declaration(NamedIndividual(x:j))
+Declaration(NamedIndividual(x:k))
+Declaration(AnnotationProperty(x:a))
+Declaration(AnnotationProperty(x:nowhere))
+Declaration(AnnotationProperty(x:two))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: x:o (x:o)
+
+SubAnnotationPropertyOf(x:o x:a)
+SubAnnotationPropertyOf(x:o x:d)
+
+
+############################
+#   Object Properties
+############################
+
+# Object Property: x:o (x:o)
+
+SubObjectPropertyOf(x:o x:o2)
+ObjectPropertyDomain(x:o x:C)
+ObjectPropertyRange(x:o x:C)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: x:d (x:d)
+
+SubDataPropertyOf(x:d x:d2)
+DataPropertyDomain(x:d x:C)
+DataPropertyRange(x:d xsd:string)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: x:C (C)
+
+AnnotationAssertion(Annotation(x:o x:i) rdfs:label x:C "C")
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: x:C (C)
+
+DataPropertyAssertion(Annotation(rdfs:comment "c") x:d x:C "typed"^^xsd:token)
+
+# Individual: x:i (x:i)
+
+AnnotationAssertion(x:both x:i "declared as an individual too")
+AnnotationAssertion(x:d x:i x:j)
+AnnotationAssertion(x:nowhere x:i "declared nowhere")
+AnnotationAssertion(x:o x:i "literal")
+AnnotationAssertion(x:two x:i "declared as two kinds of property")
+ObjectPropertyAssertion(x:impo x:i x:j)
+ObjectPropertyAssertion(x:o x:i x:j)
+ObjectPropertyAssertion(Annotation(x:d "of an axiom") x:o x:i x:k)
+DataPropertyAssertion(x:d x:i "literal")
+DataPropertyAssertion(x:impd x:i "declared by the import")
+
+# Individual: x:k (x:k)
+
+AnnotationAssertion(x:impo x:k "import's object property on a literal")
+
+
+)

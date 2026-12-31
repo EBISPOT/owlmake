@@ -1,0 +1,36 @@
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> PREFIX zz: <http://ex/x> SELECT DISTINCT * { ?a :q ?b MINUS { ?b o:some.name :x7 } }
+SELECT * { ?a :p ?b MINUS { ?b ?p 1e0 } }
+SELECT * { { ?a :many ?d . ?b :p :T } UNION { ?a :p ?b } }
+SELECT * { ?a :q ?d . ?b o:some.name :x11 MINUS { ?b :q :x7 } }
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> PREFIX zz: <http://ex/x> SELECT * { { ?a :many "b" . ?b :q :x5 } UNION { ?b :p ?a } }
+SELECT DISTINCT * { ?b a ?c }
+SELECT * { ?b a ?c }
+SELECT * { ?a a ?d }
+SELECT * { ?b :q ?c . ?a :q ?a }
+CONSTRUCT { _:n :p _:m . ?b rdfs:label [ :in ?a ; :k ?b ] . _:m :is ?a } WHERE { ?a :q :x12 }
+CONSTRUCT { ?b :made "t"@EN . _:n o:some.name ?c . ?a o:some.name _:m . _:m :is ?a } WHERE { { :x12 :many :T } UNION { ?a :many ?a } }
+CONSTRUCT { _:n :p ?b . _:n :averyveryverylongpredicatename ?c } WHERE { { :x13 ?p :x3 . ?a o:some.name ?b } UNION { ?a :q :x5 } }
+CONSTRUCT { ?b a [ :in ?a ; :k ?b ] . _:n :averyveryverylongpredicatename ?a } WHERE { :x9 a ?d . ?b a ?d OPTIONAL { ?b :p :x9 } }
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> PREFIX zz: <http://ex/x> CONSTRUCT { ?a o:some.name [ :in ?a ; :k ?b ] . _:n :p _:m . ?a a :x1 } WHERE { ?a o:some.name ?c . ?b :q "a"@en-GB }
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> PREFIX zz: <http://ex/x> CONSTRUCT { :new o:some.name ?a . _:n :p ?c } WHERE { ?a :many "a" . ?a :p ?d OPTIONAL { ?a :q :x2 } OPTIONAL { ?a a ?a } ?b a ?a }
+CONSTRUCT { :new :p _:n . ?b rdfs:label _:n } WHERE { { ?a a :x10 . ?a :p "é" } UNION { ?a o:some.name ?c } }
+CONSTRUCT { ?a :p ( ) . :new rdfs:label _:n . :new :made ?c } WHERE { ?b o:some.name :x10 . ?b a ?a OPTIONAL { ?b rdfs:label 1 } }
+CONSTRUCT { ?a :averyveryverylongpredicatename ( ) . ?a :averyveryverylongpredicatename :x1 } WHERE { ?b rdfs:label ?c OPTIONAL { ?a ?p ?b } OPTIONAL { ?a ?p ?a } ?a :p :x7 }
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> PREFIX zz: <http://ex/x> CONSTRUCT { ?a :p ?b . _:n o:some.name _:n } WHERE { { ?b ?p :T . ?a o:some.name ?c . ?a rdfs:label :x1 } UNION { ?a rdfs:label :T } }
+CONSTRUCT { :new :averyveryverylongpredicatename _:n . ?a :averyveryverylongpredicatename ( ) } WHERE { { ?a :many ?c . ?a :many :T } UNION { :x10 :p ?a } }
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> PREFIX zz: <http://ex/x> CONSTRUCT { _:n o:some.name ?b . ?b a "lit" . ?b :made [ :in ?a ; :k ?b ] } WHERE { :x7 :many "a"@en . :x8 a :x12 BIND(STR(?a) AS ?z) }
+CONSTRUCT { :new :p ?b . ?a :averyveryverylongpredicatename ( ) . ?a :p ( ?a ?b ) } WHERE { ?a :p "a" }
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> PREFIX zz: <http://ex/x> CONSTRUCT { ?b :averyveryverylongpredicatename ?c } WHERE { ?a :p :T OPTIONAL { :x1 o:some.name ?c } OPTIONAL { ?a o:some.name ?d } ?a ?p :x3 }
+CONSTRUCT { ?a :made _:m . _:m :is ?a } WHERE { ?b :p ?a . ?a a :T }
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> PREFIX zz: <http://ex/x> CONSTRUCT { ?a :p _:n } WHERE { VALUES ?a { :x3 :x1 :x7 } ?a a :T . :x13 :q ?b }
+SELECT ?p (COUNT(?a) AS ?n) { ?a ?p ?o } GROUP BY ?p
+SELECT ?a (GROUP_CONCAT(?b) AS ?n) { ?a rdfs:label ?b } GROUP BY ?a
+SELECT * { ?a :p? ?b . ?b a :T }
+SELECT * { ?a :p|:q ?b } LIMIT 12
+SELECT * { ?a :p+ ?b } LIMIT 20
+SELECT * { ?a a ?t OPTIONAL { ?a :p ?b } { ?x :q ?b } UNION { ?a rdfs:label ?m } } LIMIT 40
+SELECT * { ?a a ?t OPTIONAL { ?a :p ?b } OPTIONAL { ?a rdfs:label ?l } ?m :p ?l . ?b a ?t }
+SELECT * { ?a ?p ?b } ORDER BY ?p LIMIT 30
+DESCRIBE :x0 :x3
+CONSTRUCT { :all :are ?a } { ?a a ?t }
+CONSTRUCT { ?s :nothing ?o } { ?s :nosuch ?o }

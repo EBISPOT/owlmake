@@ -1,0 +1,2 @@
+MIR=true :: X is unset, and the mirrors are on
+env OTHER=1 :: X is unset, and the mirrors are on

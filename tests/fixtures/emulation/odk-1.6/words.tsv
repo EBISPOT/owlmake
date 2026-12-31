@@ -1,0 +1,31 @@
+# curie_map:
+#   X: http://ex/x/
+#   Y: http://ex/y/
+#   owl: http://www.w3.org/2002/07/owl#
+#   rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+#   rdfs: http://www.w3.org/2000/01/rdf-schema#
+#   semapv: https://w3id.org/semapv/vocab/
+#   skos: http://www.w3.org/2004/02/skos/core#
+#   sssom: https://w3id.org/sssom/
+# license: https://creativecommons.org/publicdomain/zero/1.0/
+# mapping_set_id: http://ex/sets/words.sssom.tsv
+subject_id	predicate_id	object_id	object_label	mapping_justification	confidence
+X:1	skos:exactMatch	Y:1	y1	semapv:ManualMappingCuration	0.5
+X:10	skos:exactMatch	Y:10	y10	semapv:ManualMappingCuration	0.5
+X:11	skos:exactMatch	Y:11	y11	semapv:ManualMappingCuration	0.5
+X:12	skos:exactMatch	Y:12	y12	semapv:ManualMappingCuration	0.5
+X:13	skos:exactMatch	Y:13	y13	semapv:ManualMappingCuration	0.5
+X:14	skos:exactMatch	Y:14	y14	semapv:ManualMappingCuration	0.5
+X:15	skos:exactMatch	Y:15	y15	semapv:ManualMappingCuration	0.5
+X:16	skos:exactMatch	Y:16	y16	semapv:ManualMappingCuration	0.5
+X:17	skos:exactMatch	Y:17	y17	semapv:ManualMappingCuration	
+X:18	skos:exactMatch	Y:18	y18	semapv:ManualMappingCuration	0.5
+X:19	skos:exactMatch	Y:19	y19	semapv:ManualMappingCuration	
+X:2	skos:exactMatch	Y:2	y2	semapv:ManualMappingCuration	0.5
+X:3	skos:exactMatch	Y:3	y3	semapv:ManualMappingCuration	0.5
+X:4	skos:exactMatch	Y:4	y4	semapv:ManualMappingCuration	0.5
+X:5	skos:exactMatch	Y:5	y5	semapv:ManualMappingCuration	0.5
+X:6	skos:exactMatch	Y:6	y6	semapv:ManualMappingCuration	0.5
+X:7	skos:exactMatch	Y:7	y7	semapv:ManualMappingCuration	0.5
+X:8	skos:exactMatch	Y:8	y8	semapv:ManualMappingCuration	0.5
+X:9	skos:exactMatch	Y:9	y9	semapv:ManualMappingCuration	0.5

@@ -1,6 +1,8 @@
 //! `mint` — the `kgcl:mint` operation: rewrite temporary IDs to definitive ones
 //! drawn from a named ID range.
 
+mod scratch;
+
 use std::io::Write;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -28,24 +30,33 @@ SubClassOf(obo:CL_0020000 obo:CL_0000000)
 
 const IDRANGES: &str = r#"Prefix: idrange: <http://purl.obolibrary.org/obo/cl/idrange/>
 Prefix: allocatedto: <http://purl.obolibrary.org/obo/IAO_0000597>
+Prefix: iddigits: <http://purl.obolibrary.org/obo/IAO_0000596>
+Prefix: idprefix: <http://purl.obolibrary.org/obo/IAO_0000599>
+Prefix: idsfor: <http://purl.obolibrary.org/obo/IAO_0000598>
 Ontology: <http://purl.obolibrary.org/obo/cl/cl-idranges.owl>
+Annotations:
+    idsfor: "CL",
+    idprefix: "http://purl.obolibrary.org/obo/CL_",
+    iddigits: 7
 AnnotationProperty: allocatedto:
+AnnotationProperty: iddigits:
+AnnotationProperty: idprefix:
+AnnotationProperty: idsfor:
 Datatype: idrange:31
-    allocatedto: "Automation"
+    Annotations: allocatedto: "Automation"
     EquivalentTo:
         xsd:integer[>= 20000, < 120000]
 "#;
 
 fn mint_edit(edit: &str) -> String {
     static SEQ: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir()
-        .join(format!("owlmake_mint_{}_{}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
+    let dir = scratch::dir().join(format!("mint_{}", SEQ.fetch_add(1, Ordering::Relaxed)));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let input = dir.join("cl-edit.owl");
     std::fs::File::create(&input).unwrap().write_all(edit.as_bytes()).unwrap();
-    // The idranges file is auto-detected next to the input.
-    std::fs::File::create(dir.join("cl-idranges.owl")).unwrap().write_all(IDRANGES.as_bytes()).unwrap();
+    let ranges = dir.join("cl-idranges.owl");
+    std::fs::File::create(&ranges).unwrap().write_all(IDRANGES.as_bytes()).unwrap();
     let out = dir.join("out.ofn");
 
     mint::run(Args {
@@ -53,8 +64,14 @@ fn mint_edit(edit: &str) -> String {
         output: Some(out.clone()),
         format: Some("ofn".into()),
         temp_id_prefix: "http://purl.obolibrary.org/obo/CL_99".into(),
-        id_range_name: "Automation".into(),
-        id_ranges: None,
+        minted_id_prefix: None,
+        min_id: None,
+        max_id: None,
+        pad_width: None,
+        id_range_file: Some(ranges),
+        id_range_name: Some("Automation".into()),
+        minted_from_property: None,
+        keep_deprecated: false,
         common: Default::default(),
     })
     .unwrap();

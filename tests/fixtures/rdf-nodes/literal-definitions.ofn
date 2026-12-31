@@ -1,0 +1,74 @@
+Prefix(:=<http://example.org/literal-definitions#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/literal-definitions>
+
+Declaration(Class(ex:A))
+Declaration(Class(ex:Both))
+Declaration(DataProperty(ex:d))
+Declaration(Datatype(ex:Annotated))
+Declaration(Datatype(ex:Both))
+Declaration(Datatype(ex:Complement))
+Declaration(Datatype(ex:Facets))
+Declaration(Datatype(ex:Nested))
+Declaration(Datatype(ex:Typed))
+Declaration(Datatype(ex:Untyped))
+
+############################
+#   Data Properties
+############################
+
+# Data Property: ex:d (ex:d)
+
+DataPropertyRange(ex:d ex:Typed)
+
+
+############################
+#   Datatypes
+############################
+
+# Datatype: ex:Annotated (ex:Annotated)
+
+DatatypeDefinition(Annotation(rdfs:comment "one value") ex:Annotated DataOneOf("c"))
+
+# Datatype: ex:Both (ex:Both)
+
+DatatypeDefinition(ex:Both DataOneOf("a"))
+
+# Datatype: ex:Complement (ex:Complement)
+
+DatatypeDefinition(ex:Complement DataIntersectionOf(xsd:string DataComplementOf(ex:Typed)))
+
+# Datatype: ex:Facets (ex:Facets)
+
+DatatypeDefinition(ex:Facets DataUnionOf(xsd:string DatatypeRestriction(xsd:integer xsd:minInclusive "1"^^xsd:integer)))
+
+# Datatype: ex:Nested (ex:Nested)
+
+DatatypeDefinition(ex:Nested DataUnionOf(xsd:integer DataOneOf("a" "b")))
+
+# Datatype: ex:Typed (ex:Typed)
+
+DatatypeDefinition(ex:Typed DataOneOf("b"@en "1"^^xsd:integer "a"))
+
+# Datatype: ex:Untyped (ex:Untyped)
+
+DatatypeDefinition(ex:Untyped DataOneOf("a" "b"))
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A (ex:A)
+
+SubClassOf(ex:A DataSomeValuesFrom(ex:d ex:Typed))
+
+
+)

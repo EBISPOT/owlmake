@@ -1,0 +1,8 @@
+Makefile
+a.txt
+one.txt
+out.txt
+parts/b.txt
+parts/one.mk
+parts/two.mk
+read.txt

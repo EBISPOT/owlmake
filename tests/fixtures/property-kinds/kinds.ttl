@@ -1,0 +1,67 @@
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix e: <http://e.org/> .
+
+<http://e.org/kinds> a owl:Ontology .
+e:c a owl:Class .
+e:i a owl:NamedIndividual .
+
+# A property annotates a class, and an annotation property is under it.
+e:a1 a owl:AnnotationProperty ; rdfs:subPropertyOf e:a2 .
+e:c e:a2 "x" .
+
+# The same, the use first and the type last.
+e:i e:b2 "x" .
+e:b1 rdfs:subPropertyOf e:b2 .
+e:b1 a owl:AnnotationProperty .
+
+# An object property is under one that annotates a class.
+e:d1 a owl:ObjectProperty ; rdfs:subPropertyOf e:d2 .
+e:c e:d2 e:i .
+
+# A data property is under one that is used of an individual.
+e:f1 a owl:DatatypeProperty ; rdfs:subPropertyOf e:f2 .
+e:i e:f2 "x" .
+
+# A property under an annotation property, and one under an object property.
+e:g2 a owl:AnnotationProperty .
+e:g1 rdfs:subPropertyOf e:g2 .
+e:c e:g1 "x" .
+e:h2 a owl:ObjectProperty .
+e:h1 rdfs:subPropertyOf e:h2 .
+e:c e:h1 "x" .
+
+# A property under a data property: that passes nothing down.
+e:j2 a owl:DatatypeProperty .
+e:j1 rdfs:subPropertyOf e:j2 .
+e:c e:j1 "x" .
+
+# A kind is passed up a chain in the order the document states it, and not where it comes too late.
+e:k1 a owl:AnnotationProperty ; rdfs:subPropertyOf e:k2 .
+e:k2 rdfs:subPropertyOf e:k3 .
+e:c e:k3 "x" .
+e:l2 rdfs:subPropertyOf e:l3 .
+e:l1 a owl:ObjectProperty ; rdfs:subPropertyOf e:l2 .
+e:c e:l3 "x" .
+
+# An inverse makes both object properties, wherever it is.
+e:m1 rdfs:subPropertyOf e:m2 .
+e:m2 owl:inverseOf e:m3 .
+e:c e:m2 "x" .
+
+# An existential restriction to a datatype makes a data property; a restriction to a class makes nothing.
+e:c rdfs:subClassOf [ a owl:Restriction ; owl:onProperty e:n1 ; owl:someValuesFrom xsd:string ] .
+e:n1 rdfs:subPropertyOf e:n2 .
+e:c rdfs:subClassOf [ a owl:Restriction ; owl:onProperty e:o1 ; owl:someValuesFrom e:c ] .
+e:o1 rdfs:subPropertyOf e:o2 .
+
+# A symmetric property is an object property, under whatever it is.
+e:p1 a owl:SymmetricProperty ; rdfs:subPropertyOf e:p2 .
+e:q2 a owl:AnnotationProperty .
+e:q1 a owl:SymmetricProperty ; rdfs:subPropertyOf e:q2 .
+
+# No kind at all.
+e:r1 rdfs:subPropertyOf e:r2 .
+e:c e:r2 "x" .
+e:i e:r1 e:i .

@@ -1,0 +1,7 @@
+Prefix(:=<http://e.org/x#>)
+Ontology(<http://e.org/bad.owl>
+Import(<http://e.org/apart.ofn>)
+Declaration(Class(:A)) Declaration(Class(:B)) Declaration(Class(:C))
+SubClassOf(:A :B)
+SubClassOf(:A :C)
+)

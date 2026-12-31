@@ -1,0 +1,542 @@
+==> 1 <==
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasDbXref>))
+
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/UBERON_1> "http://x.org/XA_12")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_1> "http://x.org/XA_1")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_1> "http://x.org/XA_10")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_2> "http://x.org/XA_1")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_2> "http://x.org/XA_2")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_3> "http://x.org/XA_7")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_3> "http://x.org/XA_8")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_4> "http://x.org/XA_11")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_4> "http://x.org/XA_12")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_5> "http://x.org/XA_9")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_6> "http://x.org/XA_13")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_part_of> "http://x.org/XA_part_of")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/XA_5> "http://x.org/EX_3")
+)
+==> 2 <==
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasDbXref>))
+
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/UBERON_1> "http://x.org/XA_12")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_1> "http://x.org/XA_1")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_1> "http://x.org/XA_10")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_2> "http://x.org/XA_1")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_2> "http://x.org/XA_2")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_3> "http://x.org/XA_7")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_3> "http://x.org/XA_8")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_4> "http://x.org/XA_11")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_4> "http://x.org/XA_12")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_5> "http://x.org/XA_9")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_6> "http://x.org/XA_13")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_part_of> "http://x.org/XA_part_of")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/XA_5> "http://x.org/EX_3")
+)
+==> 3 <==
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://purl.obolibrary.org/obo/UBERON_1>))
+Declaration(Class(<http://purl.org/sig/ont/fma/fma77>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_5>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasDbXref>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#note>))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/UBERON_1> (u one)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/UBERON_1> "FMA:fma77")
+EquivalentClasses(<http://purl.obolibrary.org/obo/UBERON_1> <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_1> "XA:1")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_2> "XA:2")
+EquivalentClasses(<http://x.org/EX_2> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_3> (<http://x.org/EX_3>)
+
+EquivalentClasses(<http://x.org/EX_3> <http://x.org/XA_5>)
+
+# Class: <http://x.org/EX_4> (<http://x.org/EX_4>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/EX_4> "nine / Unknown object")
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_8>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_9>)
+
+# Class: <http://x.org/XA_1> (<http://x.org/XA_1>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_1> "one / Unknown object")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_1> "two / Unknown object")
+
+# Class: <http://x.org/XA_5> (<http://x.org/XA_5>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/XA_5> "EX:3")
+
+# Class: <http://x.org/XA_8> (<http://x.org/XA_8>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_8> "Unknown subject / Unknown object")
+
+# Class: <http://x.org/XA_9> (<http://x.org/XA_9>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_9> "Unknown subject / Unknown object")
+
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/UBERON_2> "XA:7")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_9> "EX:4")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_2> "two / xa two")
+)
+==> 4 <==
+Prefix(:=<http://x.org/b.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/b.owl>
+
+Declaration(Class(<http://purl.obolibrary.org/obo/UBERON_1>))
+Declaration(Class(<http://purl.org/sig/ont/fma/fma77>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_5>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasDbXref>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#note>))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/UBERON_1> (u one)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/UBERON_1> "FMA:fma77")
+EquivalentClasses(<http://purl.obolibrary.org/obo/UBERON_1> <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_1> "XA:1")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_2> "XA:2")
+EquivalentClasses(<http://x.org/EX_2> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_3> (<http://x.org/EX_3>)
+
+EquivalentClasses(<http://x.org/EX_3> <http://x.org/XA_5>)
+
+# Class: <http://x.org/EX_4> (<http://x.org/EX_4>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/EX_4> "nine / Unknown object")
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_8>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_9>)
+
+# Class: <http://x.org/XA_1> (<http://x.org/XA_1>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_1> "one / Unknown object")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_1> "two / Unknown object")
+
+# Class: <http://x.org/XA_5> (<http://x.org/XA_5>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/XA_5> "EX:3")
+
+# Class: <http://x.org/XA_8> (<http://x.org/XA_8>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_8> "Unknown subject / Unknown object")
+
+# Class: <http://x.org/XA_9> (<http://x.org/XA_9>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_9> "Unknown subject / Unknown object")
+
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/UBERON_2> "XA:7")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_9> "EX:4")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_2> "two / xa two")
+)
+==> 5 <==
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://purl.obolibrary.org/obo/UBERON_1>))
+Declaration(Class(<http://purl.org/sig/ont/fma/fma77>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_5>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasDbXref>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#note>))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/UBERON_1> (<http://purl.obolibrary.org/obo/UBERON_1>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/UBERON_1> "FMA:fma77")
+EquivalentClasses(<http://purl.obolibrary.org/obo/UBERON_1> <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: <http://x.org/EX_1> (<http://x.org/EX_1>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_1> "XA:1")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_2> "XA:2")
+EquivalentClasses(<http://x.org/EX_2> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_3> (<http://x.org/EX_3>)
+
+EquivalentClasses(<http://x.org/EX_3> <http://x.org/XA_5>)
+
+# Class: <http://x.org/EX_4> (<http://x.org/EX_4>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/EX_4> "nine / Unknown object")
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_8>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_9>)
+
+# Class: <http://x.org/XA_1> (<http://x.org/XA_1>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_1> "one / Unknown object")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_1> "two / Unknown object")
+
+# Class: <http://x.org/XA_5> (<http://x.org/XA_5>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/XA_5> "EX:3")
+
+# Class: <http://x.org/XA_8> (<http://x.org/XA_8>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_8> "Unknown subject / Unknown object")
+
+# Class: <http://x.org/XA_9> (<http://x.org/XA_9>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_9> "Unknown subject / Unknown object")
+
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/UBERON_2> "XA:7")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_9> "EX:4")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_2> "two / xa two")
+)
+==> 6 <==
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://purl.obolibrary.org/obo/UBERON_1>))
+Declaration(Class(<http://purl.org/sig/ont/fma/fma77>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_5>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasDbXref>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#note>))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/UBERON_1> (u one of the import)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/UBERON_1> "FMA:fma77")
+EquivalentClasses(<http://purl.obolibrary.org/obo/UBERON_1> <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: <http://x.org/EX_1> (one of the import)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_1> "XA:1")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_2> (two of the import)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_2> "XA:2")
+EquivalentClasses(<http://x.org/EX_2> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_3> (<http://x.org/EX_3>)
+
+EquivalentClasses(<http://x.org/EX_3> <http://x.org/XA_5>)
+
+# Class: <http://x.org/EX_4> (<http://x.org/EX_4>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/EX_4> "nine / Unknown object")
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_8>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_9>)
+
+# Class: <http://x.org/XA_1> (<http://x.org/XA_1>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_1> "one / Unknown object")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_1> "two / Unknown object")
+
+# Class: <http://x.org/XA_5> (<http://x.org/XA_5>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/XA_5> "EX:3")
+
+# Class: <http://x.org/XA_8> (<http://x.org/XA_8>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_8> "Unknown subject / Unknown object")
+
+# Class: <http://x.org/XA_9> (<http://x.org/XA_9>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_9> "Unknown subject / Unknown object")
+
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/UBERON_2> "XA:7")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_9> "EX:4")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_2> "two / xa two")
+)
+==> 7 <==
+<?xml version="1.0"?>
+<Ontology xmlns="http://www.w3.org/2002/07/owl#"
+     xml:base="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <Prefix name="owl" IRI="http://www.w3.org/2002/07/owl#"/>
+    <Prefix name="rdf" IRI="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/>
+    <Prefix name="xml" IRI="http://www.w3.org/XML/1998/namespace"/>
+    <Prefix name="xsd" IRI="http://www.w3.org/2001/XMLSchema#"/>
+    <Prefix name="rdfs" IRI="http://www.w3.org/2000/01/rdf-schema#"/>
+    <Declaration>
+        <Class IRI="http://x.org/XA_9"/>
+    </Declaration>
+    <Declaration>
+        <Class IRI="http://x.org/XA_8"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty IRI="http://www.geneontology.org/formats/oboInOwl#note"/>
+    </Declaration>
+    <Declaration>
+        <Class IRI="http://purl.obolibrary.org/obo/UBERON_1"/>
+    </Declaration>
+    <Declaration>
+        <Class IRI="http://purl.org/sig/ont/fma/fma77"/>
+    </Declaration>
+    <Declaration>
+        <Class IRI="http://x.org/EX_3"/>
+    </Declaration>
+    <Declaration>
+        <Class IRI="http://x.org/XA_5"/>
+    </Declaration>
+    <Declaration>
+        <Class IRI="http://x.org/EX_2"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty IRI="http://www.geneontology.org/formats/oboInOwl#hasDbXref"/>
+    </Declaration>
+    <Declaration>
+        <Class IRI="http://x.org/EX_4"/>
+    </Declaration>
+    <Declaration>
+        <Class IRI="http://x.org/XA_1"/>
+    </Declaration>
+    <Declaration>
+        <Class IRI="http://x.org/EX_1"/>
+    </Declaration>
+    <EquivalentClasses>
+        <Class IRI="http://purl.obolibrary.org/obo/UBERON_1"/>
+        <Class IRI="http://purl.org/sig/ont/fma/fma77"/>
+    </EquivalentClasses>
+    <EquivalentClasses>
+        <Class IRI="http://x.org/EX_1"/>
+        <Class IRI="http://x.org/XA_1"/>
+    </EquivalentClasses>
+    <EquivalentClasses>
+        <Class IRI="http://x.org/EX_2"/>
+        <Class IRI="http://x.org/XA_1"/>
+    </EquivalentClasses>
+    <EquivalentClasses>
+        <Class IRI="http://x.org/EX_3"/>
+        <Class IRI="http://x.org/XA_5"/>
+    </EquivalentClasses>
+    <EquivalentClasses>
+        <Class IRI="http://x.org/EX_4"/>
+        <Class IRI="http://x.org/XA_8"/>
+    </EquivalentClasses>
+    <EquivalentClasses>
+        <Class IRI="http://x.org/EX_4"/>
+        <Class IRI="http://x.org/XA_9"/>
+    </EquivalentClasses>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://www.geneontology.org/formats/oboInOwl#hasDbXref"/>
+        <IRI>http://purl.obolibrary.org/obo/UBERON_1</IRI>
+        <Literal>FMA:fma77</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://www.geneontology.org/formats/oboInOwl#hasDbXref"/>
+        <IRI>http://purl.obolibrary.org/obo/UBERON_2</IRI>
+        <Literal>XA:7</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://www.geneontology.org/formats/oboInOwl#hasDbXref"/>
+        <IRI>http://x.org/EX_1</IRI>
+        <Literal>XA:1</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://www.geneontology.org/formats/oboInOwl#hasDbXref"/>
+        <IRI>http://x.org/EX_2</IRI>
+        <Literal>XA:1</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://www.geneontology.org/formats/oboInOwl#hasDbXref"/>
+        <IRI>http://x.org/EX_2</IRI>
+        <Literal>XA:2</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://www.geneontology.org/formats/oboInOwl#hasDbXref"/>
+        <IRI>http://x.org/EX_4</IRI>
+        <Literal>XA:8</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://www.geneontology.org/formats/oboInOwl#hasDbXref"/>
+        <IRI>http://x.org/EX_4</IRI>
+        <Literal>XA:9</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://www.geneontology.org/formats/oboInOwl#note"/>
+        <IRI>http://x.org/EX_4</IRI>
+        <Literal>nine / Unknown object</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://www.geneontology.org/formats/oboInOwl#hasDbXref"/>
+        <IRI>http://x.org/EX_9</IRI>
+        <Literal>EX:4</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://www.geneontology.org/formats/oboInOwl#note"/>
+        <IRI>http://x.org/XA_1</IRI>
+        <Literal>one / Unknown object</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://www.geneontology.org/formats/oboInOwl#note"/>
+        <IRI>http://x.org/XA_1</IRI>
+        <Literal>two / Unknown object</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://www.geneontology.org/formats/oboInOwl#note"/>
+        <IRI>http://x.org/XA_2</IRI>
+        <Literal>two / xa two</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://www.geneontology.org/formats/oboInOwl#hasDbXref"/>
+        <IRI>http://x.org/XA_5</IRI>
+        <Literal>EX:3</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://www.geneontology.org/formats/oboInOwl#note"/>
+        <IRI>http://x.org/XA_8</IRI>
+        <Literal>Unknown subject / Unknown object</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://www.geneontology.org/formats/oboInOwl#note"/>
+        <IRI>http://x.org/XA_9</IRI>
+        <Literal>Unknown subject / Unknown object</Literal>
+    </AnnotationAssertion>
+</Ontology>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+
+==> 8 <==
+Prefix(:=<http://x.org/b.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/b.owl>
+
+Declaration(Class(<http://purl.obolibrary.org/obo/NCBITaxon_9606>))
+Declaration(Class(<http://purl.obolibrary.org/obo/UBERON_2>))
+Declaration(Class(<http://x.org/XA_7>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/BFO_0000050>))
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/UBERON_2> (<http://purl.obolibrary.org/obo/UBERON_2>)
+
+EquivalentClasses(<http://purl.obolibrary.org/obo/UBERON_2> ObjectIntersectionOf(<http://x.org/XA_7> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/BFO_0000050> <http://purl.obolibrary.org/obo/NCBITaxon_9606>)))
+
+
+)

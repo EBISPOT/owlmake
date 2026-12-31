@@ -1,0 +1,10 @@
+exit 0
+mkdir -p mirror && robot convert -i upstream/a.ofn -o mirror/a.owl
+mkdir -p mirror && robot convert -i upstream/b.ofn -o mirror/b.owl
+robot merge -i mirror/a.owl -i mirror/b.owl -o mirror/merged.owl
+mkdir -p imports && robot filter -i mirror/merged.owl -T terms/a.txt --select "self annotations" --axioms all -o imports/a_import.owl
+mkdir -p imports && robot filter -i mirror/merged.owl -T terms/b.txt --select "self annotations" --axioms all -o imports/b_import.owl
+grep '<rdfs:label>' imports/b_import.owl | sort > b-labels.txt
+grep '<rdfs:label>' imports/a_import.owl | sort > out.txt
+cat b-labels.txt >> out.txt
+rm imports/b_import.owl

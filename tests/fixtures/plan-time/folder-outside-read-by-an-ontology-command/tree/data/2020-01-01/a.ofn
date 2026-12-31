@@ -1,0 +1,6 @@
+Prefix(:=<http://example.org/a#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+
+Ontology(<http://example.org/a>
+Declaration(Class(<http://example.org/a#a>))
+)

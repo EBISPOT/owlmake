@@ -1,0 +1,2 @@
+SETTINGS=two.mk :: exit 0 :: 
+env SETTINGS=two.mk :: exit 0 :: 

@@ -1,0 +1,27 @@
+{
+  "graphs" : [ {
+    "id" : "http://example.org/source.owl",
+    "nodes" : [ {
+      "id" : "http://purl.obolibrary.org/obo/TINY_0000001",
+      "lbl" : "a thing",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/TINY_0000009",
+      "lbl" : "relates",
+      "type" : "PROPERTY",
+      "propertyType" : "OBJECT"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/TINY_0000002",
+      "lbl" : "one of them",
+      "type" : "INDIVIDUAL"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/TINY_0000003",
+      "type" : "INDIVIDUAL"
+    } ],
+    "edges" : [ {
+      "sub" : "http://purl.obolibrary.org/obo/TINY_0000002",
+      "pred" : "type",
+      "obj" : "http://purl.obolibrary.org/obo/TINY_0000001"
+    } ]
+  } ]
+}

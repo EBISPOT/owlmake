@@ -1,0 +1,5 @@
+exit 0
+robot report -i in.ofn  --fail-on none --base-iri http://x.org/ \
+--limit 1 --format tsv -o report.tsv
+if [ -f report.tsv ]; then robot report -i in.ofn --fail-on none -o again.tsv; fi
+cut -f1,2 report.tsv | sort -u > out.txt

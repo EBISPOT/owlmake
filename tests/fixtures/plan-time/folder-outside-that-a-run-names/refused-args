@@ -1,0 +1,2 @@
+RESOURCES=res other :: `RESOURCES=res other` names the folder of `{param:RESOURCES}/
+env RESOURCES=res other :: `RESOURCES=res other` names the folder of `{param:RESOURCES}/

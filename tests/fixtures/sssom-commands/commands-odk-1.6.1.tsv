@@ -1,0 +1,27 @@
+parse-prefixes	parse prefixes.json -I obographs-json
+invert-subclasses	invert predicates.sssom.tsv
+convert-header	convert header.sssom.tsv
+parse-texts	parse texts.sssom.tsv
+ptable	ptable clique.sssom.tsv
+ptable-confidences	ptable confidences.sssom.tsv
+correlations	correlations clique.sssom.tsv
+correlations-transposed	correlations clique.sssom.tsv -t true -f predicate_id subject_category
+crosstab-transposed	crosstab clique.sssom.tsv -t true -f predicate_id subject_category
+reconcile-prefixes	reconcile-prefixes clique.sssom.tsv -p reconcile.yaml
+partition-clique	partition clique.sssom.tsv
+ttl-cells	convert cells.sssom.tsv -O ttl
+ttl-every-slot	convert every-slot.sssom.tsv -O ttl
+ttl-header	convert header.sssom.tsv -O ttl
+ttl-negated	convert negated.sssom.tsv -O ttl
+ttl-predicates	convert predicates.sssom.tsv -O ttl
+ttl-records	convert records.sssom.tsv -O ttl
+ttl-texts	convert texts.sssom.tsv -O ttl
+owl-cells	convert cells.sssom.tsv -O owl
+owl-confidences	convert confidences.sssom.tsv -O owl
+owl-every-slot	convert every-slot.sssom.tsv -O owl
+owl-header	convert header.sssom.tsv -O owl
+owl-records	convert records.sssom.tsv -O owl
+json-every-slot	convert every-slot.sssom.tsv -O json
+json-header	convert header.sssom.tsv -O json
+fhir-predicates	convert predicates.sssom.tsv -O fhir_json
+ontoportal-every-slot	convert every-slot.sssom.tsv -O ontoportal_json

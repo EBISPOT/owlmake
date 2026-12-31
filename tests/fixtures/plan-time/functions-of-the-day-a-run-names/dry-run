@@ -1,0 +1,6 @@
+exit 0
+echo "20200102 v2020/01/02" > replaced.txt
+echo '& it.s 2020-01-02' >> replaced.txt
+echo "releases/2020-01-02 2 v2020-01-02" > around.txt
+echo "r/v2020-01-02/x.obo x-2020-01-02 on-2020-01-02" >> around.txt
+for f in 2020_01_02 b; do echo $f; done > command.txt

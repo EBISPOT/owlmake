@@ -1,0 +1,8 @@
+IMP=false MIR=false ../mappings/hand.sssom.tsv :
+IMP=false MIR=false pmap.owl : tmp/pmap-preprocess.owl ../patterns/data/default/location.ofn ../patterns/data/default/part.ofn ../patterns/definitions.owl pmap-full.owl pmap.owl
+IMP=false MIR=false pmap.obo : tmp/pmap-preprocess.owl ../patterns/data/default/location.ofn ../patterns/data/default/part.ofn ../patterns/definitions.owl pmap-full.owl pmap.owl pmap.obo
+IMP=false MIR=false pmap-base.owl : tmp/pmap-preprocess.owl ../patterns/data/default/location.ofn ../patterns/data/default/part.ofn ../patterns/definitions.owl pmap-base.owl
+IMP=false MIR=false ../patterns/pattern.owl : ../patterns/pattern.owl
+IMP=false MIR=true ../patterns/pattern.owl : download_patterns ../patterns/dosdp-patterns/location.yaml ../patterns/dosdp-patterns/part.yaml ../patterns/dosdp-patterns/spare.yaml ../patterns/pattern.owl
+IMP=false MIR=true ../patterns/data/default/part.txt : download_patterns ../patterns/dosdp-patterns/part.yaml ../patterns/data/default/part.txt
+IMP=false MIR=true ../patterns/definitions.owl : tmp/pmap-preprocess.owl download_patterns ../patterns/dosdp-patterns/location.yaml ../patterns/dosdp-patterns/part.yaml ../patterns/dosdp-patterns/spare.yaml ../patterns/data/default/location.ofn ../patterns/data/default/part.ofn ../patterns/definitions.owl

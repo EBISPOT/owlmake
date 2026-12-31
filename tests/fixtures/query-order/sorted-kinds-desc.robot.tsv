@@ -1,0 +1,14 @@
+?v
+"x"^^<http://example.org/dt0>
+"x"^^<http://example.org/dt>
+"x"@en
+"x"
+true
+"true"@en
+"true"
+false
+"2020-01-01"^^<http://www.w3.org/2001/XMLSchema#date>
+"2020-01-01"
+"2019-06-01"^^<http://www.w3.org/2001/XMLSchema#date>
+<http://example.org/x>
+<http://example.org/a>

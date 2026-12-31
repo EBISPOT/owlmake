@@ -16,7 +16,10 @@ use horned_owl::model::{
     Literal, ObjectPropertyExpression as OPE, PropertyExpression, RcStr, SubObjectPropertyExpression as SOPE,
 };
 
+use crate::emulation::Behaviour;
 use crate::owlapi_hash::iri_cmp;
+
+const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
 
 // ---------------------------------------------------------------------------
 // Ordering: type indexes and total comparisons
@@ -123,23 +126,29 @@ pub(crate) fn cmp_annotation_value(a: &AnnotationValue<RcStr>, b: &AnnotationVal
     }
     match (a, b) {
         (AnnotationValue::IRI(x), AnnotationValue::IRI(y)) => iri_cmp(x.as_ref(), y.as_ref()),
-        // Two literals compare on their DATATYPE first, then on the lexical form,
-        // then on the language. Two literals that render the same can still order
-        // differently: `xsd:string` (what the OBO parser builds) sorts after
-        // `rdf:PlainLiteral` (what the functional and RDF/XML parsers build), which
-        // is what puts a pattern-derived synonym before an edit-file one on the
-        // same OBA class.
+        (AnnotationValue::AnonymousIndividual(x), AnnotationValue::AnonymousIndividual(y)) => x.0.cmp(&y.0),
+        // Two literals that render the same can still order differently: `xsd:string`
+        // (what the OBO parser builds) sorts after `rdf:PlainLiteral` (what the
+        // functional and RDF/XML parsers build), which is what puts a
+        // pattern-derived synonym before an edit-file one on the same OBA class.
         (AnnotationValue::Literal(x), AnnotationValue::Literal(y)) => cmp_literal(x, y),
         _ => rank(a).cmp(&rank(b)),
     }
 }
 
 /// Two literals compare on their DATATYPE first, then on the lexical form, then
-/// on the language.
+/// on the language. Where the document orders them by text
+/// ([`crate::io::owlrdf::literals_by_text`]), the lexical form comes first, and a
+/// plain literal and the `xsd:string` one of its text are equal.
 pub(crate) fn cmp_literal(x: &Literal<RcStr>, y: &Literal<RcStr>) -> Ordering {
-    iri_cmp(lit_datatype(x), lit_datatype(y))
-        .then_with(|| x.literal().cmp(y.literal()))
-        .then_with(|| lit_lang(x).cmp(lit_lang(y)))
+    let datatype = || iri_cmp(lit_datatype(x), lit_datatype(y));
+    let text = || x.literal().cmp(y.literal());
+    let order = match crate::io::owlrdf::literals_by_text() {
+        true if crate::strings::is_string(x) && crate::strings::is_string(y) => text(),
+        true => text().then_with(datatype),
+        false => datatype().then_with(text),
+    };
+    order.then_with(|| lit_lang(x).cmp(lit_lang(y)))
 }
 
 /// Orders class expressions by `typeIndex`, then by their components: a
@@ -252,18 +261,35 @@ pub(crate) fn cmp_dr(a: &DR<RcStr>, b: &DR<RcStr>) -> Ordering {
         }
         (DR::DatatypeRestriction(dx, fx), DR::DatatypeRestriction(dy, fy)) => {
             iri_cmp(dx.0.as_ref(), dy.0.as_ref()).then_with(|| {
-                let key = |f: &horned_owl::model::FacetRestriction<RcStr>| {
-                    (crate::io::owlrdf::facet_rank(f.f.as_ref()), crate::io::owlrdf::literal_key(&f.l))
-                };
-                let mut x: Vec<_> = fx.iter().map(key).collect();
-                let mut y: Vec<_> = fy.iter().map(key).collect();
-                x.sort();
-                y.sort();
-                cmp_sorted(&x, &y, |p, q| p.cmp(q))
+                let mut x: Vec<_> = fx.iter().collect();
+                let mut y: Vec<_> = fy.iter().collect();
+                x.sort_by(|p, q| cmp_facet(p, q));
+                y.sort_by(|p, q| cmp_facet(p, q));
+                cmp_sorted(&x, &y, |p, q| cmp_facet(p, q))
             })
         }
         _ => Ordering::Equal,
     }
+}
+
+/// The restrictions of a datatype restriction: by facet, then by value.
+pub(crate) fn cmp_facet(
+    a: &horned_owl::model::FacetRestriction<RcStr>,
+    b: &horned_owl::model::FacetRestriction<RcStr>,
+) -> Ordering {
+    let key = |f: &horned_owl::model::FacetRestriction<RcStr>| {
+        (crate::io::owlrdf::facet_rank(f.f.as_ref()), crate::io::owlrdf::literal_key(&f.l))
+    };
+    key(a).cmp(&key(b))
+}
+
+/// Two sets of individuals, compared in their own sorted order.
+fn cmp_individual_set(a: &[Individual<RcStr>], b: &[Individual<RcStr>]) -> Ordering {
+    let mut a: Vec<&Individual<RcStr>> = a.iter().collect();
+    let mut b: Vec<&Individual<RcStr>> = b.iter().collect();
+    a.sort_by(|x, y| cmp_individual(x, y));
+    b.sort_by(|x, y| cmp_individual(x, y));
+    cmp_sorted(&a, &b, |x, y| cmp_individual(x, y))
 }
 
 /// Two sorted sets, element by element and then by size.
@@ -402,29 +428,11 @@ pub(crate) fn cmp_component(a: &Component<RcStr>, b: &Component<RcStr>) -> Order
         (Component::ClassAssertion(x), Component::ClassAssertion(y)) => {
             cmp_individual(&x.i, &y.i).then_with(|| cmp_ce(&x.ce, &y.ce))
         }
-        (Component::SameIndividual(x), Component::SameIndividual(y)) => {
-            let n = x.0.len().min(y.0.len());
-            for k in 0..n {
-                let o = cmp_individual(&x.0[k], &y.0[k]);
-                if o != Ordering::Equal {
-                    return o;
-                }
-            }
-            x.0.len().cmp(&y.0.len())
-        }
+        (Component::SameIndividual(x), Component::SameIndividual(y)) => cmp_individual_set(&x.0, &y.0),
         (Component::IrreflexiveObjectProperty(x), Component::IrreflexiveObjectProperty(y)) => {
             cmp_ope(&x.0, &y.0)
         }
-        (Component::DifferentIndividuals(x), Component::DifferentIndividuals(y)) => {
-            let n = x.0.len().min(y.0.len());
-            for k in 0..n {
-                let o = cmp_individual(&x.0[k], &y.0[k]);
-                if o != Ordering::Equal {
-                    return o;
-                }
-            }
-            x.0.len().cmp(&y.0.len())
-        }
+        (Component::DifferentIndividuals(x), Component::DifferentIndividuals(y)) => cmp_individual_set(&x.0, &y.0),
         (Component::SubAnnotationPropertyOf(x), Component::SubAnnotationPropertyOf(y)) => {
             iri_cmp(x.sub.0.as_ref(), y.sub.0.as_ref()).then_with(|| iri_cmp(x.sup.0.as_ref(), y.sup.0.as_ref()))
         }
@@ -581,42 +589,149 @@ fn cmp_sope(a: &SOPE<RcStr>, b: &SOPE<RcStr>) -> Ordering {
 }
 
 /// One component in functional syntax, on one line: its set-valued operands
-/// in canonical order, and every IRI in full but those of the five built-in
-/// namespaces, which are CURIEs.
+/// in canonical order, the member of a set of one twice, and every IRI in full
+/// but those of the five built-in namespaces, which are CURIEs.
 pub(crate) fn render_component_line(ac: &AnnotatedComponent<RcStr>) -> String {
     use horned_owl::io::ofn::writer::AsFunctional;
-    let component = crate::io::canonical_component(&ac.component).unwrap_or_else(|| ac.component.clone());
-    let ac = AnnotatedComponent { component, ann: ac.ann.clone() };
-    ac.as_functional_with_prefixes(&crate::io::ofn_prefix_block(&Default::default(), None)).to_string()
+    in_canonical_order(ac, true).as_functional_with_prefixes(&crate::io::ofn_prefix_block(&Default::default(), None)).to_string()
+}
+
+/// `ac` with its set-valued operands in canonical order, and the member of a set of one
+/// twice where the syntax asks for two.
+fn in_canonical_order(ac: &AnnotatedComponent<RcStr>, two: bool) -> AnnotatedComponent<RcStr> {
+    let ordered = crate::io::canonical_component(&ac.component).unwrap_or_else(|| ac.component.clone());
+    let twice = if two { crate::io::lone_members::twice(&ordered) } else { None };
+    AnnotatedComponent { component: twice.unwrap_or(ordered), ann: ac.ann.clone() }
 }
 
 /// One component in the functional writer's simple style, on one line: its
-/// set-valued operands in canonical order, and every IRI in full but those of
-/// the five built-in namespaces, which are CURIEs.
+/// set-valued operands in canonical order, a set of one with its one member, and
+/// every IRI in full but those of the five built-in namespaces, which are CURIEs.
 pub(crate) fn render_component_simple(ac: &AnnotatedComponent<RcStr>) -> String {
-    render_component_styled(ac, horned_owl::io::ofn::writer::Style::Simple)
+    render_styled(&in_canonical_order(ac, false), horned_owl::io::ofn::writer::Style::Simple)
 }
 
 /// One component as the functional writer writes it outside any frame, every
 /// entity, and every IRI it names as an object, written by `names`.
 pub(crate) fn render_component_named(ac: &AnnotatedComponent<RcStr>, names: &dyn Fn(&str) -> String) -> String {
-    render_component_styled(ac, horned_owl::io::ofn::writer::Style::Named(names))
+    render_styled(&in_canonical_order(ac, true), horned_owl::io::ofn::writer::Style::Named(names))
 }
 
-fn render_component_styled(ac: &AnnotatedComponent<RcStr>, style: horned_owl::io::ofn::writer::Style<'_>) -> String {
+/// [`render_component_simple`], with the operands in the order `ac` has them in.
+pub(crate) fn render_component_simple_in_order(ac: &AnnotatedComponent<RcStr>) -> String {
+    render_styled(ac, horned_owl::io::ofn::writer::Style::Simple)
+}
+
+fn render_styled(ac: &AnnotatedComponent<RcStr>, style: horned_owl::io::ofn::writer::Style<'_>) -> String {
     use horned_owl::io::ofn::writer::AsFunctional;
-    let component = crate::io::canonical_component(&ac.component).unwrap_or_else(|| ac.component.clone());
-    let ac = AnnotatedComponent { component, ann: ac.ann.clone() };
     ac.as_functional_styled(&crate::io::ofn_prefix_block(&Default::default(), None), style).to_string()
+}
+
+/// Functional syntax has a disjoint union of two classes and more. One of one class has it
+/// twice in `ont`. State each union of none as the equivalence it is, to `owl:Nothing`. A
+/// file one command of a build hands another is to be read again, whatever is emulated.
+fn state_small_unions(ont: &mut crate::model::Onto) {
+    use horned_owl::model::{DisjointUnion, EquivalentClasses, MutableOntology};
+    let as_it_is = Behaviour::SmallUnionsAreNotReadable.is_reproduced() && !crate::io::ofn_cache();
+    let small = |ac: &&AnnotatedComponent<RcStr>| match &ac.component {
+        Component::DisjointUnion(union) if as_it_is => crate::io::lone_members::is_of_one(&union.1),
+        Component::DisjointUnion(union) => union.1.is_empty(),
+        _ => false,
+    };
+    let small: Vec<AnnotatedComponent<RcStr>> = ont.iter().filter(small).cloned().collect();
+    for ac in small {
+        let Component::DisjointUnion(union) = &ac.component else { continue };
+        ont.take(&ac);
+        if as_it_is {
+            let component = DisjointUnion(union.0.clone(), vec![union.1[0].clone()]).into();
+            ont.insert(AnnotatedComponent { component, ann: ac.ann });
+            continue;
+        }
+        let nothing = CE::Class(horned_owl::model::Build::new().class(OWL_NOTHING));
+        let equivalence = EquivalentClasses(vec![CE::Class(union.0.clone()), nothing]);
+        let stated = AnnotatedComponent { component: equivalence.into(), ann: ac.ann.clone() };
+        status!(
+            "WARN: functional syntax has no disjoint union of no classes; {} is written as {}",
+            render_component_line(&ac),
+            render_component_line(&stated)
+        );
+        ont.insert(stated);
+    }
+}
+
+/// Write `ont` as a functional document. An axiom about a set of one member has it twice
+/// in `ont`, since the syntax asks for two. `declare` holds the entities the document
+/// declares although the ontology does not, or `None` where it declares every one of
+/// its signature, and `leading` the entities whose section the assertions about their
+/// IRI go to ([`leading_entities`](crate::io::entities::leading_entities)). `order` is that
+/// of the axioms no other order tells apart.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn write_document(
+    to: &mut dyn std::io::Write,
+    mut ont: crate::model::Onto,
+    order: &crate::io::stated_order::StatedOrder,
+    prefixes: &horned_owl::curie::PrefixMapping,
+    labels: Option<&std::collections::HashMap<String, String>>,
+    import_order: Option<&[String]>,
+    declare: Option<&[(crate::io::entities::Kind, String)]>,
+    leading: &[(crate::io::entities::Kind, String)],
+) -> anyhow::Result<()> {
+    use horned_owl::io::ofn::writer::{write_full, AsFunctional};
+    use horned_owl::model::MutableOntology;
+    state_small_unions(&mut ont);
+    let twins = crate::io::stated_order::Lines::of(order, &ont, prefixes);
+    if !twins.is_empty() {
+        let mut document: Vec<u8> = Vec::new();
+        write_document(&mut document, ont, &Default::default(), prefixes, labels, import_order, declare, leading)?;
+        return Ok(to.write_all(twins.in_order(&String::from_utf8(document)?).as_bytes())?);
+    }
+    let failed = |e: horned_owl::error::HornedError| anyhow::anyhow!("Functional Syntax write error: {e}");
+    let named: Option<Vec<_>> =
+        declare.map(|declare| declare.iter().map(|(kind, iri)| (kind.named(), iri.clone())).collect());
+    if leading.is_empty() {
+        let cm: crate::model::CmOnto = ont.into();
+        return write_full(to, &cm, Some(prefixes), labels, import_order, named.as_deref()).map(drop).map_err(failed);
+    }
+    // The writer takes the first section of an IRI from its declarations, so it is given
+    // one for each of these entities, and the line of it is taken out again where the
+    // document has none.
+    let b = horned_owl::model::Build::new();
+    let illegal = match declare {
+        Some(_) => Default::default(),
+        None => crate::io::entities::illegal_punnings(&crate::io::entities::signature_of(false, ont.iter())),
+    };
+    let mut extra: Vec<String> = Vec::new();
+    for (kind, iri) in leading {
+        let declaration: AnnotatedComponent<RcStr> = crate::io::entities::declaration_of(&b, *kind, iri).into();
+        let written = match declare {
+            Some(declare) => declare.iter().any(|(k, i)| k == kind && i == iri),
+            None => !illegal.contains(iri) && !crate::io::entities::is_builtin(*kind, iri),
+        };
+        if !written {
+            extra.push(declaration.as_functional_with_prefixes(prefixes).to_string());
+        }
+        ont.insert(declaration);
+    }
+    let cm: crate::model::CmOnto = ont.into();
+    let document = write_full(Vec::new(), &cm, Some(prefixes), labels, import_order, named.as_deref()).map_err(failed)?;
+    for line in document.split_inclusive(|byte| *byte == b'\n') {
+        let text = line.strip_suffix(b"\n").unwrap_or(line);
+        match extra.iter().position(|declaration| declaration.as_bytes() == text) {
+            Some(at) => drop(extra.swap_remove(at)),
+            None => to.write_all(line)?,
+        }
+    }
+    Ok(())
 }
 
 /// The functional-syntax document the `owl-axioms:` clause carries: the
 /// untranslatable axioms as an ontology of their own, with no IRI, each entity
 /// they name declared, and the five built-in prefixes, as the functional
-/// writer writes any document. Returns `None` if there are none.
+/// writer writes a document of `model`'s. Returns `None` if there are none.
 pub fn render_owl_axioms(
     untranslatable: &[&AnnotatedComponent<RcStr>],
-    plain_literals_typed: bool,
+    model: &crate::model::Model,
+    labels: Option<&std::collections::HashMap<String, String>>,
 ) -> anyhow::Result<Option<String>> {
     use horned_owl::model::MutableOntology;
     if untranslatable.is_empty() {
@@ -624,15 +739,33 @@ pub fn render_owl_axioms(
     }
     let mut ont = crate::model::Onto::new();
     for ac in untranslatable {
-        let component = crate::io::canonical_component(&ac.component).unwrap_or_else(|| ac.component.clone());
+        let component = crate::io::lone_members::in_canonical_order(&ac.component);
         ont.insert(AnnotatedComponent { component, ann: ac.ann.clone() });
     }
-    let cm: crate::model::CmOnto = ont.into();
-    horned_owl::io::ofn::writer::set_plain_literals_typed(plain_literals_typed);
     let prefixes = crate::io::ofn_prefix_block(&Default::default(), None);
-    let out = horned_owl::io::ofn::writer::write_with_labels(Vec::new(), &cm, Some(&prefixes), None, None)
-        .map_err(|e| anyhow::anyhow!("Functional Syntax write error: {e}"))?;
-    Ok(Some(String::from_utf8(out)?))
+    let signature = crate::io::entities::signature_of(model.plain_literals_typed, ont.iter());
+    let stated = ont.iter().filter_map(|ac| crate::io::entities::declaration(&ac.component));
+    let leading = crate::io::entities::leading_entities(&signature, stated);
+    let spelling = model.owlapi_456.then(|| {
+        // The stand-ins for the literals have none of their datatypes.
+        let build = horned_owl::model::Build::new();
+        for (kind, iri) in &signature {
+            if *kind == crate::io::entities::Kind::Datatype && !crate::io::entities::is_builtin(*kind, iri) {
+                ont.insert(crate::io::entities::declaration_of(&build, *kind, iri));
+            }
+        }
+        let (stand_ins, spelling) = crate::io::lexical_literals::stand_in(&ont, &prefixes);
+        ont = stand_ins;
+        spelling
+    });
+    horned_owl::io::ofn::writer::set_plain_literals_typed(model.plain_literals_typed);
+    let mut out: Vec<u8> = Vec::new();
+    write_document(&mut out, ont, &model.stated_order, &prefixes, labels, None, None, &leading)?;
+    let out = String::from_utf8(out)?;
+    Ok(Some(match spelling {
+        Some(spelling) => spelling.spell(&out),
+        None => out,
+    }))
 }
 
 #[cfg(test)]

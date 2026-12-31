@@ -1,0 +1,7 @@
+#curie_map:
+#  X: http://ex/x/
+#  Y: http://ex/y/
+#mapping_set_id: http://ex/sets/negated.sssom.tsv
+#license: https://creativecommons.org/publicdomain/zero/1.0/
+subject_id	subject_label	predicate_id	predicate_modifier	object_id	object_label	mapping_justification
+X:3	three	rdfs:subClassOf	Not	Y:4	cuatro	semapv:ManualMappingCuration

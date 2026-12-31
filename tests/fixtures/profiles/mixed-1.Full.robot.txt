@@ -1,0 +1,2 @@
+OWL 2 Full Profile Report: Ontology and imports closure NOT in profile. The following violations are present:
+Use of undeclared datatype: <http://e.org/dt> [DatatypeDefinition(<http://e.org/dt> DataOneOf("false"^^xsd:boolean "2020-01-01T00:00:00Z"^^xsd:dateTime "q"^^xsd:string)) in OntologyID(OntologyIRI(<http://e.org/t79.owl>) VersionIRI(<null>))]

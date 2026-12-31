@@ -1,0 +1,3 @@
+# A step holds a reference to the version, and is said with the version of the run. `make -n`
+# prints the backticks the line reads it with.
+robot annotate --input x.ofn --ontology-iri http://example.org/x/x.owl --version-iri http://example.org/x/releases/v3.93.0/x.owl --annotation owl:versionInfo 3.93.0 --output x.owl

@@ -9,12 +9,14 @@
 //! `--include-subproperties`, and those equivalences — nothing else. An axiom
 //! `C ⊑ X` is redundant when another asserted superclass of `C` lies strictly
 //! below `X`; for an anonymous `C`, also when a superclass of `C` that is the
-//! subclass of a root `SubClassOf` itself does.
+//! subclass of a root `SubClassOf` itself does. A superclass that is `C` itself, or
+//! equal to it, makes nothing redundant: what it says of `X`, `C ⊑ X` may be what
+//! says it.
 //!
 //! Between named classes only (`--named-classes-only`), the reasoner
 //! classifies the whole import closure. An axiom `A ⊑ B` is kept when, walking
 //! down from the top node, `A` is among the classes of a node directly below a
-//! node `B` belongs to.
+//! node `B` belongs to, or where `A` and `B` are equal and no axiom states them so.
 //!
 //! An inconsistent ontology loses nothing.
 
@@ -29,7 +31,8 @@ use horned_owl::model::{
 };
 use horned_owl::ontology::set::SetOntology;
 
-use crate::cmd::reason::ReasonerKind;
+use crate::cmd::reason::{ReasonerKind, StatedEqual};
+use crate::emulation::Behaviour;
 use crate::model::Model;
 use crate::reason::told::Told;
 use crate::reason::{Reasoner, WhelkClassification};
@@ -92,7 +95,7 @@ pub fn step(
         include_subproperties: args.include_subproperties.unwrap_or(false),
     };
     let mut reduced = if args.exact.unwrap_or(false) {
-        crate::reason::el::set_whelk_mode(kind == ReasonerKind::Owlmake);
+        let _unions = crate::reason::el::eliminate_unions(kind == ReasonerKind::Owlmake);
         reduce_exact(&model, opts.preserve_annotated, opts.named_classes_only, opts.include_subproperties)
     } else {
         reduce_with_options(&model, &opts)?
@@ -139,7 +142,7 @@ pub fn reduce(model: &Model) -> Result<Model> {
 /// Remove the redundant `SubClassOf` axioms of `model`'s root ontology, as
 /// `opts` asks.
 pub fn reduce_with_options(model: &Model, opts: &ReduceOptions) -> Result<Model> {
-    crate::reason::el::set_whelk_mode(opts.reasoner == ReasonerKind::Owlmake);
+    let _unions = crate::reason::el::eliminate_unions(opts.reasoner == ReasonerKind::Owlmake);
     let redundant = if opts.named_classes_only {
         redundant_between_named_classes(model, opts)?
     } else {
@@ -149,6 +152,10 @@ pub fn reduce_with_options(model: &Model, opts: &ReduceOptions) -> Result<Model>
     out.retain(|ac| !redundant.contains(ac));
     let mut result = out.into_model();
     result.carry_meta_from(model);
+    if !opts.named_classes_only {
+        // The class expressions are classified in an ontology of their own.
+        result.opened.others_are_named(1);
+    }
     Ok(result)
 }
 
@@ -225,27 +232,79 @@ fn redundant_over_expressions(model: &Model, opts: &ReduceOptions) -> Result<Has
     for eq in equivalences {
         ont.insert(eq);
     }
+    status!("reduce: classifying the hierarchy of {} axiom(s)", tested.len());
     let classified =
-        Classification::of(&Model::from_parts(ont, crate::model::clone_prefixes(&model.prefixes)), opts.reasoner)?;
+        Classification::of(&Model::of_axioms(ont, &model), opts.reasoner)?;
     if !classified.consistent() {
         status!("reduce: the ontology is inconsistent; no axiom is removed");
         return Ok(HashSet::new());
     }
+    let total = tested.len();
+    let mut bar = crate::progress::Progress::new("reduce", 0);
     let mut redundant = HashSet::new();
-    for (ac, sub, sup, anonymous) in tested {
+    let betweens = Betweens::new(&classified, asserted.keys().map(String::as_str).collect());
+    // The asserted subclasses above an anonymous one, which several axioms can
+    // be about.
+    let mut above_sub: HashMap<&str, Vec<&str>> = HashMap::new();
+    let loses_parents = Behaviour::ReduceLosesParents.is_reproduced();
+    for (n, (ac, sub, sup, anonymous)) in tested.iter().enumerate() {
+        if n % 1024 == 0 {
+            bar.line(&format!("reduce: checked {n} of {total} axioms"));
+        }
         if opts.preserve_annotated && !ac.ann.is_empty() {
             continue;
         }
-        let mut is_redundant = asserted[&sub].iter().any(|y| classified.above(y, &sup));
-        if !is_redundant && anonymous {
-            is_redundant =
-                asserted.keys().any(|between| classified.above(&sub, between) && classified.above(between, &sup));
+        let lies_between = |y: &String| classified.above(y, sup) && (loses_parents || classified.above(sub, y));
+        let mut is_redundant = asserted[sub].iter().any(lies_between);
+        if !is_redundant && *anonymous {
+            is_redundant = above_sub
+                .entry(sub)
+                .or_insert_with(|| betweens.above(sub))
+                .iter()
+                .any(|between| classified.above(between, sup));
         }
         if is_redundant {
-            redundant.insert(ac.clone());
+            redundant.insert((*ac).clone());
         }
     }
+    status!("reduce: {} of {total} axiom(s) are redundant", redundant.len());
     Ok(redundant)
+}
+
+/// The classes a root `SubClassOf` is asserted of, asked for those that lie
+/// strictly above a class.
+struct Betweens<'a> {
+    classified: &'a Classification,
+    classes: HashSet<&'a str>,
+    /// Those `owl:Thing` is a subclass of, which lie above a class whether or
+    /// not its own superclasses record them.
+    top: Vec<&'a str>,
+}
+
+impl<'a> Betweens<'a> {
+    fn new(classified: &'a Classification, classes: HashSet<&'a str>) -> Self {
+        let top = classes.iter().copied().filter(|c| classified.is_top(c)).collect();
+        Betweens { classified, classes, top }
+    }
+
+    /// Those strictly above `sub`: looked for among its superclasses where the
+    /// classification lists them, and one by one where it does not.
+    fn above(&self, sub: &str) -> Vec<&'a str> {
+        match self.classified.superclasses(sub) {
+            Some(sups) => {
+                let mut out: Vec<&str> = sups
+                    .into_iter()
+                    .filter_map(|c| self.classes.get(c).copied())
+                    .chain(self.top.iter().copied())
+                    .filter(|c| self.classified.above(sub, c))
+                    .collect();
+                out.sort_unstable();
+                out.dedup();
+                out
+            }
+            None => self.classes.iter().copied().filter(|c| self.classified.above(sub, c)).collect(),
+        }
+    }
 }
 
 /// The redundant `SubClassOf` axioms of the root between named classes: every
@@ -264,6 +323,7 @@ fn redundant_between_named_classes(model: &Model, opts: &ReduceOptions) -> Resul
         status!("reduce: the ontology is inconsistent; no axiom is removed");
         return Ok(HashSet::new());
     }
+    let stated_equal = (!Behaviour::ReduceLosesParents.is_reproduced()).then(|| StatedEqual::of(model));
     let mut kept: HashSet<&AnnotatedComponent<RcStr>> = HashSet::new();
     let mut seen: HashSet<Vec<String>> = HashSet::new();
     let mut pending = vec![taxonomy.top_node()];
@@ -280,6 +340,12 @@ fn redundant_between_named_classes(model: &Model, opts: &ReduceOptions) -> Resul
                 if let Some(axioms) = subs.get(sub.as_str()) {
                     kept.extend(axioms.iter().copied());
                 }
+            }
+            // Two classes of one node are equal. What says so stays, unless another axiom
+            // does, or it goes without saying.
+            let Some(stated_equal) = stated_equal.as_ref().filter(|_| sup != OWL_THING) else { continue };
+            for sub in node.iter().filter(|sub| *sub != sup && *sub != OWL_NOTHING && !stated_equal.holds(sub, sup)) {
+                kept.extend(subs.get(sub.as_str()).into_iter().flatten().copied());
             }
         }
         pending.extend(below);
@@ -387,6 +453,34 @@ impl Classification {
             Classification::Dl { consistent, .. } => *consistent,
             Classification::Whelk(w) => w.is_consistent(),
             Classification::Told(_) => true,
+        }
+    }
+
+    /// Whether `c` is `owl:Thing`, for a classification that lists superclasses
+    /// ([`Self::superclasses`]).
+    fn is_top(&self, c: &str) -> bool {
+        c == OWL_THING
+            || match self {
+                Classification::El { reasoner, .. } => reasoner.is_subsumed(OWL_THING, c),
+                Classification::Dl { top, .. } => top.contains(c),
+                Classification::Whelk(_) | Classification::Told(_) => false,
+            }
+    }
+
+    /// The superclasses recorded for `y`. With the classes that are `owl:Thing`
+    /// they are all that can lie above it. `None` for a class that is
+    /// `owl:Nothing`, below every other, and for a classification that keeps no
+    /// such list.
+    fn superclasses(&self, y: &str) -> Option<Vec<&str>> {
+        match self {
+            _ if y == OWL_NOTHING => None,
+            Classification::El { reasoner, unsatisfiable } if !unsatisfiable.contains(y) => {
+                Some(reasoner.superclasses(y).collect())
+            }
+            Classification::Dl { unsatisfiable, supers, .. } if !unsatisfiable.contains(y) => {
+                Some(supers.get(y).into_iter().flatten().map(String::as_str).collect())
+            }
+            _ => None,
         }
     }
 
@@ -558,7 +652,7 @@ impl Taxonomy {
                 } else {
                     Nodes::inconsistent()
                 };
-                if kind == ReasonerKind::JFact {
+                if kind == ReasonerKind::JFact && Behaviour::JfactLosesTheHierarchy.is_reproduced() {
                     Taxonomy::BottomOnly(nodes)
                 } else {
                     Taxonomy::Nodes(nodes)
@@ -683,7 +777,7 @@ pub fn reduce_exact(
             // most-specific-only `materialize`: `C ⊑ ∃R.F` may be entailed only
             // via `C ⊑ ∃R.F'` with `F' ⊏ F`, in which case the most-specific set
             // omits `(C,R,F)` and the redundant axiom would wrongly be kept.
-            Reasoner::classify(&m2)
+            Reasoner::classify_linked(&m2)
                 .materialize_all(&no_filter)
                 .into_iter()
                 .any(|(cc, rr, ff)| cc == c && rr == r && ff == f)

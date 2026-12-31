@@ -1,0 +1,4 @@
+EXTRA= :: where it does not assign it
+EXTRA=axioms.txt :: EXTRA
+EXTRA=other.txt :: EXTRA
+env EXTRA=other.txt :: EXTRA

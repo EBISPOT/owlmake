@@ -11,10 +11,13 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
+use super::cliques::{self, Counts};
+use super::converter::SSSOM_BUILT_IN;
 use super::io;
-use super::{
-    invert_column_name, is_multivalued, MappingSet, INVERSE_PREDICATE_MAP, KEY_FEATURES, SLOT_ORDER,
-};
+use crate::emulation::Behaviour;
+use super::schema::{has_slot, Of};
+use super::table::{number_cell, Table};
+use super::{is_multivalued, value_to_cell, MappingSet, KEY_FEATURES, MAPPING_SET_SLOTS, SLOT_ORDER};
 
 /// Top-level entry point. Returns a process exit code.
 pub fn main(args: &[String]) -> i32 {
@@ -27,12 +30,18 @@ pub fn main(args: &[String]) -> i32 {
     }
 }
 
-const SUBCOMMANDS: &[&str] = &[
-    "convert", "parse", "validate", "split", "ptable", "dedupe", "dosql", "sparql", "diff",
-    "partition", "cliquesummary", "crosstab", "correlations", "merge", "rewire",
-    "reconcile-prefixes", "sort", "filter", "annotate", "remove", "invert", "serve-rdf",
-    "transform", "help",
+/// The commands of `sssom` that owlmake runs.
+pub(crate) const COMMANDS: &[&str] = &[
+    "convert", "parse", "validate", "split", "ptable", "dedupe", "dosql", "diff", "partition",
+    "cliquesummary", "crosstab", "correlations", "merge", "rewire", "reconcile-prefixes", "sort",
+    "filter", "annotate", "remove", "invert",
 ];
+
+/// Those it knows and does not run.
+pub(crate) const NOT_RUN: &[&str] = &["sparql", "serve-rdf"];
+
+/// owlmake's own: `transform` is `sssom-cli`.
+const OTHERS: &[&str] = &["transform", "help"];
 
 fn run(args: &[String]) -> Result<i32> {
     // Global options precede the subcommand: -v/--verbose, -q/--quiet, --version.
@@ -58,7 +67,10 @@ fn run(args: &[String]) -> Result<i32> {
     }
     let cmd = args[i].clone();
     let rest = &args[i + 1..];
-    if !SUBCOMMANDS.contains(&cmd.as_str()) {
+    if NOT_RUN.contains(&cmd.as_str()) {
+        bail!("`sssom {cmd}` is recognised but not yet implemented in owlmake");
+    }
+    if ![COMMANDS, OTHERS].concat().contains(&cmd.as_str()) {
         bail!("no such command '{cmd}'.");
     }
     match cmd.as_str() {
@@ -76,9 +88,10 @@ fn run(args: &[String]) -> Result<i32> {
         "invert" => cmd_invert(rest),
         "reconcile-prefixes" => cmd_reconcile_prefixes(rest),
         "crosstab" => cmd_crosstab(rest),
-        "correlations" => cmd_crosstab(rest), // same tabulation engine
+        "correlations" => cmd_correlations(rest),
         "partition" => cmd_partition(rest),
         "cliquesummary" => cmd_cliquesummary(rest),
+        "ptable" => cmd_ptable(rest),
         "rewire" => cmd_rewire(rest),
         // The SSSOM/Transform rule engine, reachable both as
         // `owlmake sssom transform` and through the `sssom-cli` entry point;
@@ -88,18 +101,9 @@ fn run(args: &[String]) -> Result<i32> {
             print_main_help();
             Ok(0)
         }
-        // Commands requiring machinery owlmake does not (yet) embed. They parse
-        // their args (so `--help`/scripts don't choke) and report clearly.
-        "ptable" => unsupported("ptable", rest),
         "dosql" => cmd_dosql(rest),
-        "sparql" => unsupported("sparql", rest),
-        "serve-rdf" => unsupported("serve-rdf", rest),
         _ => unreachable!(),
     }
-}
-
-fn unsupported(name: &str, _rest: &[String]) -> Result<i32> {
-    bail!("`sssom {name}` is recognised but not yet implemented in owlmake")
 }
 
 // ────────────────────────────── tiny option parser ──────────────────────────
@@ -126,6 +130,15 @@ impl Parsed {
     }
     fn flag(&self, k: &str, default: bool) -> bool {
         self.flags.get(k).copied().unwrap_or(default)
+    }
+    /// The value of an option that is given one of the words for true or false.
+    fn truth(&self, k: &str, default: bool) -> Result<bool> {
+        let Some(word) = self.vals.get(k).and_then(|v| v.last()) else { return Ok(default) };
+        match word.trim().to_ascii_lowercase().as_str() {
+            "1" | "true" | "t" | "yes" | "y" | "on" => Ok(true),
+            "0" | "false" | "f" | "no" | "n" | "off" => Ok(false),
+            _ => bail!("option --{} takes true or false, not '{word}'", k.replace('_', "-")),
+        }
     }
 }
 
@@ -228,26 +241,59 @@ fn write_output(
                 .and_then(|o| Path::new(o).extension().and_then(|e| e.to_str()).map(str::to_string))
         })
         .unwrap_or_else(|| "tsv".to_string());
-    let mut w = writer(output)?;
+    let condense = condense && lifts_shared_slots();
     let text = match fmt.as_str() {
         "tsv" => io::write_table(ms, '\t', condense, false)?,
         "csv" => io::write_table(ms, ',', condense, false)?,
         "json" => io::to_json(ms, condense)?,
-        "owl" => io::to_turtle(ms, true)?,
-        "rdf" | "ttl" | "turtle" => io::to_turtle(ms, false)?,
-        "nt" | "xml" => {
-            eprintln!("sssom: serialisation '{fmt}' not supported, using turtle instead.");
-            io::to_turtle(ms, false)?
+        "owl" | "rdf" | "ttl" | "turtle" | "nt" | "xml" => {
+            if matches!(fmt.as_str(), "nt" | "xml") {
+                eprintln!("sssom: serialisation '{fmt}' not supported, using turtle instead.");
+            }
+            let mut ms = ms.clone();
+            if condense {
+                ms.condense();
+            }
+            super::turtle::to_turtle(&ms, fmt == "owl")?
         }
-        "ontoportal_json" => to_ontoportal_json(ms)?,
-        "fhir_json" => to_fhir_json(ms)?,
+        "ontoportal_json" => super::json::to_ontoportal_json(ms, condense)?,
+        "fhir_json" => super::json::to_fhir_json(ms, condense)?,
         other => bail!("Unknown output format: {other}"),
     };
-    w.write_all(text.as_bytes())?;
-    if !text.ends_with('\n') {
-        w.write_all(b"\n")?;
-    }
+    // A set that has no text in the format leaves the file there is as it was.
+    writer(output)?.write_all(text.as_bytes())?;
     Ok(())
+}
+
+/// Write a set as every command that makes one writes it: a table with its header, what
+/// all its mappings have in common said once there. A set that states no identifier or no
+/// licence is given the ones that stand for that.
+fn write_set(mut ms: MappingSet, output: Option<&str>) -> Result<()> {
+    state_required_slots(&mut ms);
+    let mut w = writer(output)?;
+    w.write_all(as_a_table(&ms)?.as_bytes())?;
+    Ok(())
+}
+
+/// Whether a command says of each mapping what its set says of them all as it reads the set,
+/// and lifts what every mapping says into the set's header as it writes one.
+fn lifts_shared_slots() -> bool {
+    !Behaviour::SharedSlotsStayWhereTheyAre.is_reproduced()
+}
+
+/// The text of a set as a command that makes one writes it.
+fn as_a_table(ms: &MappingSet) -> Result<String> {
+    io::write_table(ms, '\t', lifts_shared_slots(), false)
+}
+
+/// Give a set the slots every set has to state, where it does not state them itself.
+fn state_required_slots(ms: &mut MappingSet) {
+    for (slot, value) in [
+        ("mapping_set_id", format!("{}mappings/owlmake", super::SSSOM_URI_PREFIX)),
+        ("license", super::DEFAULT_LICENSE.to_string()),
+    ] {
+        ms.metadata.entry(slot.into()).or_insert(serde_yaml::Value::String(value));
+    }
 }
 
 fn require_input(p: &Parsed, cmd: &str) -> Result<PathBuf> {
@@ -273,10 +319,8 @@ fn cmd_convert(rest: &[String]) -> Result<i32> {
         false,
     )?;
     let input = require_input(&p, "convert")?;
-    let mut ms = io::read_path(&input, None, None)?;
-    if p.flag("propagate", true) {
-        ms.propagate();
-    }
+    let mut ms = read_set(&input, None, None, p.flag("propagate", true))?;
+    state_required_slots(&mut ms);
     // `--canonical` rewrites the set into canonical SSSOM/TSV form before writing.
     if p.flag("canonical", false) {
         ms.canonicalize();
@@ -322,49 +366,82 @@ fn cmd_parse(rest: &[String]) -> Result<i32> {
         eprintln!("sssom parse: --non-embedded-mode is not supported; writing an embedded TSV");
     }
     let metadata = p.val("metadata").map(PathBuf::from);
-    let mut ms = io::read_path(&input, p.val("input_format"), metadata.as_deref())?;
-
-    // Predicate filter (repeatable) keeps only listed predicates.
+    let (format, propagate) = (p.val("input_format"), p.flag("propagate", true));
     let preds = p.multi("mapping_predicate_filter");
-    if !preds.is_empty() {
+    let mut ms = read_set_for(&input, format, metadata.as_deref(), propagate, &preds)?;
+
+    // Predicate filter (repeatable): a graph is read by it, a table keeps the rows it lists.
+    if !preds.is_empty() && io::format_of(&input, format) != "obographs-json" {
         ms.mappings.retain(|m| m.get("predicate_id").map(|v| preds.contains(v)).unwrap_or(false));
+        Table::read(&ms).into_set(&mut ms);
     }
-
-    // `mapping_set_id` and `license` are required of a conformant set: supply a
-    // default for each when the input carries none.
-    ms.metadata
-        .entry("mapping_set_id".into())
-        .or_insert_with(|| serde_yaml::Value::String(format!("{}mappings/owlmake", super::SSSOM_URI_PREFIX)));
-    ms.metadata
-        .entry("license".into())
-        .or_insert_with(|| serde_yaml::Value::String(super::DEFAULT_LICENSE.into()));
-
-    if p.flag("propagate", true) {
-        ms.propagate();
-    }
+    state_required_slots(&mut ms);
     if p.flag("clean_prefixes", true) {
         clean_prefixes(&mut ms, p.flag("strict_clean_prefixes", true))?;
     }
-    ms.recompute_columns();
-    // A parsed table is written in the schema's slot order, whatever order the
-    // input file happened to use, so the header of a parsed table depends on the
-    // schema alone. A generator that emits `subject_source` beside `subject_label`
-    // still yields a table with it after `license`, where the schema places it.
-    ms.sort_columns();
-    // And its ROWS are in that same order: parsing is a canonicalisation, so a
-    // parsed table is sorted on every column it has, left to right. uPheno's
-    // `../mappings/upheno-species-independent.sssom.tsv` is built from one —
-    // `sssom parse … --metadata config/upheno-species-independent.sssom.yml` —
-    // and keeping the input's order left all but 24 of its 6,000-odd rows in a
-    // different place.
-    ms.sort_rows();
     // -E/--non-embedded-mode is honoured only for tsv; we always embed (the
     // common case); a follow-up could split the .yaml sidecar.
     write_output(&ms, p.val("output"), None, p.flag("condense", true))?;
     Ok(0)
 }
 
-/// Drop `curie_map` entries whose prefix is unused; in strict mode, error when a
+/// Read the mapping set at `path` as every command that works on one takes it: it
+/// declares the prefixes built into SSSOM, whose namespaces a `curie_map` does not
+/// change; where `propagate` says so, what the set says of all its mappings is said of
+/// each; a mapping that gives no justification has the one that says so; and the columns
+/// and the rows are in order (see [`Table::read`]). A command that writes the set writes
+/// all of that.
+fn read_set(path: &Path, format: Option<&str>, metadata: Option<&Path>, propagate: bool) -> Result<MappingSet> {
+    read_set_for(path, format, metadata, propagate, &[])
+}
+
+/// [`read_set`], where the mappings of an OBO Graphs document are those of `predicates`.
+fn read_set_for(
+    path: &Path,
+    format: Option<&str>,
+    metadata: Option<&Path>,
+    propagate: bool,
+    predicates: &[String],
+) -> Result<MappingSet> {
+    let mut ms = io::read_path_without_null_markers(path, format, metadata, predicates)?;
+    for (prefix, namespace) in SSSOM_BUILT_IN {
+        ms.curie_map.insert(prefix.to_string(), namespace.to_string());
+    }
+    // A slot that has a list holds one where the text of it is given.
+    for (slot, value) in &mut ms.metadata {
+        if let serde_yaml::Value::String(text) = value {
+            if is_multivalued(slot) {
+                let items = text.split('|').map(|item| serde_yaml::Value::String(item.trim().to_string()));
+                *value = serde_yaml::Value::Sequence(items.collect());
+            }
+        }
+    }
+    if Behaviour::SetSchemaOf1_6.is_reproduced() {
+        ms.metadata.retain(|slot, _| has_slot(slot, Of::Set));
+        ms.columns.retain(|slot| has_slot(slot, Of::Mapping));
+        for mapping in &mut ms.mappings {
+            mapping.retain(|slot, _| has_slot(slot, Of::Mapping));
+        }
+    }
+    if propagate && lifts_shared_slots() {
+        ms.propagate();
+    }
+    for mapping in &mut ms.mappings {
+        mapping
+            .entry("mapping_justification".into())
+            .or_insert_with(|| super::MAPPING_JUSTIFICATION_UNSPECIFIED.to_string());
+    }
+    Table::read(&ms).into_set(&mut ms);
+    Ok(ms)
+}
+
+/// The table of a set read with [`read_set`].
+fn table_of(ms: &MappingSet) -> Table {
+    Table::of(&ms.columns, &ms.mappings)
+}
+
+/// Drop `curie_map` entries whose prefix is unused, but for the built-in ones, which
+/// a set declares whether a CURIE uses them or not; in strict mode, error when a
 /// CURIE uses a prefix that is neither declared nor built-in.
 fn clean_prefixes(ms: &mut MappingSet, strict: bool) -> Result<()> {
     let mut used = ms.prefixes_used();
@@ -375,28 +452,10 @@ fn clean_prefixes(ms: &mut MappingSet, strict: bool) -> Result<()> {
             }
         }
     }
-    // `get_prefixes_used_in_metadata` starts from `set(SSSOM_BUILT_IN_PREFIXES)`,
-    // and `clean_prefix_map` unions that in — so a set whose metadata is non-empty
-    // (every set: `license` and `mapping_set_id` are defaulted) keeps all six
-    // whether or not a CURIE uses them. MONDO's `mappings/mondo.sssom.tsv`
-    // declares `rdf` and `rdfs` for exactly this reason and no other.
-    for (p, ns) in SSSOM_BUILT_IN_PREFIXES {
-        used.insert((*p).to_string());
-        ms.curie_map.entry((*p).to_string()).or_insert_with(|| (*ns).to_string());
-    }
+    used.extend(SSSOM_BUILT_IN.iter().map(|(prefix, _)| prefix.to_string()));
     ms.curie_map.retain(|p, _| used.contains(p));
     Ok(())
 }
-
-/// `SSSOM_BUILT_IN_PREFIXES` with the namespaces the schema context binds them to.
-const SSSOM_BUILT_IN_PREFIXES: &[(&str, &str)] = &[
-    ("owl", "http://www.w3.org/2002/07/owl#"),
-    ("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#"),
-    ("rdfs", "http://www.w3.org/2000/01/rdf-schema#"),
-    ("semapv", "https://w3id.org/semapv/vocab/"),
-    ("skos", "http://www.w3.org/2004/02/skos/core#"),
-    ("sssom", "https://w3id.org/sssom/"),
-];
 
 fn cmd_validate(rest: &[String]) -> Result<i32> {
     let p = parse(
@@ -409,9 +468,12 @@ fn cmd_validate(rest: &[String]) -> Result<i32> {
         false,
     )?;
     let input = require_input(&p, "validate")?;
-    let mut ms = io::read_path(&input, None, None)?;
+    let mut ms = io::read_path_without_null_markers(&input, None, None, &[])?;
     if p.flag("propagate", true) {
+        // What the set states for all its mappings is still stated by the set.
+        let stated = ms.metadata.clone();
         ms.propagate();
+        ms.metadata = stated;
     }
     // Map the requested validation types to conformance categories. With no
     // `--validation-types`, run the full SSSOM 1.1 conformance check.
@@ -470,23 +532,17 @@ fn cmd_validate(rest: &[String]) -> Result<i32> {
 fn cmd_sort(rest: &[String]) -> Result<i32> {
     let p = parse(
         rest,
-        &[output_opt()],
-        &[
-            Flag("by_columns", true, &["-k", "--by-columns"]),
-            Flag("by_rows", true, &["-r", "--by-rows"]),
-        ],
+        &[output_opt(), Val("by_columns", 1, &["-k", "--by-columns"]), Val("by_rows", 1, &["-r", "--by-rows"])],
+        &[],
         false,
     )?;
     let input = require_input(&p, "sort")?;
-    let mut ms = io::read_path(&input, None, None)?;
-    if p.flag("by_columns", true) {
-        ms.sort_columns();
+    // A set is in order, its columns and its rows, once it is read, so neither option
+    // leaves one as the file has it.
+    for option in ["by_columns", "by_rows"] {
+        p.truth(option, true)?;
     }
-    if p.flag("by_rows", true) {
-        ms.sort_rows();
-    }
-    let mut w = writer(p.val("output"))?;
-    w.write_all(io::write_table(&ms, '\t', true, false)?.as_bytes())?;
+    write_set(read_set(&input, None, None, true)?, p.val("output"))?;
     Ok(0)
 }
 
@@ -506,137 +562,107 @@ fn cmd_dosql(rest: &[String]) -> Result<i32> {
     let mut tables: Vec<(String, MappingSet)> = Vec::new();
     for (i, path) in inputs.iter().enumerate() {
         let path = PathBuf::from(path);
-        let ms = io::read_path(&path, None, None)?;
+        let ms = read_set(&path, None, None, true)?;
         tables.push((format!("df{}", i + 1), ms.clone()));
         tables.push((super::dosql::stem_binding(&path), ms.clone()));
         if i + 1 == inputs.len() {
             tables.push(("df".to_string(), ms));
         }
     }
-    let out = super::dosql::run(&query, &tables)?;
-    let mut w = writer(p.val("output"))?;
-    w.write_all(io::write_table(&out, '\t', true, false)?.as_bytes())?;
+    write_set(super::dosql::run(&query, &tables)?, p.val("output"))?;
     Ok(0)
 }
 
+/// `sssom filter`: the mappings whose value in each named slot matches one of the
+/// patterns given for it.
 fn cmd_filter(rest: &[String]) -> Result<i32> {
     // `dynamic` accepts one `--<slot>` per mapping slot (repeatable).
     let p = parse(rest, &[output_opt()], &[], true)?;
     let input = require_input(&p, "filter")?;
-    let ms = io::read_path(&input, None, None)?;
-
-    // Every dynamic value option that names a real slot is a filter constraint.
-    let mut constraints: Vec<(String, Vec<String>)> = Vec::new();
-    for (k, v) in &p.vals {
-        if k == "output" {
-            continue;
+    let mut ms = read_set(&input, None, None, true)?;
+    let slots: Vec<(&String, &Vec<String>)> = p.vals.iter().filter(|(slot, _)| *slot != "output").collect();
+    for (slot, _) in &slots {
+        if !SLOT_ORDER.contains(&slot.as_str()) {
+            bail!("no such option: --{slot}");
         }
-        if SLOT_ORDER.contains(&k.as_str()) {
-            constraints.push((k.clone(), v.clone()));
-        } else {
-            bail!("no such option: --{}", k.replace('_', "-"));
+        if !ms.columns.contains(slot) {
+            bail!("sssom filter: {} has no column `{slot}`", input.display());
         }
     }
-    let mut out = ms.clone();
-    out.mappings.retain(|m| {
-        constraints.iter().all(|(slot, allowed)| match m.get(slot) {
-            Some(val) => allowed.iter().any(|a| glob_match(a, val)),
-            None => false,
-        })
+    let mut table = table_of(&ms);
+    table.rows.retain(|row| {
+        slots.iter().all(|(slot, patterns)| row.get(*slot).is_some_and(|value| patterns.iter().any(|p| is_like(value, p))))
     });
-    out.recompute_columns();
-    let mut w = writer(p.val("output"))?;
-    w.write_all(io::write_table(&out, '\t', true, false)?.as_bytes())?;
+    table.into_set(&mut ms);
+    write_set(ms, p.val("output"))?;
     Ok(0)
 }
 
-/// `*` wildcard match (the only glob sssom filters use).
-fn glob_match(pattern: &str, value: &str) -> bool {
-    if !pattern.contains('*') {
-        return pattern == value;
-    }
-    let parts: Vec<&str> = pattern.split('*').collect();
-    let mut pos = 0;
-    for (idx, part) in parts.iter().enumerate() {
-        if part.is_empty() {
-            continue;
-        }
-        if idx == 0 {
-            if !value[pos..].starts_with(part) {
-                return false;
-            }
-            pos += part.len();
-        } else if let Some(found) = value[pos..].find(part) {
-            pos += found + part.len();
-        } else {
-            return false;
+/// Whether `value` matches `pattern` as SQL's `LIKE` has it: `%` stands for any text, `_`
+/// for one character, and the case of a letter of ASCII does not count.
+fn is_like(value: &str, pattern: &str) -> bool {
+    fn matches(value: &[char], pattern: &[char]) -> bool {
+        match pattern.split_first() {
+            None => value.is_empty(),
+            Some(('%', rest)) => (0..=value.len()).any(|i| matches(&value[i..], rest)),
+            Some((c, rest)) => value
+                .split_first()
+                .is_some_and(|(v, others)| (*c == '_' || v.eq_ignore_ascii_case(c)) && matches(others, rest)),
         }
     }
-    if let Some(last) = parts.last() {
-        if !last.is_empty() && !pattern.ends_with('*') {
-            return value.ends_with(last);
-        }
-    }
-    true
+    matches(&value.chars().collect::<Vec<_>>(), &pattern.chars().collect::<Vec<_>>())
 }
 
 fn cmd_annotate(rest: &[String]) -> Result<i32> {
     let p = parse(
         rest,
-        &[output_opt()],
-        &[Flag("replace_multivalued", true, &["--replace-multivalued"])],
+        &[output_opt(), Val("replace_multivalued", 1, &["--replace-multivalued"])],
+        &[],
         true,
     )?;
     let input = require_input(&p, "annotate")?;
-    let mut ms = io::read_path(&input, None, None)?;
-    let replace = p.flag("replace_multivalued", false);
-    for (k, v) in &p.vals {
-        if k == "output" || k == "replace_multivalued" {
-            continue;
+    let replace = p.truth("replace_multivalued", false)?;
+    let mut ms = read_set(&input, None, None, true)?;
+    for (slot, values) in p.vals.iter().filter(|(k, _)| !["output", "replace_multivalued"].contains(&k.as_str())) {
+        if !MAPPING_SET_SLOTS.contains(&slot.as_str()) {
+            bail!("no such option: --{slot}");
         }
-        if is_multivalued(k) && !replace {
-            // Append to any existing list.
-            let mut existing = ms
-                .metadata
-                .get(k)
-                .map(super::flatten_value)
-                .unwrap_or_default();
-            existing.extend(v.iter().cloned());
-            ms.metadata.insert(
-                k.clone(),
-                serde_yaml::Value::Sequence(
-                    existing.into_iter().map(serde_yaml::Value::String).collect(),
-                ),
-            );
-        } else if is_multivalued(k) {
-            ms.metadata.insert(
-                k.clone(),
-                serde_yaml::Value::Sequence(
-                    v.iter().cloned().map(serde_yaml::Value::String).collect(),
-                ),
-            );
+        let value = if is_multivalued(slot) {
+            let mut list = match ms.metadata.get(slot).filter(|_| !replace) {
+                Some(stated) => super::flatten_value(stated),
+                None => Vec::new(),
+            };
+            for value in values {
+                if !list.contains(value) {
+                    list.push(value.clone());
+                }
+            }
+            serde_yaml::Value::Sequence(list.into_iter().map(serde_yaml::Value::String).collect())
         } else {
-            ms.metadata
-                .insert(k.clone(), serde_yaml::Value::String(v.last().cloned().unwrap_or_default()));
-        }
+            serde_yaml::Value::String(values.first().cloned().unwrap_or_default())
+        };
+        ms.dates.remove(slot);
+        ms.metadata.insert(slot.clone(), value);
     }
-    let mut w = writer(p.val("output"))?;
-    w.write_all(io::write_table(&ms, '\t', true, false)?.as_bytes())?;
+    write_set(ms, p.val("output"))?;
     Ok(0)
 }
 
+/// `sssom remove`: the set without the mappings another set has too. What is left is
+/// written in the order of its terms and predicates, and declares the prefixes it uses.
 fn cmd_remove(rest: &[String]) -> Result<i32> {
     let p = parse(rest, &[output_opt(), Val("remove_map", 1, &["--remove-map"])], &[], false)?;
     let input = require_input(&p, "remove")?;
-    let mut ms = io::read_path(&input, None, None)?;
+    let mut ms = read_set(&input, None, None, true)?;
     let rm_path = p.val("remove_map").context("sssom remove: --remove-map is required")?;
-    let rm = io::read_path(Path::new(rm_path), None, None)?;
-    let keys: std::collections::BTreeSet<Vec<String>> =
-        rm.mappings.iter().map(|m| key_tuple(m)).collect();
-    ms.mappings.retain(|m| !keys.contains(&key_tuple(m)));
-    ms.recompute_columns();
-    let mut w = writer(p.val("output"))?;
-    w.write_all(io::write_table(&ms, '\t', true, false)?.as_bytes())?;
+    let rm = read_set(Path::new(rm_path), None, None, true)?;
+    let keys: std::collections::BTreeSet<Vec<String>> = rm.mappings.iter().map(key_tuple).collect();
+    let mut table = table_of(&ms);
+    table.rows.retain(|m| !keys.contains(&key_tuple(m)));
+    table.sort_by_columns(KEY_FEATURES, false);
+    table.into_set(&mut ms);
+    clean_prefixes(&mut ms, true)?;
+    write_set(ms, p.val("output"))?;
     Ok(0)
 }
 
@@ -649,206 +675,182 @@ fn key_tuple(m: &super::Mapping) -> Vec<String> {
 fn cmd_dedupe(rest: &[String]) -> Result<i32> {
     let p = parse(rest, &[output_opt()], &[], false)?;
     let input = require_input(&p, "dedupe")?;
-    let mut ms = io::read_path(&input, None, None)?;
-    filter_redundant_rows(&mut ms);
-    ms.recompute_columns();
-    let mut w = writer(p.val("output"))?;
-    w.write_all(io::write_table(&ms, '\t', true, false)?.as_bytes())?;
+    let mut ms = read_set(&input, None, None, true)?;
+    table_of(&ms).without_redundant_rows().into_set(&mut ms);
+    write_set(ms, p.val("output"))?;
     Ok(0)
 }
 
-/// Collapse redundant rows: among rows that share a (subject, predicate, object)
-/// key AND carry a parseable confidence, keep only those at the maximum
-/// confidence. Rows with NO confidence are always preserved — an absent
-/// confidence is not a low one, and dropping such a row would silently lose a
-/// curated mapping. Exact-duplicate rows are then collapsed.
-fn filter_redundant_rows(ms: &mut MappingSet) {
-    let mut best: BTreeMap<Vec<String>, f64> = BTreeMap::new();
-    for m in &ms.mappings {
-        if let Some(c) = m.get("confidence").and_then(|x| x.parse::<f64>().ok()) {
-            best.entry(spo_tuple(m))
-                .and_modify(|b| {
-                    if c > *b {
-                        *b = c;
-                    }
-                })
-                .or_insert(c);
-        }
-    }
-    ms.mappings.retain(|m| match m.get("confidence").and_then(|x| x.parse::<f64>().ok()) {
-        Some(c) => best.get(&spo_tuple(m)).map(|b| c >= *b).unwrap_or(true),
-        None => true, // a row with no parseable confidence is preserved
-    });
-    dedup_exact_rows(ms);
-}
-
-/// Drop a row whose every column value repeats an earlier row.
-fn dedup_exact_rows(ms: &mut MappingSet) {
-    dedup_rows_excluding(ms, &[]);
-}
-
-/// Drop duplicate rows, ignoring the named columns when comparing them.
-fn dedup_rows_excluding(ms: &mut MappingSet, exclude: &[&str]) {
-    let mut seen = std::collections::BTreeSet::new();
-    ms.mappings.retain(|m| {
-        let key: Vec<(String, String)> = m
-            .iter()
-            .filter(|(k, _)| !exclude.contains(&k.as_str()))
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect();
-        seen.insert(key)
-    });
-}
-
+/// `sssom diff`: the mappings of two sets in one, each with a `comment` that says whether
+/// the other set relates the same subject to the same object too, under any predicate.
+/// First the pairs the first set alone has, then the ones of the second, then the ones of
+/// both; the pairs of a set in the order it has them.
 fn cmd_diff(rest: &[String]) -> Result<i32> {
     let p = parse(rest, &[output_opt()], &[], false)?;
-    if p.pos.len() < 2 {
-        bail!("sssom diff: requires two INPUT arguments");
-    }
-    let a = io::read_path(Path::new(&p.pos[0]), None, None)?;
-    let b = io::read_path(Path::new(&p.pos[1]), None, None)?;
-    // The diff keys on the UNORDERED (subject, object) pair — two sets that relate
-    // the same two terms under different predicates are still the same mapping for
-    // this purpose — and emits the union as a SSSOM mapping set with a `comment`
-    // column tagging UNIQUE_1 / UNIQUE_2 / COMMON_TO_BOTH. Rows common to both are
-    // emitted from BOTH inputs (then identical ones collapse).
-    let key = |m: &super::Mapping| {
-        let s = m.get("subject_id").cloned().unwrap_or_default();
-        let o = m.get("object_id").cloned().unwrap_or_default();
-        if s <= o {
-            (s, o)
-        } else {
-            (o, s)
+    let [first, second] = p.pos.as_slice() else { bail!("sssom diff: requires two INPUT arguments") };
+    let (a, b) = (read_set(Path::new(first), None, None, true)?, read_set(Path::new(second), None, None, true)?);
+    type Pair = (String, String);
+    // The rows of each pair of terms a set relates, and the place of the pair in it.
+    let by_pair = |ms: &MappingSet| {
+        let mut table = table_of(ms);
+        if !table.columns.iter().any(|c| c == "comment") {
+            table.columns.push("comment".to_string());
         }
+        let mut pairs: BTreeMap<Pair, (usize, Vec<super::Mapping>)> = BTreeMap::new();
+        for (place, row) in std::mem::take(&mut table.rows).into_iter().enumerate() {
+            let side = |slot: &str| row.get(slot).cloned().unwrap_or_default();
+            pairs.entry((side("subject_id"), side("object_id"))).or_insert((place, Vec::new())).1.push(row);
+        }
+        (table.columns, pairs)
     };
-    let ka: std::collections::BTreeSet<(String, String)> = a.mappings.iter().map(key).collect();
-    let kb: std::collections::BTreeSet<(String, String)> = b.mappings.iter().map(key).collect();
-
-    // Output set: a's metadata as base, merged curie maps from both.
-    let mut out = MappingSet::new();
-    out.metadata = a.metadata.clone();
-    for src in [&a, &b] {
-        for (pre, ns) in &src.curie_map {
-            out.curie_map.entry(pre.clone()).or_insert_with(|| ns.clone());
+    let ((columns_a, in_a), (columns_b, in_b)) = (by_pair(&a), by_pair(&b));
+    let part = |columns: &[String], mut pairs: Vec<&(usize, Vec<super::Mapping>)>, comment: &str| {
+        pairs.sort_by_key(|(place, _)| *place);
+        let mut rows: Vec<super::Mapping> = pairs.into_iter().flat_map(|(_, rows)| rows.clone()).collect();
+        for row in &mut rows {
+            row.insert("comment".to_string(), comment.to_string());
         }
+        Table { columns: columns.to_vec(), rows }
+    };
+    let only = |of: &BTreeMap<Pair, (usize, Vec<super::Mapping>)>, not_in: &BTreeMap<Pair, (usize, Vec<super::Mapping>)>| {
+        of.iter().filter(|(pair, _)| !not_in.contains_key(*pair)).map(|(_, rows)| rows.clone()).collect::<Vec<_>>()
+    };
+    let mut tables = vec![
+        part(&columns_a, only(&in_a, &in_b).iter().collect(), "UNIQUE_1"),
+        part(&columns_b, only(&in_b, &in_a).iter().collect(), "UNIQUE_2"),
+    ];
+    let mut common: Vec<(&Pair, usize)> =
+        in_a.iter().filter(|(pair, _)| in_b.contains_key(*pair)).map(|(pair, (place, _))| (pair, *place)).collect();
+    common.sort_by_key(|(_, place)| *place);
+    for (pair, _) in common {
+        tables.push(part(&columns_a, vec![&in_a[pair]], "COMMON_TO_BOTH"));
+        tables.push(part(&columns_b, vec![&in_b[pair]], "COMMON_TO_BOTH"));
     }
-    eprintln!(
-        "sssom diff: {} vs {} — see the `comment` column (UNIQUE_1/UNIQUE_2/COMMON_TO_BOTH)",
-        p.pos[0], p.pos[1]
+    tables.retain(|table| !table.rows.is_empty());
+    let mut out = MappingSet::new();
+    declare_prefixes_of(&mut out, [&a, &b]);
+    out.metadata.insert(
+        "comment".into(),
+        serde_yaml::Value::String(format!(
+            "Diff between {first} and {second}. See comment column for information."
+        )),
     );
-    // All of a's mappings, tagged COMMON_TO_BOTH or UNIQUE_1.
-    for m in &a.mappings {
-        let mut row = m.clone();
-        let tag = if kb.contains(&key(m)) { "COMMON_TO_BOTH" } else { "UNIQUE_1" };
-        row.insert("comment".into(), tag.into());
-        out.mappings.push(row);
-    }
-    // b's mappings: COMMON_TO_BOTH if the pair is also in a (emit b's row too),
-    // else UNIQUE_2.
-    for m in &b.mappings {
-        let mut row = m.clone();
-        let tag = if ka.contains(&key(m)) { "COMMON_TO_BOTH" } else { "UNIQUE_2" };
-        row.insert("comment".into(), tag.into());
-        out.mappings.push(row);
-    }
-    // Collapse rows that are identical across both inputs.
-    dedup_exact_rows(&mut out);
-    out.recompute_columns();
-    let mut w = writer(p.val("output"))?;
-    w.write_all(io::write_table(&out, '\t', true, false)?.as_bytes())?;
+    Table::together(tables).drop_duplicates(None).into_set(&mut out);
+    write_set(out, p.val("output"))?;
     Ok(0)
 }
 
-fn spo_tuple(m: &super::Mapping) -> Vec<String> {
-    ["subject_id", "predicate_id", "object_id"]
-        .iter()
-        .map(|k| m.get(*k).cloned().unwrap_or_default())
-        .collect()
+/// Declare in `ms` the prefixes `sets` declare, each as the first set that has it does.
+fn declare_prefixes_of<'a>(ms: &mut MappingSet, sets: impl IntoIterator<Item = &'a MappingSet>) {
+    for set in sets {
+        for (prefix, namespace) in &set.curie_map {
+            ms.curie_map.entry(prefix.clone()).or_insert_with(|| namespace.clone());
+        }
+    }
 }
 
+/// The licence a set states, where it states one.
+fn licence_of(ms: &MappingSet) -> Option<String> {
+    ms.metadata.get("license").map(value_to_cell).filter(|licence| !licence.is_empty() && licence != super::DEFAULT_LICENSE)
+}
+
+/// `sssom merge`: the mappings of several sets as one new set, which says of each mapping
+/// which set it comes from. What a set says of itself — its identifier, its title — it says
+/// of a set that is not this one, and it is not carried over. The licence is: the new set has
+/// the one all of them have, and where they have several each mapping has that of its set.
 fn cmd_merge(rest: &[String]) -> Result<i32> {
     let p = parse(
         rest,
-        &[output_opt()],
+        &[output_opt(), Val("reconcile", 1, &["-R", "--reconcile"])],
         &[
             Flag("propagate", true, &["--propagate"]),
             Flag("propagate", false, &["--no-propagate"]),
             Flag("condense", true, &["--condense"]),
             Flag("condense", false, &["--no-condense"]),
-            Flag("reconcile", true, &["-R", "--reconcile"]),
         ],
         false,
     )?;
     if p.pos.is_empty() {
         bail!("sssom merge: requires at least one INPUT argument");
     }
-    let mut sets: Vec<MappingSet> = Vec::new();
-    let mut source_injected = 0usize;
-    for input in &p.pos {
-        let mut ms = io::read_path(Path::new(input), None, None)?;
-        ms.propagate();
-        // Stamp each record with its set id, so a merged set still says which
-        // input a mapping came from.
-        if let Some(id) = ms.metadata.get("mapping_set_id").map(super::value_to_cell) {
-            if !ms.mappings.iter().any(|m| m.contains_key("mapping_source")) {
-                for m in &mut ms.mappings {
-                    m.insert("mapping_source".into(), id.clone());
-                }
-                // The injected column joins that input's own, at the end, which
-                // is where the merged table's column order picks it up.
-                if !ms.columns.iter().any(|c| c == "mapping_source") {
-                    ms.columns.push("mapping_source".into());
-                }
-                source_injected += 1;
-            }
-        }
-        sets.push(ms);
-    }
+    let reconcile = p.truth("reconcile", false)?;
+    const SOURCE: &str = "mapping_source";
     let mut merged = MappingSet::new();
-    for s in &sets {
-        for (p, n) in &s.curie_map {
-            merged.curie_map.entry(p.clone()).or_insert_with(|| n.clone());
+    let mut tables = Vec::new();
+    let mut licences = Vec::new();
+    let mut sources_added = 0;
+    for input in &p.pos {
+        let mut ms = read_set(Path::new(input), None, None, p.flag("propagate", true))?;
+        declare_prefixes_of(&mut merged, [&ms]);
+        if !lifts_shared_slots() {
+            let mut table = table_of(&ms);
+            for (slot, value) in &ms.metadata {
+                if has_slot(slot, Of::Mapping) && !table.columns.contains(slot) {
+                    table.add_column(slot, Some(&value_to_cell(value)));
+                }
+            }
+            tables.push(table);
+            continue;
         }
-        merged.mappings.extend(s.mappings.iter().cloned());
+        ms.propagate();
+        let mut table = table_of(&ms);
+        if !table.columns.iter().any(|c| c == SOURCE) {
+            table.add_column(SOURCE, ms.metadata.get("mapping_set_id").map(value_to_cell).as_deref());
+            sources_added += 1;
+        }
+        licences.push(licence_of(&ms));
+        tables.push(table);
     }
-    // Carry first set's metadata as the base.
-    if let Some(first) = sets.first() {
-        merged.metadata = first.metadata.clone();
-    }
-    // A plain merge concatenates and drops duplicate rows; redundant mappings are
-    // only filtered when `--reconcile` asks for it. When `mapping_source` was
-    // injected into more than one set, exclude it from the dedup key so
-    // otherwise-identical mappings from different sources collapse.
-    if source_injected > 1 {
-        dedup_rows_excluding(&mut merged, &["mapping_source"]);
-    } else {
-        dedup_exact_rows(&mut merged);
-    }
-    // -R/--reconcile: collapse SPO-redundant rows by max confidence, preserving
-    // rows that carry no confidence.
-    if p.flag("reconcile", false) {
-        filter_redundant_rows(&mut merged);
-    }
-    // A merged table's columns are the inputs' own, in the order the inputs bring
-    // them: the first set's columns, then whatever each later set adds. It is a
-    // concatenation, not a re-canonicalisation, so the schema's slot order does
-    // not apply — uPheno's merge of `upheno-species-independent-eq` with the
-    // parsed manual set puts `mapping_source` fifth and `subject_label` sixth,
-    // where the schema would have them last and second.
-    let mut order: Vec<String> = Vec::new();
-    for s in &sets {
-        for c in &s.columns {
-            if !order.iter().any(|o| o == c) {
-                order.push(c.clone());
+    licences.retain(|_| !Behaviour::MergedSetsLoseTheirLicence.is_reproduced());
+    match licences.first() {
+        Some(Some(licence)) if licences.iter().all(|other| other.as_ref() == Some(licence)) => {
+            merged.metadata.insert("license".into(), serde_yaml::Value::String(licence.clone()));
+        }
+        _ => {
+            for (table, licence) in tables.iter_mut().zip(licences) {
+                table.fill("license", licence.as_deref());
             }
         }
     }
-    merged.columns = order;
-    merged.recompute_columns();
+    // Two sets that hold one mapping would each give it a source of its own, so a source
+    // added here does not make two mappings of it.
+    let mut table = Table::together(tables).drop_duplicates((sources_added > 1).then_some(SOURCE));
+    if reconcile {
+        table = table.without_redundant_rows();
+    }
+    table.into_set(&mut merged);
+    state_required_slots(&mut merged);
     write_output(&merged, p.val("output"), None, p.flag("condense", true))?;
     Ok(0)
 }
 
+/// The predicate the mapping from the object to the subject has, for each predicate a
+/// mapping can be inverted under.
+const INVERSE_PREDICATES: &[(&str, &str)] = &[
+    ("skos:closeMatch", "skos:closeMatch"),
+    ("skos:relatedMatch", "skos:relatedMatch"),
+    ("skos:exactMatch", "skos:exactMatch"),
+    ("skos:narrowMatch", "skos:broadMatch"),
+    ("skos:broadMatch", "skos:narrowMatch"),
+    ("semapv:crossSpeciesExactMatch", "semapv:crossSpeciesExactMatch"),
+    ("semapv:crossSpeciesNarrowMatch", "semapv:crossSpeciesBroadMatch"),
+    ("semapv:crossSpeciesBroadMatch", "semapv:crossSpeciesNarrowMatch"),
+    ("semapv:crossSpeciesCloseMatch", "semapv:crossSpeciesCloseMatch"),
+    ("owl:equivalentClass", "owl:equivalentClass"),
+    ("owl:sameAs", "owl:sameAs"),
+];
+
+/// The inverses there are as well under [`Behaviour::InvertsSubclasses`].
+const INVERSE_SUBCLASS_PREDICATES: &[(&str, &str)] =
+    &[("rdfs:subClassOf", "sssom:superClassOf"), ("sssom:superClassOf", "rdfs:subClassOf")];
+
+/// The predicates a mapping is turned under, each with the one it then has.
+pub(super) fn inverse_predicates() -> BTreeMap<String, String> {
+    let subclasses = if Behaviour::InvertsSubclasses.is_reproduced() { INVERSE_SUBCLASS_PREDICATES } else { &[] };
+    INVERSE_PREDICATES.iter().chain(subclasses).map(|(a, b)| (a.to_string(), b.to_string())).collect()
+}
+
+/// `sssom invert` — see [`Table::inverted`].
 fn cmd_invert(rest: &[String]) -> Result<i32> {
     let p = parse(
         rest,
@@ -866,75 +868,30 @@ fn cmd_invert(rest: &[String]) -> Result<i32> {
         false,
     )?;
     let input = require_input(&p, "invert")?;
-    // Inverting reads its input the way `parse` does — canonical column order,
-    // rows sorted on every column — and the inverted rows are appended to that,
-    // so the table it writes starts with the input in canonical order. Reading it
-    // as it stands left uPheno's inverted species-independent set in the column
-    // order its `merge` had produced, and its rows in the merge's order.
-    let mut ms = io::read_path(&input, None, None)?;
-    ms.recompute_columns();
-    ms.sort_columns();
-    ms.sort_rows();
-    let ms = ms;
-    let mut invmap: BTreeMap<String, String> =
-        INVERSE_PREDICATE_MAP.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
-    // --inverse-map: a custom YAML predicate→inverse map augments/overrides the
-    // built-in one — a flat `predicate: inverse` mapping, optionally nested under
-    // an `inverse_predicate_map` key.
-    if let Some(path) = p.val("inverse_map") {
-        let text = std::fs::read_to_string(path)
-            .map_err(|e| anyhow::anyhow!("reading --inverse-map {path}: {e}"))?;
-        let doc: serde_yaml::Value = serde_yaml::from_str(&text)
-            .map_err(|e| anyhow::anyhow!("parsing --inverse-map {path}: {e}"))?;
-        let node = doc.get("inverse_predicate_map").unwrap_or(&doc);
-        if let Some(map) = node.as_mapping() {
-            for (k, v) in map {
-                if let (Some(k), Some(v)) = (k.as_str(), v.as_str()) {
-                    invmap.insert(k.to_string(), v.to_string());
-                }
+    let mut ms = read_set(&input, None, None, true)?;
+    // The predicates of an `--inverse-map` are the only ones there are.
+    let inverse: BTreeMap<String, String> = match p.val("inverse_map") {
+        None => inverse_predicates(),
+        Some(path) => {
+            #[derive(serde::Deserialize)]
+            struct InverseMap {
+                inverse_predicate_map: BTreeMap<String, String>,
             }
+            let text = std::fs::read_to_string(path).with_context(|| format!("reading --inverse-map {path}"))?;
+            serde_yaml::from_str::<InverseMap>(&text)
+                .with_context(|| format!("parsing --inverse-map {path}"))?
+                .inverse_predicate_map
         }
-    }
-    // --subject-prefix: only invert mappings whose subject_id has this prefix.
-    let subject_prefix = p.val("subject_prefix").map(|s| format!("{s}:"));
-    let update_just = p.flag("update_justification", true);
-
-    let mut inverted: Vec<super::Mapping> = Vec::new();
-    for m in &ms.mappings {
-        if let Some(pfx) = &subject_prefix {
-            if !m.get("subject_id").map(|s| s.starts_with(pfx.as_str())).unwrap_or(false) {
-                continue;
-            }
-        }
-        let Some(pred) = m.get("predicate_id") else { continue };
-        let Some(new_pred) = invmap.get(pred) else { continue };
-        let mut row = super::Mapping::new();
-        for (k, v) in m {
-            let nk = invert_column_name(k).map(str::to_string).unwrap_or_else(|| k.clone());
-            row.insert(nk, v.clone());
-        }
-        row.insert("predicate_id".into(), new_pred.clone());
-        if update_just {
-            row.insert("mapping_justification".into(), "semapv:MappingInversion".into());
-        }
-        inverted.push(row);
-    }
-
-    let mut out = ms.clone();
-    if p.flag("merge_inverted", true) {
-        out.mappings.extend(inverted);
-    } else {
-        out.mappings = inverted;
-    }
-    // De-duplicate.
-    let mut seen = std::collections::BTreeSet::new();
-    out.mappings.retain(|m| {
-        let key: Vec<(String, String)> = m.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-        seen.insert(key)
-    });
-    out.recompute_columns();
-    let mut w = writer(p.val("output"))?;
-    w.write_all(io::write_table(&out, '\t', true, false)?.as_bytes())?;
+    };
+    table_of(&ms)
+        .inverted(
+            p.val("subject_prefix"),
+            &inverse,
+            p.flag("update_justification", true),
+            p.flag("merge_inverted", true),
+        )
+        .into_set(&mut ms);
+    write_set(ms, p.val("output"))?;
     Ok(0)
 }
 
@@ -946,98 +903,135 @@ fn cmd_reconcile_prefixes(rest: &[String]) -> Result<i32> {
         false,
     )?;
     let input = require_input(&p, "reconcile-prefixes")?;
-    let mut ms = io::read_path(&input, None, None)?;
+    let mut ms = read_set(&input, None, None, true)?;
     let file = p
         .val("reconcile_prefix_file")
         .context("sssom reconcile-prefixes: --reconcile-prefix-file is required")?;
     let text = std::fs::read_to_string(file).with_context(|| format!("reading {file}"))?;
-    let cfg: serde_yaml::Value = serde_yaml::from_str(&text).context("parsing reconcile file")?;
-    // The reconciliation file maps a canonical prefix -> namespace, plus a
-    // `prefix_synonyms` map of alias -> canonical. We rewrite CURIEs accordingly.
-    let mut synonyms: BTreeMap<String, String> = BTreeMap::new();
-    if let Some(syn) = cfg.get("prefix_synonyms").and_then(|v| v.as_mapping()) {
-        for (k, v) in syn {
-            if let (Some(k), Some(v)) = (k.as_str(), v.as_str()) {
-                synonyms.insert(k.to_string(), v.to_string());
-            }
-        }
-    }
-    let mut canonical: BTreeMap<String, String> = BTreeMap::new();
-    if let Some(pm) = cfg.get("prefixes").and_then(|v| v.as_mapping()) {
-        for (k, v) in pm {
-            if let (Some(k), Some(v)) = (k.as_str(), v.as_str()) {
-                canonical.insert(k.to_string(), v.to_string());
-            }
-        }
-    }
-    let rewrite = |val: &str| -> String {
-        match val.split_once(':') {
-            Some((pre, local)) => {
-                let canon = synonyms.get(pre).cloned().unwrap_or_else(|| pre.to_string());
-                format!("{canon}:{local}")
-            }
-            None => val.to_string(),
-        }
+    let stated = super::io::yaml_value(&text, Behaviour::KeyStatedTwiceIsLostInParse).with_context(|| format!("parsing {file}"))?;
+    let pairs = |key: &str| -> Result<BTreeMap<String, String>> {
+        let pairs = stated.get(key).with_context(|| format!("{file} has no `{key}`"))?;
+        serde_yaml::from_value(pairs.clone()).with_context(|| format!("reading `{key}` of {file}"))
     };
-    for m in &mut ms.mappings {
-        for (k, v) in m.iter_mut() {
-            if super::is_entity_reference(k) {
-                *v = v.split('|').map(rewrite).collect::<Vec<_>>().join("|");
-            }
+    // A prefix is renamed unless another one that keeps its name has the new one.
+    let mut names = pairs("prefix_synonyms")?;
+    names.retain(|old, _| ms.curie_map.contains_key(old));
+    while let Some(taken) =
+        names.iter().find(|(old, new)| new != old && ms.curie_map.contains_key(*new) && !names.contains_key(*new)).map(|(old, _)| old.clone())
+    {
+        names.remove(&taken);
+    }
+    let renamed = |prefix: &str| names.get(prefix).cloned().unwrap_or_else(|| prefix.to_string());
+    let curie = |text: &str| match text.split_once(':') {
+        Some((prefix, local)) => format!("{}:{local}", renamed(prefix)),
+        None => text.to_string(),
+    };
+    for mapping in &mut ms.mappings {
+        for (_, cell) in mapping.iter_mut().filter(|(slot, _)| super::is_entity_reference(slot)) {
+            *cell = cell.split('|').map(curie).collect::<Vec<_>>().join("|");
         }
     }
-    // Update curie_map: replace synonym prefixes with canonical ones.
-    let mut new_map: BTreeMap<String, String> = BTreeMap::new();
-    for (pre, ns) in &ms.curie_map {
-        let canon = synonyms.get(pre).cloned().unwrap_or_else(|| pre.to_string());
-        let ns = canonical.get(&canon).cloned().unwrap_or_else(|| ns.clone());
-        new_map.insert(canon, ns);
+    for (_, value) in ms.metadata.iter_mut().filter(|(slot, _)| super::is_entity_reference(slot)) {
+        match value {
+            serde_yaml::Value::String(text) => *text = curie(text),
+            serde_yaml::Value::Sequence(items) => {
+                for item in items {
+                    if let serde_yaml::Value::String(text) = item {
+                        *text = curie(text);
+                    }
+                }
+            }
+            _ => {}
+        }
     }
-    ms.curie_map = new_map;
-    let mut w = writer(p.val("output"))?;
-    w.write_all(io::write_table(&ms, '\t', true, false)?.as_bytes())?;
+    // Then a prefix, by its old name or the new one, has another namespace, unless that is one
+    // of another prefix.
+    let namespaces = pairs("prefix_expansion_reconciliation")?;
+    let taken: std::collections::BTreeSet<String> = ms.curie_map.values().cloned().collect();
+    ms.curie_map = std::mem::take(&mut ms.curie_map)
+        .into_iter()
+        .map(|(old, namespace)| {
+            let new = renamed(&old);
+            let other = namespaces.get(&new).or_else(|| namespaces.get(&old)).filter(|other| !taken.contains(*other));
+            (new, other.cloned().unwrap_or(namespace))
+        })
+        .collect();
+    write_set(ms, p.val("output"))?;
     Ok(0)
 }
 
-fn cmd_crosstab(rest: &[String]) -> Result<i32> {
-    let p = parse(
-        rest,
-        &[output_opt(), Val("fields", 2, &["-f", "--fields"])],
-        &[Flag("transpose", true, &["-t", "--transpose"])],
-        false,
-    )?;
-    let input = require_input(&p, "crosstab")?;
-    let ms = io::read_path(&input, None, None)?;
+/// The set, the slots and the table of `crosstab` and `correlations`.
+fn counts(p: &Parsed, command: &str) -> Result<(Counts, String)> {
+    let ms = read_set(&require_input(p, command)?, None, None, true)?;
     let fields = p.multi("fields");
-    let (rowf, colf) = if fields.len() == 2 {
-        (fields[0].clone(), fields[1].clone())
-    } else {
-        ("subject_category".to_string(), "object_category".to_string())
+    let (by_row, by_column) = match &fields[..] {
+        [by_row, by_column] => (by_row.as_str(), by_column.as_str()),
+        _ => ("subject_category", "object_category"),
     };
-    let (rowf, colf) = if p.flag("transpose", false) { (colf, rowf) } else { (rowf, colf) };
+    let transpose = match p.val("transpose").map(str::to_lowercase).as_deref() {
+        None | Some("0" | "false" | "f" | "no" | "n" | "off") => false,
+        Some("1" | "true" | "t" | "yes" | "y" | "on") => true,
+        Some(other) => bail!("sssom {command}: '{other}' is not a boolean, for --transpose"),
+    };
+    let (by_row, by_column) = if transpose { (by_column, by_row) } else { (by_row, by_column) };
+    Ok((Counts::of(&ms.mappings, by_row, by_column)?, by_row.to_string()))
+}
 
-    // Build the contingency table.
-    let mut rows: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-    let mut cols: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-    let mut counts: BTreeMap<(String, String), usize> = BTreeMap::new();
-    for m in &ms.mappings {
-        let r = m.get(&rowf).cloned().unwrap_or_default();
-        let c = m.get(&colf).cloned().unwrap_or_default();
-        rows.insert(r.clone());
-        cols.insert(c.clone());
-        *counts.entry((r, c)).or_default() += 1;
+fn counts_options() -> [Val; 3] {
+    [output_opt(), Val("fields", 2, &["-f", "--fields"]), Val("transpose", 1, &["-t", "--transpose"])]
+}
+
+fn cmd_crosstab(rest: &[String]) -> Result<i32> {
+    let p = parse(rest, &counts_options(), &[], false)?;
+    let (counts, name) = counts(&p, "crosstab")?;
+    write!(writer(p.val("output"))?, "{}", counts.table(&name, |row, column| counts.count(row, column).to_string()))?;
+    Ok(0)
+}
+
+/// `correlations` — how many mappings there would be with each pair of values if the one slot
+/// said nothing of the other: as a table, and then on standard output pair by pair, the least
+/// first.
+fn cmd_correlations(rest: &[String]) -> Result<i32> {
+    let p = parse(rest, &counts_options(), &[], false)?;
+    let (counts, name) = counts(&p, "correlations")?;
+    if counts.rows.is_empty() {
+        bail!("No matched entities in this dataset!");
     }
     let mut w = writer(p.val("output"))?;
-    let mut header = vec![rowf.clone()];
-    header.extend(cols.iter().cloned());
-    writeln!(w, "{}", header.join("\t"))?;
-    for r in &rows {
-        let mut line = vec![r.clone()];
-        for c in &cols {
-            line.push(counts.get(&(r.clone(), c.clone())).copied().unwrap_or(0).to_string());
-        }
-        writeln!(w, "{}", line.join("\t"))?;
+    write!(w, "{}", counts.table(&name, |row, column| number_cell(counts.expected(row, column))))?;
+    drop(w);
+    let mut pairs: Vec<(f64, &str, &str)> = Vec::new();
+    for row in &counts.rows {
+        pairs.extend(counts.columns.iter().map(|column| (counts.expected(row, column), row.as_str(), column.as_str())));
     }
+    pairs.sort_by(|(a, ..), (b, ..)| a.total_cmp(b));
+    for (expected, row, column) in pairs {
+        println!("{}\t{row}\t{column}", number_cell(expected));
+    }
+    Ok(0)
+}
+
+fn cmd_ptable(rest: &[String]) -> Result<i32> {
+    let p = parse(
+        rest,
+        &[
+            output_opt(),
+            Val("inverse_factor", 1, &["-W", "--inverse-factor"]),
+            Val("default_confidence", 1, &["--default-confidence"]),
+        ],
+        &[],
+        false,
+    )?;
+    let number = |name: &str| -> Result<Option<f64>> {
+        p.val(name).map(|text| text.parse().with_context(|| format!("sssom ptable: '{text}' is no number"))).transpose()
+    };
+    let default = number("default_confidence")?;
+    if default.is_some_and(|confidence| !(0.0..=1.0).contains(&confidence)) {
+        bail!("sssom ptable: --default-confidence is from 0 to 1");
+    }
+    let ms = read_set(&require_input(&p, "ptable")?, None, None, true)?;
+    let rows = cliques::probabilities(&ms.mappings, number("inverse_factor")?.unwrap_or(0.5), default)?;
+    write!(writer(p.val("output"))?, "{rows}")?;
     Ok(0)
 }
 
@@ -1049,7 +1043,7 @@ fn cmd_split(rest: &[String]) -> Result<i32> {
         false,
     )?;
     let input = require_input(&p, "split")?;
-    let ms = io::read_path(&input, None, None)?;
+    let ms = read_set(&input, None, None, true)?;
     let dir = p.val("output_directory").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
 
@@ -1075,9 +1069,11 @@ fn cmd_split(rest: &[String]) -> Result<i32> {
         entry.mappings.push(m.clone());
     }
     for (name, mut sub) in groups {
-        sub.recompute_columns();
+        Table::read(&sub).into_set(&mut sub);
+        state_required_slots(&mut sub);
+        clean_prefixes(&mut sub, false)?;
         let path = dir.join(format!("{name}.sssom.tsv"));
-        std::fs::write(&path, io::write_table(&sub, '\t', true, false)?)
+        std::fs::write(&path, as_a_table(&sub)?)
             .with_context(|| format!("writing {}", path.display()))?;
         eprintln!("sssom split: wrote {}", path.display());
     }
@@ -1091,65 +1087,27 @@ fn cmd_partition(rest: &[String]) -> Result<i32> {
     }
     let dir = p.val("output_directory").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     std::fs::create_dir_all(&dir)?;
-    // Merge inputs, then partition mappings into connected components (cliques)
-    // over the subject/object identifier graph.
     let mut all = MappingSet::new();
     for input in &p.pos {
-        let ms = io::read_path(Path::new(input), None, None)?;
-        for (pre, ns) in &ms.curie_map {
-            all.curie_map.entry(pre.clone()).or_insert_with(|| ns.clone());
+        let ms = read_set(Path::new(input), None, None, true)?;
+        for (prefix, namespace) in ms.curie_map {
+            all.curie_map.entry(prefix).or_insert(namespace);
         }
-        all.mappings.extend(ms.mappings.iter().cloned());
+        if let Some(license) = ms.metadata.get("license") {
+            all.metadata.entry("license".to_string()).or_insert_with(|| license.clone());
+        }
+        all.mappings.extend(ms.mappings);
     }
-    let comps = connected_components(&all.mappings);
-    for (i, idxs) in comps.iter().enumerate() {
-        let mut sub = MappingSet::new();
-        sub.curie_map = all.curie_map.clone();
-        for &j in idxs {
-            sub.mappings.push(all.mappings[j].clone());
-        }
-        sub.recompute_columns();
-        let path = dir.join(format!("partition_{i}.sssom.tsv"));
-        std::fs::write(&path, io::write_table(&sub, '\t', true, false)?)?;
+    for (i, clique) in cliques::cliques(&all.mappings)?.iter().enumerate() {
+        let mut part = MappingSet { metadata: all.metadata.clone(), curie_map: all.curie_map.clone(), ..MappingSet::new() };
+        part.mappings = clique.iter().map(|&i| all.mappings[i].clone()).collect();
+        Table::read(&part).into_set(&mut part);
+        state_required_slots(&mut part);
+        let path = dir.join(format!("clique_{}.sssom.tsv", i + 1));
+        std::fs::write(&path, as_a_table(&part)?).with_context(|| format!("writing {}", path.display()))?;
         eprintln!("sssom partition: wrote {}", path.display());
     }
     Ok(0)
-}
-
-/// Union-find over subject/object identifiers to find mapping cliques.
-fn connected_components(maps: &[super::Mapping]) -> Vec<Vec<usize>> {
-    let mut parent: BTreeMap<String, String> = BTreeMap::new();
-    fn find(parent: &mut BTreeMap<String, String>, x: &str) -> String {
-        let mut cur = x.to_string();
-        loop {
-            let p = parent.get(&cur).cloned().unwrap_or_else(|| cur.clone());
-            if p == cur {
-                return cur;
-            }
-            cur = p;
-        }
-    }
-    fn union(parent: &mut BTreeMap<String, String>, a: &str, b: &str) {
-        let ra = find(parent, a);
-        let rb = find(parent, b);
-        if ra != rb {
-            parent.insert(ra, rb);
-        }
-    }
-    for m in maps {
-        let s = m.get("subject_id").cloned().unwrap_or_default();
-        let o = m.get("object_id").cloned().unwrap_or_default();
-        parent.entry(s.clone()).or_insert_with(|| s.clone());
-        parent.entry(o.clone()).or_insert_with(|| o.clone());
-        union(&mut parent, &s, &o);
-    }
-    let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-    for (i, m) in maps.iter().enumerate() {
-        let s = m.get("subject_id").cloned().unwrap_or_default();
-        let root = find(&mut parent, &s);
-        groups.entry(root).or_default().push(i);
-    }
-    groups.into_values().collect()
 }
 
 fn cmd_cliquesummary(rest: &[String]) -> Result<i32> {
@@ -1160,21 +1118,11 @@ fn cmd_cliquesummary(rest: &[String]) -> Result<i32> {
         false,
     )?;
     let input = require_input(&p, "cliquesummary")?;
-    let ms = io::read_path(&input, None, None)?;
-    let comps = connected_components(&ms.mappings);
-    let mut w = writer(p.val("output"))?;
-    writeln!(w, "clique_id\tsize\tmembers")?;
-    for (i, idxs) in comps.iter().enumerate() {
-        let mut members: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-        for &j in idxs {
-            if let Some(s) = ms.mappings[j].get("subject_id") {
-                members.insert(s.clone());
-            }
-            if let Some(o) = ms.mappings[j].get("object_id") {
-                members.insert(o.clone());
-            }
-        }
-        writeln!(w, "{i}\t{}\t{}", members.len(), members.into_iter().collect::<Vec<_>>().join("|"))?;
+    let ms = read_set(&input, None, p.val("metadata").map(Path::new), true)?;
+    let summary = cliques::Summary::of(&ms.mappings)?;
+    write!(writer(p.val("output"))?, "{}", summary.text())?;
+    if let Some(file) = p.val("statsfile") {
+        std::fs::write(file, summary.statistics()).with_context(|| format!("writing {file}"))?;
     }
     Ok(0)
 }
@@ -1198,7 +1146,7 @@ fn cmd_rewire(rest: &[String]) -> Result<i32> {
     )?;
     let input = require_input(&p, "rewire")?;
     let map_file = p.val("mapping_file").context("sssom rewire: --mapping-file is required")?;
-    let ms = io::read_path(Path::new(map_file), None, None)?;
+    let ms = read_set(Path::new(map_file), None, None, true)?;
     let precedence = p.multi("precedence");
     let in_fmt = p.val("input_format").unwrap_or("turtle");
     let out_fmt = p.val("output_format").unwrap_or("turtle");
@@ -1247,73 +1195,6 @@ fn cmd_rewire(rest: &[String]) -> Result<i32> {
     Ok(0)
 }
 
-// ─────────────────────────── extra JSON serializers ─────────────────────────
-
-fn to_ontoportal_json(ms: &MappingSet) -> Result<String> {
-    let mut list: Vec<serde_json::Value> = Vec::new();
-    for m in &ms.mappings {
-        let mut obj = serde_json::Map::new();
-        let subj = m.get("subject_id").map(|s| ms.expand(s)).unwrap_or_default();
-        let obj_id = m.get("object_id").map(|s| ms.expand(s)).unwrap_or_default();
-        obj.insert(
-            "classes".into(),
-            serde_json::Value::Array(vec![
-                serde_json::Value::String(subj),
-                serde_json::Value::String(obj_id),
-            ]),
-        );
-        let mut put = |k: &str, v: String| {
-            if !v.is_empty() {
-                obj.insert(k.into(), serde_json::Value::String(v));
-            }
-        };
-        put("subject_source_id", m.get("subject_source").cloned().unwrap_or_default());
-        put("object_source_id", m.get("object_source").cloned().unwrap_or_default());
-        put(
-            "source_name",
-            ms.metadata.get("mapping_set_id").map(super::value_to_cell).unwrap_or_default(),
-        );
-        if let Some(just) = m.get("mapping_justification") {
-            put("source", ms.expand(just));
-        }
-        put("comment", m.get("comment").cloned().unwrap_or_default());
-        if let Some(pred) = m.get("predicate_id") {
-            obj.insert(
-                "relation".into(),
-                serde_json::Value::Array(vec![serde_json::Value::String(ms.expand(pred))]),
-            );
-        }
-        list.push(serde_json::Value::Object(obj));
-    }
-    Ok(serde_json::to_string_pretty(&serde_json::Value::Array(list))?)
-}
-
-fn to_fhir_json(ms: &MappingSet) -> Result<String> {
-    // Minimal FHIR ConceptMap rendering of the mapping set.
-    let mut elements: Vec<serde_json::Value> = Vec::new();
-    for m in &ms.mappings {
-        let subj = m.get("subject_id").cloned().unwrap_or_default();
-        let obj = m.get("object_id").cloned().unwrap_or_default();
-        let equivalence = match m.get("predicate_id").map(String::as_str) {
-            Some("skos:exactMatch") | Some("owl:equivalentClass") => "equivalent",
-            Some("skos:broadMatch") => "wider",
-            Some("skos:narrowMatch") => "narrower",
-            Some("rdfs:subClassOf") => "subsumes",
-            _ => "relatedto",
-        };
-        elements.push(serde_json::json!({
-            "code": subj,
-            "target": [{"code": obj, "equivalence": equivalence}],
-        }));
-    }
-    let cm = serde_json::json!({
-        "resourceType": "ConceptMap",
-        "url": ms.metadata.get("mapping_set_id").map(super::value_to_cell).unwrap_or_default(),
-        "group": [{"element": elements}],
-    });
-    Ok(serde_json::to_string_pretty(&cm)?)
-}
-
 // ──────────────────────────────── help text ─────────────────────────────────
 
 fn print_main_help() {
@@ -1323,7 +1204,7 @@ fn print_main_help() {
          Usage: owlmake sssom <command> [options]\n\n\
          Options:\n  -v, --verbose\n  -q, --quiet\n  --version\n  --help\n\n\
          Commands:\n  {}",
-        SUBCOMMANDS.join("\n  ")
+        [COMMANDS, OTHERS].concat().join("\n  ")
     );
 }
 

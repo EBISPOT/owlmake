@@ -1,0 +1,663 @@
+@prefix : <http://example.org/root.owl#> .
+@prefix x: <http://example.org/x#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xml: <http://www.w3.org/XML/1998/namespace> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@base <http://example.org/root.owl> .
+
+<http://example.org/root.owl> rdf:type owl:Ontology ;
+                               owl:imports <http://example.org/imp.owl> .
+
+#################################################################
+#    Annotation properties
+#################################################################
+
+###  http://example.org/x#anno61
+x:anno61 rdfs:subPropertyOf x:anno62 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:anno61 ;
+   owl:annotatedProperty rdfs:subPropertyOf ;
+   owl:annotatedTarget x:anno62 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#anno63
+x:anno63 rdfs:domain x:clas64 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:anno63 ;
+   owl:annotatedProperty rdfs:domain ;
+   owl:annotatedTarget x:clas64 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#anno65
+x:anno65 rdfs:range x:clas66 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:anno65 ;
+   owl:annotatedProperty rdfs:range ;
+   owl:annotatedTarget x:clas66 ;
+   rdfs:comment "c"
+ ] .
+
+
+#################################################################
+#    Datatypes
+#################################################################
+
+###  http://example.org/x#data58
+x:data58 owl:equivalentClass _:genid4 .
+
+_:genid4 rdf:type rdfs:Datatype ;
+          owl:oneOf [ rdf:type rdf:List ;
+                      rdf:first "a" ;
+                      rdf:rest rdf:nil
+                    ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:data58 ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget _:genid4 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#data59
+x:data59 owl:equivalentClass x:data60 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:data59 ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget x:data60 ;
+   rdfs:comment "c"
+ ] .
+
+
+#################################################################
+#    Object Properties
+#################################################################
+
+###  http://example.org/x#obje15
+x:obje15 rdfs:subPropertyOf x:obje16 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:obje15 ;
+   owl:annotatedProperty rdfs:subPropertyOf ;
+   owl:annotatedTarget x:obje16 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#obje19
+x:obje19 owl:propertyChainAxiom _:genid10 .
+
+_:genid10 rdf:type rdf:List ;
+           rdf:first x:obje17 ;
+           rdf:rest ( x:obje18
+                    ) .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:obje19 ;
+   owl:annotatedProperty owl:propertyChainAxiom ;
+   owl:annotatedTarget _:genid10 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#obje20
+x:obje20 owl:equivalentProperty x:obje21 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:obje20 ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget x:obje21 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#obje22
+x:obje22 owl:propertyDisjointWith x:obje23 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:obje22 ;
+   owl:annotatedProperty owl:propertyDisjointWith ;
+   owl:annotatedTarget x:obje23 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#obje27
+x:obje27 owl:inverseOf x:obje28 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:obje27 ;
+   owl:annotatedProperty owl:inverseOf ;
+   owl:annotatedTarget x:obje28 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#obje29
+x:obje29 rdfs:domain x:clas30 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:obje29 ;
+   owl:annotatedProperty rdfs:domain ;
+   owl:annotatedTarget x:clas30 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#obje31
+x:obje31 rdfs:range x:clas32 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:obje31 ;
+   owl:annotatedProperty rdfs:range ;
+   owl:annotatedTarget x:clas32 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#obje33
+x:obje33 rdf:type owl:FunctionalProperty .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:obje33 ;
+   owl:annotatedProperty rdf:type ;
+   owl:annotatedTarget owl:FunctionalProperty ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#obje34
+x:obje34 rdf:type owl:InverseFunctionalProperty .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:obje34 ;
+   owl:annotatedProperty rdf:type ;
+   owl:annotatedTarget owl:InverseFunctionalProperty ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#obje35
+x:obje35 rdf:type owl:ReflexiveProperty .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:obje35 ;
+   owl:annotatedProperty rdf:type ;
+   owl:annotatedTarget owl:ReflexiveProperty ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#obje36
+x:obje36 rdf:type owl:IrreflexiveProperty .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:obje36 ;
+   owl:annotatedProperty rdf:type ;
+   owl:annotatedTarget owl:IrreflexiveProperty ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#obje37
+x:obje37 rdf:type owl:SymmetricProperty .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:obje37 ;
+   owl:annotatedProperty rdf:type ;
+   owl:annotatedTarget owl:SymmetricProperty ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#obje38
+x:obje38 rdf:type owl:AsymmetricProperty .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:obje38 ;
+   owl:annotatedProperty rdf:type ;
+   owl:annotatedTarget owl:AsymmetricProperty ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#obje39
+x:obje39 rdf:type owl:TransitiveProperty .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:obje39 ;
+   owl:annotatedProperty rdf:type ;
+   owl:annotatedTarget owl:TransitiveProperty ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#obje40
+[ rdf:type owl:Axiom ;
+  owl:annotatedSource [ owl:inverseOf x:obje40 ;
+                        rdfs:subPropertyOf x:obje41
+                      ] ;
+  owl:annotatedProperty rdfs:subPropertyOf ;
+  owl:annotatedTarget x:obje41 ;
+  rdfs:comment "c"
+] .
+
+
+###  http://example.org/x#obje42
+x:obje42 rdfs:subPropertyOf _:genid26 .
+
+_:genid26 owl:inverseOf x:obje43 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:obje42 ;
+   owl:annotatedProperty rdfs:subPropertyOf ;
+   owl:annotatedTarget _:genid26 ;
+   rdfs:comment "c"
+ ] .
+
+
+#################################################################
+#    Data properties
+#################################################################
+
+###  http://example.org/x#data44
+x:data44 rdfs:subPropertyOf x:data45 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:data44 ;
+   owl:annotatedProperty rdfs:subPropertyOf ;
+   owl:annotatedTarget x:data45 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#data46
+x:data46 owl:equivalentProperty x:data47 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:data46 ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget x:data47 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#data48
+x:data48 owl:propertyDisjointWith x:data49 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:data48 ;
+   owl:annotatedProperty owl:propertyDisjointWith ;
+   owl:annotatedTarget x:data49 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#data53
+x:data53 rdfs:domain x:clas54 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:data53 ;
+   owl:annotatedProperty rdfs:domain ;
+   owl:annotatedTarget x:clas54 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#data55
+x:data55 rdfs:range x:data56 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:data55 ;
+   owl:annotatedProperty rdfs:range ;
+   owl:annotatedTarget x:data56 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#data57
+x:data57 rdf:type owl:FunctionalProperty .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:data57 ;
+   owl:annotatedProperty rdf:type ;
+   owl:annotatedTarget owl:FunctionalProperty ;
+   rdfs:comment "c"
+ ] .
+
+
+#################################################################
+#    Classes
+#################################################################
+
+###  http://example.org/x#clas01
+x:clas01 rdfs:subClassOf x:clas02 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:clas01 ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget x:clas02 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#clas03
+x:clas03 owl:equivalentClass x:clas04 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:clas03 ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget x:clas04 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#clas05
+x:clas05 owl:disjointWith x:clas06 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:clas05 ;
+   owl:annotatedProperty owl:disjointWith ;
+   owl:annotatedTarget x:clas06 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#clas10
+x:clas10 owl:disjointUnionOf _:genid38 .
+
+_:genid38 rdf:type rdf:List ;
+           rdf:first x:clas11 ;
+           rdf:rest ( x:clas12
+                    ) .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:clas10 ;
+   owl:annotatedProperty owl:disjointUnionOf ;
+   owl:annotatedTarget _:genid38 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#clas13
+x:clas13 owl:hasKey _:genid40 .
+
+_:genid40 rdf:type rdf:List ;
+           rdf:first x:obje14 ;
+           rdf:rest rdf:nil .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:clas13 ;
+   owl:annotatedProperty owl:hasKey ;
+   owl:annotatedTarget _:genid40 ;
+   rdfs:comment "c"
+ ] .
+
+
+#################################################################
+#    Individuals
+#################################################################
+
+###  http://example.org/x#name68
+x:name68 rdf:type x:clas67 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:name68 ;
+   owl:annotatedProperty rdf:type ;
+   owl:annotatedTarget x:clas67 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#name70
+x:name70 rdf:type _:genid43 .
+
+_:genid43 rdf:type owl:Class ;
+           owl:complementOf x:clas69 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:name70 ;
+   owl:annotatedProperty rdf:type ;
+   owl:annotatedTarget _:genid43 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#name72
+x:name72 x:obje71 x:name73 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:name72 ;
+   owl:annotatedProperty x:obje71 ;
+   owl:annotatedTarget x:name73 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#name75
+x:name75 x:data74 "v" .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:name75 ;
+   owl:annotatedProperty x:data74 ;
+   owl:annotatedTarget "v" ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#name77
+[ rdf:type owl:NegativePropertyAssertion ;
+  owl:sourceIndividual x:name77 ;
+  owl:assertionProperty x:obje76 ;
+  owl:targetIndividual x:name78 ;
+  rdfs:comment "c"
+] .
+
+
+###  http://example.org/x#name80
+[ rdf:type owl:NegativePropertyAssertion ;
+  owl:sourceIndividual x:name80 ;
+  owl:assertionProperty x:data79 ;
+  owl:targetValue "v" ;
+  rdfs:comment "c"
+] .
+
+
+###  http://example.org/x#name81
+x:name81 owl:sameAs x:name82 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:name81 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget x:name82 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#name82
+[ rdf:type owl:Axiom ;
+  owl:annotatedSource x:name81 ;
+  owl:annotatedProperty owl:sameAs ;
+  owl:annotatedTarget x:name82 ;
+  rdfs:comment "c"
+] .
+
+
+###  http://example.org/x#name83
+x:name83 owl:sameAs x:name84 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:name83 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget x:name84 ;
+   rdfs:comment "c"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:name84 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget x:name85 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#name84
+x:name84 owl:sameAs x:name85 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:name83 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget x:name84 ;
+   rdfs:comment "c"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:name84 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget x:name85 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#name85
+[ rdf:type owl:Axiom ;
+  owl:annotatedSource x:name83 ;
+  owl:annotatedProperty owl:sameAs ;
+  owl:annotatedTarget x:name84 ;
+  rdfs:comment "c"
+] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:name84 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget x:name85 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://example.org/x#name86
+x:name86 owl:differentFrom x:name87 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:name86 ;
+   owl:annotatedProperty owl:differentFrom ;
+   owl:annotatedTarget x:name87 ;
+   rdfs:comment "c"
+ ] .
+
+
+#################################################################
+#    Annotations
+#################################################################
+
+x:anno98 x:anno97 "n" .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:anno98 ;
+   owl:annotatedProperty x:anno97 ;
+   owl:annotatedTarget "n" ;
+   rdfs:comment "c"
+ ] .
+
+
+x:clas92 x:anno91 "n" .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:clas92 ;
+   owl:annotatedProperty x:anno91 ;
+   owl:annotatedTarget "n" ;
+   rdfs:comment "c"
+ ] .
+
+
+x:data100 x:anno99 "n" .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:data100 ;
+   owl:annotatedProperty x:anno99 ;
+   owl:annotatedTarget "n" ;
+   rdfs:comment "c"
+ ] .
+
+
+x:data96 x:anno95 "n" .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:data96 ;
+   owl:annotatedProperty x:anno95 ;
+   owl:annotatedTarget "n" ;
+   rdfs:comment "c"
+ ] .
+
+
+x:name102 x:anno101 "n" .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:name102 ;
+   owl:annotatedProperty x:anno101 ;
+   owl:annotatedTarget "n" ;
+   rdfs:comment "c"
+ ] .
+
+
+x:obje94 x:anno93 "n" .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource x:obje94 ;
+   owl:annotatedProperty x:anno93 ;
+   owl:annotatedTarget "n" ;
+   rdfs:comment "c"
+ ] .
+
+
+#################################################################
+#    General axioms
+#################################################################
+
+[ rdf:type owl:AllDisjointClasses ;
+  owl:members ( x:clas07
+                x:clas08
+                x:clas09
+              ) ;
+  rdfs:comment "c"
+] .
+
+
+[ rdf:type owl:AllDifferent ;
+  owl:distinctMembers ( x:name88
+                        x:name89
+                        x:name90
+                      ) ;
+  rdfs:comment "c"
+] .
+
+
+[ rdfs:comment "c" ;
+  rdf:type owl:AllDisjointProperties ;
+  owl:members ( x:obje24
+                x:obje25
+                x:obje26
+              )
+] .
+
+
+[ rdfs:comment "c" ;
+  rdf:type owl:AllDisjointProperties ;
+  owl:members ( x:data50
+                x:data51
+                x:data52
+              )
+] .
+
+
+###  Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi

@@ -1,0 +1,223 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://purl.obolibrary.org/obo/one-target.owl#"
+     xml:base="http://purl.obolibrary.org/obo/one-target.owl"
+     xmlns:obo="http://purl.obolibrary.org/obo/"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://purl.obolibrary.org/obo/one-target.owl"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotation properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/a -->
+
+    <owl:AnnotationProperty rdf:about="http://purl.obolibrary.org/obo/a"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/p -->
+
+    <owl:ObjectProperty rdf:about="http://purl.obolibrary.org/obo/p">
+        <rdfs:domain>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/p"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/D"/>
+            </owl:Restriction>
+        </rdfs:domain>
+    </owl:ObjectProperty>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/p"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#domain"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/p"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/D"/>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <obo:a>1</obo:a>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/p"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#domain"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/p"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/D"/>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <obo:a>2</obo:a>
+    </owl:Axiom>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/C -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/C">
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/p"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/C"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/p"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/D"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/C"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/p"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/C"/>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <obo:a>1</obo:a>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/C"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/p"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/C"/>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <obo:a>2</obo:a>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/C"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/p"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/D"/>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <obo:a>3</obo:a>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/D -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/D">
+        <owl:equivalentClass>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/p"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/D"/>
+            </owl:Restriction>
+        </owl:equivalentClass>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/D"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/p"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/D"/>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <obo:a>1</obo:a>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/D"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/p"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/D"/>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <obo:a>2</obo:a>
+    </owl:Axiom>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Individuals
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/i -->
+
+    <owl:NamedIndividual rdf:about="http://purl.obolibrary.org/obo/i">
+        <rdf:type>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/p"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/D"/>
+            </owl:Restriction>
+        </rdf:type>
+    </owl:NamedIndividual>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/i"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/p"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/D"/>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <obo:a>1</obo:a>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/i"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/p"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/D"/>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <obo:a>2</obo:a>
+    </owl:Axiom>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.6) https://github.com/owlcs/owlapi -->
+

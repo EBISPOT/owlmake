@@ -1,0 +1,22 @@
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+ex:o a owl:Ontology ;
+    rdfs:seeAlso ex:page ;
+    ex:publisher ex:Us ;
+    ex:pages 12 .
+
+[] a owl:Axiom ;
+    owl:annotatedSource ex:o ;
+    owl:annotatedProperty ex:publisher ;
+    owl:annotatedTarget ex:Us ;
+    rdfs:comment "since 2020" .
+[] a owl:Axiom ;
+    owl:annotatedSource ex:o ;
+    owl:annotatedProperty ex:pages ;
+    owl:annotatedTarget 12 ;
+    rdfs:comment "in print" .
+
+ex:publisher a owl:ObjectProperty .
+ex:pages a owl:DatatypeProperty .

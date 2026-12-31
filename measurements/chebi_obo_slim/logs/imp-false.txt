@@ -1,0 +1,20 @@
+$ make -n all MIR=false IMP=false    # ODK tree, seed.txt newer than the outputs
+robot annotate --input mirror/chebi.owl --remove-annotations \
+         odk:normalize --add-source true \
+         extract --term-file seed.txt --force true \
+                 --method BOT --individuals include \
+                 --copy-ontology-annotations true \
+         odk:normalize --subset-decls true --synonym-decls true \
+         annotate --ontology-iri http://purl.obolibrary.org/obo/chebi/obophenotype/chebi_slim.owl \
+                  --version-iri http://purl.obolibrary.org/obo/chebi/obophenotype/releases/2026-12-19/chebi_slim.owl \
+                  --annotation owl:versionInfo 2026-12-19 \
+         convert --format ofn --output chebi_slim.owl \
+         convert --format obo --check false \
+                 --clean-obo "strict drop-untranslatable-axioms" \
+                 --output chebi_slim.obo
+
+$ om make all MIR=false IMP=false    # plan-only tree, same state
+[01:23:07] make: building from the plan file /home/user/m/om2/owlmake.yaml (no ODK layout found)
+[01:23:07] make: `chebi_slim.owl` pinned (IMP=false)
+[01:23:07] [PASS] chebi_slim.owl
+exit 0

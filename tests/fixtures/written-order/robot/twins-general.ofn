@@ -1,0 +1,46 @@
+Prefix(:=<http://example.org/twins#>)
+Prefix(ex:=<http://example.org/t#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/twins>
+
+Declaration(Class(ex:A2))
+Declaration(Class(ex:A3))
+Declaration(Class(ex:B3))
+Declaration(Class(ex:C1))
+Declaration(Class(ex:C3))
+Declaration(Class(ex:D1))
+Declaration(Class(ex:D2))
+Declaration(ObjectProperty(ex:p1))
+Declaration(ObjectProperty(ex:p2))
+Declaration(AnnotationProperty(ex:r))
+Declaration(AnnotationProperty(ex:s))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A3 (ex:A3)
+
+
+# Class: ex:B3 (ex:B3)
+
+
+# Class: ex:C3 (ex:C3)
+
+
+
+EquivalentClasses(Annotation(Annotation(ex:r "n") ex:s "a") ObjectComplementOf(ex:A2) ObjectSomeValuesFrom(ex:p2 ex:D2))
+EquivalentClasses(Annotation(Annotation(Annotation(ex:r "x") ex:r "n") ex:s "a") ObjectComplementOf(ex:A2) ObjectSomeValuesFrom(ex:p2 ex:D2))
+SubClassOf(Annotation(Annotation(Annotation(ex:r "x") ex:r "n") ex:s "a") ObjectSomeValuesFrom(ex:p1 ex:D1) ex:C1)
+SubClassOf(Annotation(ex:s "a") ObjectSomeValuesFrom(ex:p1 ex:D1) ex:C1)
+DisjointClasses(Annotation(Annotation(ex:r "n") ex:s "a") ex:A3 ex:B3 ex:C3)
+DisjointClasses(Annotation(ex:s "a") ex:A3 ex:B3 ex:C3)
+)

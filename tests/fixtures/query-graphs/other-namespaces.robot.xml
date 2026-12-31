@@ -1,0 +1,16 @@
+<rdf:RDF
+    xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+    xmlns="http://example.org/"
+    xmlns:owl="http://www.w3.org/2002/07/owl#"
+    xmlns:j.0="http://other.org/ns#"
+    xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+    xmlns:j.1="urn:x:"
+    xmlns:j.2="http://third.org/a/"
+    xmlns:xsd="http://www.w3.org/2001/XMLSchema#">
+  <rdf:Description rdf:about="http://example.org/A">
+    <j.1:y rdf:datatype="http://www.w3.org/2001/XMLSchema#integer"
+    >5</j.1:y>
+    <j.2:b rdf:resource="http://example.org/C"/>
+    <j.0:v1.2-b>x</j.0:v1.2-b>
+  </rdf:Description>
+</rdf:RDF>

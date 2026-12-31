@@ -1,0 +1,29 @@
+format-version: 1.2
+idspace: ex http://example.org/ns/ 
+idspace: oboInOwl http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Term]
+id: X:0000001
+comment: ridge {xref="http://pubs.usgs.gov/of/2004/1216/a/a.html", xref="Arete:(landform)"}
+
+[Term]
+id: X:0000002
+comment: second {xref="A:b c", xref="ubprop:upper", xref="y_z"}
+
+[Term]
+id: X:0000003
+comment: third {xref="http://example.org/valid_for_gocam", xref="NCBITaxon_Union:0000030", xref="ex:Thing_1", xref="GO:0000001"}
+
+[Term]
+id: X:0000004
+name: four {source="1a:b", source="a-b:c", source="A:(b)"}
+comment: fourth {xref="http://example.org/a_b_c", xref="Caf%C3%A9:xé", xref="a-b:c", xref="1a:b"}
+xref: Q:1 {xref="Arete:(landform)"}
+is_a: X:0000003 {xref="Arete:(landform)", source="a-b:c"}
+
+[Term]
+id: X:0000005
+comment: fifth {xref="B:�", xref="PMID:2", xref="A:b�"}
+synonym: "arete" EXACT [https://en.wikipedia.org/wiki/Arete_%28landform%29]
+

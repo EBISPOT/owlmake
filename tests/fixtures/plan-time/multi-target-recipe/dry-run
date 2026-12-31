@@ -1,0 +1,6 @@
+exit 0
+echo "two" > a.txt
+cp a.txt b.txt
+echo "two" > a.txt
+cp a.txt b.txt
+cat a.txt b.txt > out.txt

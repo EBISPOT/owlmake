@@ -1,0 +1,114 @@
+Prefix(:=<http://purl.obolibrary.org/obo/>)
+Prefix(ex:=<http://example.org/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/edit.owl>
+Import(<http://purl.obolibrary.org/obo/leaf.owl>)
+
+Declaration(Class(<http://example.org/123>))
+Declaration(Class(<http://example.org/x#a_b>))
+Declaration(Class(<http://example.org/x#9>))
+Declaration(Class(:X_0000001))
+Declaration(Class(:X_0000002))
+Declaration(Class(:X_0000003))
+Declaration(Class(:X_0000004))
+Declaration(Class(:X_0000005))
+Declaration(Class(:X_0000009))
+Declaration(Class(<http://purl.obolibrary.org/obo/uberon/core#yy>))
+Declaration(ObjectProperty(ex:unlabelled))
+Declaration(ObjectProperty(:BFO_0000050))
+Declaration(ObjectProperty(:q))
+Declaration(NamedIndividual(:i1))
+Declaration(AnnotationProperty(oio:inSubset))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: ex:unlabelled (ex:unlabelled)
+
+ObjectPropertyDomain(ex:unlabelled :X_0000001)
+
+# Object Property: :BFO_0000050 (part of)
+
+AnnotationAssertion(rdfs:label :BFO_0000050 "part of")
+
+# Object Property: :q (q)
+
+AnnotationAssertion(oio:inSubset :q <http://purl.obolibrary.org/obo/anatomy#grouping_class>)
+AnnotationAssertion(rdfs:label :q "q")
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/123> (one two three)
+
+AnnotationAssertion(rdfs:label <http://example.org/123> "one two three")
+DisjointClasses(<http://example.org/123> :X_0000003)
+
+# Class: <http://example.org/x#a_b> (<http://example.org/x#a_b>)
+
+SubClassOf(<http://example.org/x#a_b> :X_0000001)
+
+# Class: <http://example.org/x#9> (<http://example.org/x#9>)
+
+SubClassOf(<http://example.org/x#9> :X_0000001)
+
+# Class: :X_0000001 (body)
+
+AnnotationAssertion(rdfs:label :X_0000001 "body")
+SubClassOf(Annotation(rdfs:comment "kept") :X_0000001 :X_0000005)
+
+# Class: :X_0000002 (limb)
+
+AnnotationAssertion(rdfs:label :X_0000002 "a limb")
+AnnotationAssertion(rdfs:label :X_0000002 "limb")
+AnnotationAssertion(rdfs:label :X_0000002 "limb again"@en)
+SubClassOf(:X_0000002 :X_0000003)
+SubClassOf(:X_0000002 :X_0000009)
+SubClassOf(:X_0000002 ObjectSomeValuesFrom(:BFO_0000050 :X_0000001))
+SubClassOf(:X_0000002 ObjectSomeValuesFrom(:q :X_0000001))
+
+# Class: :X_0000003 (grouping)
+
+AnnotationAssertion(oio:inSubset :X_0000003 <http://purl.obolibrary.org/obo/anatomy#grouping_class>)
+AnnotationAssertion(rdfs:label :X_0000003 "grouping")
+SubClassOf(:X_0000003 :X_0000001)
+
+# Class: :X_0000004 (four, of the import)
+
+SubClassOf(:X_0000004 :X_0000001)
+
+# Class: <http://purl.obolibrary.org/obo/uberon/core#yy> (<http://purl.obolibrary.org/obo/uberon/core#yy>)
+
+SubClassOf(<http://purl.obolibrary.org/obo/uberon/core#yy> :X_0000001)
+
+# Class: owl:Thing (owl:Thing)
+
+SubClassOf(owl:Thing ObjectAllValuesFrom(:q :X_0000001))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: :i1 (individual)
+
+AnnotationAssertion(rdfs:label :i1 "individual")
+ClassAssertion(:X_0000002 :i1)
+ClassAssertion(ObjectSomeValuesFrom(:BFO_0000050 :X_0000002) :i1)
+
+
+SubClassOf(ObjectIntersectionOf(:X_0000001 :X_0000003) :X_0000002)
+SubClassOf(ObjectSomeValuesFrom(:BFO_0000050 :X_0000001) :X_0000005)
+DisjointClasses(<http://example.org/123> <http://example.org/x#9> :X_0000004)
+)

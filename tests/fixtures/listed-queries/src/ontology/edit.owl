@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/t.owl#" xml:base="http://example.org/t.owl"
+     xmlns:owl="http://www.w3.org/2002/07/owl#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/t.owl"/>
+    <owl:Class rdf:about="http://example.org/T_1"><rdfs:label>one</rdfs:label></owl:Class>
+    <owl:Class rdf:about="http://example.org/T_2"><rdfs:label>two</rdfs:label><rdfs:subClassOf rdf:resource="http://example.org/T_1"/></owl:Class>
+</rdf:RDF>

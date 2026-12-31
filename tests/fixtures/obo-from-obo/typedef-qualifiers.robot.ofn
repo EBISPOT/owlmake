@@ -1,0 +1,70 @@
+Prefix(:=<http://purl.obolibrary.org/obo/x.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/x.owl>
+Annotation(<http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion> "1.2")
+
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/X_1>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/X_2>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/X_3>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/X_4>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/X_5>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/X_6>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/X_7>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/X_8>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/IAO_isReversiblePropertyChain>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/RO_0002582>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/X_9>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#disjoint_over>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#id>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#source>))
+Declaration(AnnotationProperty(rdfs:label))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion> (has_obo_format_version)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion> "has_obo_format_version")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#id> (id)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#id> "id")
+
+
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://purl.obolibrary.org/obo/X_1> (one)
+
+AnnotationAssertion(Annotation(<http://www.geneontology.org/formats/oboInOwl#source> "PMID:6") <http://www.geneontology.org/formats/oboInOwl#disjoint_over> <http://purl.obolibrary.org/obo/X_1> "X:2")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/X_1> "X:1")
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_1> "one")
+SubObjectPropertyOf(Annotation(<http://www.geneontology.org/formats/oboInOwl#source> "PMID:1") <http://purl.obolibrary.org/obo/X_1> <http://purl.obolibrary.org/obo/X_2>)
+InverseObjectProperties(Annotation(<http://purl.obolibrary.org/obo/X_9> "y") Annotation(<http://www.geneontology.org/formats/oboInOwl#source> "PMID:2") <http://purl.obolibrary.org/obo/X_1> <http://purl.obolibrary.org/obo/X_3>)
+TransitiveObjectProperty(<http://purl.obolibrary.org/obo/X_1>)
+ReflexiveObjectProperty(Annotation(<http://www.geneontology.org/formats/oboInOwl#source> "PMID:8") <http://purl.obolibrary.org/obo/X_1>)
+DisjointObjectProperties(Annotation(<http://www.geneontology.org/formats/oboInOwl#source> "PMID:7") <http://purl.obolibrary.org/obo/X_1> <http://purl.obolibrary.org/obo/X_9>)
+
+# Object Property: <http://purl.obolibrary.org/obo/X_2> (two)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/X_2> "X:2")
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_2> "two")
+SubObjectPropertyOf(Annotation(<http://www.geneontology.org/formats/oboInOwl#source> "c") <http://purl.obolibrary.org/obo/X_2> <http://purl.obolibrary.org/obo/X_4>)
+
+
+
+SubObjectPropertyOf(Annotation(<http://www.geneontology.org/formats/oboInOwl#source> "PMID:3") ObjectPropertyChain(<http://purl.obolibrary.org/obo/X_1> <http://purl.obolibrary.org/obo/X_4>) <http://purl.obolibrary.org/obo/X_1>)
+SubObjectPropertyOf(Annotation(<http://purl.obolibrary.org/obo/RO_0002582> "true") ObjectPropertyChain(<http://purl.obolibrary.org/obo/X_5> <http://purl.obolibrary.org/obo/X_6>) <http://purl.obolibrary.org/obo/X_1>)
+SubObjectPropertyOf(ObjectPropertyChain(<http://purl.obolibrary.org/obo/X_5> <http://purl.obolibrary.org/obo/X_6>) <http://purl.obolibrary.org/obo/X_2>)
+SubObjectPropertyOf(Annotation(<http://www.geneontology.org/formats/oboInOwl#source> "a") ObjectPropertyChain(<http://purl.obolibrary.org/obo/X_5> <http://purl.obolibrary.org/obo/X_6>) <http://purl.obolibrary.org/obo/X_2>)
+SubObjectPropertyOf(Annotation(<http://www.geneontology.org/formats/oboInOwl#source> "b") ObjectPropertyChain(<http://purl.obolibrary.org/obo/X_5> <http://purl.obolibrary.org/obo/X_6>) <http://purl.obolibrary.org/obo/X_2>)
+SubObjectPropertyOf(Annotation(<http://purl.obolibrary.org/obo/IAO_isReversiblePropertyChain> "true") Annotation(<http://www.geneontology.org/formats/oboInOwl#source> "PMID:5") ObjectPropertyChain(<http://purl.obolibrary.org/obo/X_7> <http://purl.obolibrary.org/obo/X_8>) <http://purl.obolibrary.org/obo/X_1>)
+)

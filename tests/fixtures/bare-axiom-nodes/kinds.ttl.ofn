@@ -1,0 +1,52 @@
+Prefix(:=<http://e.org/o#>)
+Prefix(x:=<http://e.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/o>
+
+Declaration(Annotation(x:p "d") Class(x:A))
+Declaration(Class(x:B))
+Declaration(ObjectProperty(x:op))
+Declaration(DataProperty(x:dp))
+Declaration(NamedIndividual(x:i))
+Declaration(NamedIndividual(x:j))
+Declaration(AnnotationProperty(x:p))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: x:op (x:op)
+
+TransitiveObjectProperty(Annotation(x:p "tr") x:op)
+ObjectPropertyDomain(Annotation(x:p "do") x:op x:A)
+
+
+
+
+############################
+#   Classes
+############################
+
+# Class: x:A (x:A)
+
+EquivalentClasses(Annotation(x:p "e") x:A x:B)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: x:i (x:i)
+
+ClassAssertion(Annotation(x:p "t") x:A x:i)
+ObjectPropertyAssertion(Annotation(x:p "o") x:op x:i x:j)
+DataPropertyAssertion(Annotation(x:p "v") x:dp x:i "1"^^xsd:integer)
+
+
+)

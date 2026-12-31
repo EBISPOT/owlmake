@@ -1,0 +1,7 @@
+PREFIX : <http://example.org/>
+PREFIX owl: <http://www.w3.org/2002/07/owl#>
+SELECT ?wide ?number ?long WHERE {
+  ?wide a owl:Class
+  OPTIONAL { ?wide :width ?number }
+  ?long :length ?number
+}

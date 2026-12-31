@@ -1,0 +1,14 @@
+PREFIX owl: <http://www.w3.org/2002/07/owl#>
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?property ?comment (COUNT(?cell) AS ?cells)
+WHERE {
+  ?property owl:propertyChainAxiom ?list .
+  ?axiom owl:annotatedSource ?property ;
+         owl:annotatedTarget ?list ;
+         rdfs:comment ?comment .
+  ?list rdf:rest* ?cell .
+  FILTER (?cell != rdf:nil)
+}
+GROUP BY ?property ?comment
+ORDER BY ?property ?comment

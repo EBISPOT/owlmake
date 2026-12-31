@@ -1,0 +1,24 @@
+exit 0
+make kept.txt BY=after -B
+echo after > kept.txt
+cp kept.txt after.txt
+make -B kept.txt BY=before
+echo before > kept.txt
+cp kept.txt before.txt
+make kept.txt -sB BY=together
+echo together > kept.txt
+cp kept.txt together.txt
+make kept.txt --always-make --no-print-directory BY=long
+echo long > kept.txt
+cp kept.txt long.txt
+make kept.txt -j 2 -B BY=jobs
+echo jobs > kept.txt
+cp kept.txt jobs.txt
+make fails.txt beside.txt -k
+false
+echo beside > beside.txt
+cp beside.txt going-on.txt
+make logged.txt -B
+echo again > again.log
+touch logged.txt again.txt
+cat again.log > all

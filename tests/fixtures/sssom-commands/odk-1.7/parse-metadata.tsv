@@ -1,0 +1,19 @@
+# creator_id:
+# - X:9
+# curie_map:
+#   X: http://example.org/x_
+#   Y: http://example.org/y_
+#   owl: http://www.w3.org/2002/07/owl#
+#   rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+#   rdfs: http://www.w3.org/2000/01/rdf-schema#
+#   semapv: https://w3id.org/semapv/vocab/
+#   skos: http://www.w3.org/2004/02/skos/core#
+#   sssom: https://w3id.org/sssom/
+# license: https://example.org/lic
+# mapping_set_id: https://example.org/y
+# mapping_set_title: of the metadata
+# mapping_tool: tool
+subject_id	predicate_id	object_id	object_label	mapping_justification
+X:1	skos:broadMatch	Y:1	one	semapv:LexicalMatching
+X:3	skos:exactMatch	Y:3	three	semapv:LexicalMatching
+Y:1	skos:exactMatch	X:1		semapv:LexicalMatching

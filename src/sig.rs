@@ -6,14 +6,30 @@
 //! excluded, since they carry no logical content — this is the signature
 //! `filter`, `remove` and `extract` select on.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use horned_owl::model::{
-    Annotation, AnnotationProperty, Class, Component, DataProperty, Datatype, NamedIndividual,
+    AnnotatedComponent, Annotation, AnnotationProperty, Class, Component, DataProperty, Datatype, NamedIndividual,
     ObjectProperty,
     RcStr, IRI,
 };
 use horned_owl::visitor::immutable::{Visit, Walk};
+
+/// The IRIs met on a walk over an ontology, for a caller that keeps each once.
+///
+/// An ontology holds an IRI it mentions in many axioms as one shared string, so
+/// a mention of one met before is told by its address, with nothing copied or
+/// compared. Two copies of one IRI are met once each.
+#[derive(Default)]
+pub struct Met(rustc_hash::FxHashSet<*const u8>);
+
+impl Met {
+    /// Whether `iri`, which the ontology walked over holds, is met for the
+    /// first time.
+    pub fn first(&mut self, iri: &str) -> bool {
+        self.0.insert(iri.as_ptr())
+    }
+}
 
 #[derive(Default)]
 struct SigExtract {
@@ -94,6 +110,67 @@ pub fn typed_signature(comp: &Component<RcStr>) -> Vec<(u8, String)> {
     walk.into_visit().entities
 }
 
+/// The entities an axiom is about: those whose description it is part of. None for a general
+/// class axiom, and no answer for what describes no entity: an annotation, a declaration, a
+/// rule, a key, an axiom about a chain of properties.
+pub fn described(component: &Component<RcStr>) -> Option<BTreeSet<(u8, String)>> {
+    use horned_owl::model::{
+        ClassExpression as CE, Component as C, Individual, ObjectPropertyExpression as OPE,
+        SubObjectPropertyExpression as SubOPE,
+    };
+    let class = |ce: &CE<RcStr>| match ce {
+        CE::Class(c) => Some((kind::CLASS, c.0.to_string())),
+        _ => None,
+    };
+    let property = |ope: &OPE<RcStr>| match ope {
+        OPE::ObjectProperty(p) => Some((kind::OBJECT_PROPERTY, p.0.to_string())),
+        OPE::InverseObjectProperty(_) => None,
+    };
+    let data = |p: &DataProperty<RcStr>| Some((kind::DATA_PROPERTY, p.0.to_string()));
+    let individual = |i: &Individual<RcStr>| match i {
+        Individual::Named(i) => Some((kind::NAMED_INDIVIDUAL, i.0.to_string())),
+        Individual::Anonymous(_) => None,
+    };
+    let of_a_class = |found: BTreeSet<(u8, String)>| Some(found);
+    let of_another = |found: BTreeSet<(u8, String)>| (!found.is_empty()).then_some(found);
+    match component {
+        C::SubClassOf(ax) => of_a_class(class(&ax.sub).into_iter().collect()),
+        C::EquivalentClasses(ax) => of_a_class(ax.0.iter().filter_map(class).collect()),
+        C::DisjointClasses(ax) => of_a_class(ax.0.iter().filter_map(class).collect()),
+        C::DisjointUnion(ax) => of_a_class([(kind::CLASS, ax.0 .0.to_string())].into()),
+        C::SubObjectPropertyOf(ax) => match &ax.sub {
+            SubOPE::ObjectPropertyExpression(sub) => of_another(property(sub).into_iter().collect()),
+            SubOPE::ObjectPropertyChain(_) => None,
+        },
+        C::EquivalentObjectProperties(ax) => of_another(ax.0.iter().filter_map(property).collect()),
+        C::DisjointObjectProperties(ax) => of_another(ax.0.iter().filter_map(property).collect()),
+        C::InverseObjectProperties(ax) => of_another([&ax.0, &ax.1].into_iter().filter_map(property).collect()),
+        C::ObjectPropertyDomain(ax) => of_another(property(&ax.ope).into_iter().collect()),
+        C::ObjectPropertyRange(ax) => of_another(property(&ax.ope).into_iter().collect()),
+        C::FunctionalObjectProperty(ax) => of_another(property(&ax.0).into_iter().collect()),
+        C::InverseFunctionalObjectProperty(ax) => of_another(property(&ax.0).into_iter().collect()),
+        C::ReflexiveObjectProperty(ax) => of_another(property(&ax.0).into_iter().collect()),
+        C::IrreflexiveObjectProperty(ax) => of_another(property(&ax.0).into_iter().collect()),
+        C::SymmetricObjectProperty(ax) => of_another(property(&ax.0).into_iter().collect()),
+        C::AsymmetricObjectProperty(ax) => of_another(property(&ax.0).into_iter().collect()),
+        C::TransitiveObjectProperty(ax) => of_another(property(&ax.0).into_iter().collect()),
+        C::SubDataPropertyOf(ax) => of_another(data(&ax.sub).into_iter().collect()),
+        C::EquivalentDataProperties(ax) => of_another(ax.0.iter().filter_map(data).collect()),
+        C::DisjointDataProperties(ax) => of_another(ax.0.iter().filter_map(data).collect()),
+        C::DataPropertyDomain(ax) => of_another(data(&ax.dp).into_iter().collect()),
+        C::DataPropertyRange(ax) => of_another(data(&ax.dp).into_iter().collect()),
+        C::FunctionalDataProperty(ax) => of_another(data(&ax.0).into_iter().collect()),
+        C::SameIndividual(ax) => of_another(ax.0.iter().filter_map(individual).collect()),
+        C::DifferentIndividuals(ax) => of_another(ax.0.iter().filter_map(individual).collect()),
+        C::ClassAssertion(ax) => of_another(individual(&ax.i).into_iter().collect()),
+        C::ObjectPropertyAssertion(ax) => of_another(individual(&ax.from).into_iter().collect()),
+        C::NegativeObjectPropertyAssertion(ax) => of_another(individual(&ax.from).into_iter().collect()),
+        C::DataPropertyAssertion(ax) => of_another(individual(&ax.from).into_iter().collect()),
+        C::NegativeDataPropertyAssertion(ax) => of_another(individual(&ax.from).into_iter().collect()),
+        _ => None,
+    }
+}
+
 /// Every entity IRI a class expression mentions. When a SubClassOf's subclass is
 /// ANONYMOUS there is no single subject, so its whole signature stands in for
 /// one, and the axiom is internal if any of those is in the base namespace — a
@@ -147,6 +224,40 @@ pub fn annotation_properties(comp: &Component<RcStr>) -> HashSet<String> {
     let mut walk = Walk::new(V::default());
     walk.component(comp);
     walk.into_visit().iris.into_iter().collect()
+}
+
+/// Every annotation property `ont`'s axioms and its ontology annotations use, those
+/// of the annotations on each and on those annotations among them.
+pub fn annotation_properties_of<'a>(ont: impl Iterator<Item = &'a AnnotatedComponent<RcStr>>) -> HashSet<String> {
+    #[derive(Default)]
+    struct V {
+        met: Met,
+        iris: HashSet<String>,
+    }
+    impl V {
+        fn note(&mut self, p: &AnnotationProperty<RcStr>) {
+            if self.met.first(p.0.as_ref()) {
+                self.iris.insert(p.0.as_ref().to_string());
+            }
+        }
+        fn note_all(&mut self, anns: &BTreeSet<Annotation<RcStr>>) {
+            for a in anns {
+                self.note(&a.ap);
+                self.note_all(&a.ann);
+            }
+        }
+    }
+    impl Visit<RcStr> for V {
+        fn visit_annotation_property(&mut self, p: &AnnotationProperty<RcStr>) {
+            self.note(p);
+        }
+    }
+    let mut walk = Walk::new(V::default());
+    for ac in ont {
+        walk.component(&ac.component);
+        walk.as_mut_visit().note_all(&ac.ann);
+    }
+    walk.into_visit().iris
 }
 
 /// Whether `comp`'s signature intersects `terms`.

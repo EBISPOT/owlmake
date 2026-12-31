@@ -1,0 +1,13 @@
+Makefile
+d.fetched
+e.fetched
+e.source
+imports/c_import.owl
+imports/c_terms.txt
+imports/d_import.owl
+imports/e_import.owl
+mirror/c.owl
+mirror/d.owl
+mirror/e.owl
+out.txt
+runs.txt

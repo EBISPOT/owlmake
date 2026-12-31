@@ -1,0 +1,382 @@
+
+  <!DOCTYPE html>
+  <html>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+  div.frame {
+      margin-top: 2.5em;
+  }
+  .status-header {
+      font-style: italic;
+      margin-top: 0;
+      margin-bottom: 0;
+  }
+  .frame > ul {
+      margin-top: 0.3em;
+  }
+  h3 {
+      margin-bottom: 0.5em;
+  }
+  .frame-iri {
+      color: gray;
+      font-size: 80%;
+  }
+  </style>
+    <title>OWL diff</title>
+  </head>
+  <body>
+
+  <h2>Ontology comparison</h2>
+  <h3>Left</h3>
+  <ul>
+  <li>Ontology IRI: &lt;http://example.org/md&gt;</li>
+  <li>Version IRI: <i>None</i></li>
+  <li>Loaded from: &lt;file:/home/user/owlmake/tests/fixtures/robot-1.9.11/diff-markdown.ofn&gt;</li>
+  </ul>
+  <h3>Right</h3>
+  <ul>
+  <li>Ontology IRI: &lt;http://example.org/diff-render&gt;</li>
+  <li>Version IRI: &lt;http://example.org/diff-render/v1&gt;</li>
+  <li>Loaded from: &lt;file:/home/user/owlmake/tests/fixtures/robot-1.9.11/diff-render-left.ofn&gt;</li>
+  </ul>
+  
+
+<div class="frame">
+        <h3>Ontology imports
+          <span class="frame-iri"></span>
+        </h3>
+      
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>Ontology annotations
+          <span class="frame-iri"></span>
+        </h3>
+      
+      <h4 class="status-header">Removed</h4>
+        <ul>
+          <li><span class="axiom"> <a href="http://www.w3.org/2000/01/rdf-schema#label">label</a> "onto" </span><ul><li><span class="axiom"> <a href="http://www.w3.org/2000/01/rdf-schema#comment">comment</a> "nested" </span><ul></ul></li></ul></li>
+<li><span class="axiom"> <a href="http://www.w3.org/2000/01/rdf-schema#comment">comment</a> "a&lt;b&gt;&amp;amp;" </span><ul></ul></li>
+        </ul>
+      
+      
+      </div>
+      
+
+<div class="frame">
+        <h3> inverse (pee)
+          <span class="frame-iri"></span>
+        </h3>
+      
+      <h4 class="status-header">Removed</h4>
+        <ul>
+          <li><span class="axiom">  inverse (<a href="http://example.org/md#p">pee</a>) SubPropertyOf: <a href="http://example.org/md#q">q</a> </span><ul></ul></li>
+        </ul>
+      
+      
+      </div>
+      
+
+<div class="frame">
+        <h3> inverse (q)
+          <span class="frame-iri"></span>
+        </h3>
+      
+      <h4 class="status-header">Removed</h4>
+        <ul>
+          <li><span class="axiom">  Functional:  inverse (<a href="http://example.org/md#q">q</a>) </span><ul></ul></li>
+        </ul>
+      
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>(integer or string)
+          <span class="frame-iri"></span>
+        </h3>
+      
+      <h4 class="status-header">Removed</h4>
+        <ul>
+          <li><span class="axiom">  </span><ul></ul></li>
+        </ul>
+      
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>GCIs
+          <span class="frame-iri"></span>
+        </h3>
+      
+      <h4 class="status-header">Removed</h4>
+        <ul>
+          <li><span class="axiom"> <a href="http://example.org/md#p">pee</a> some <a href="http://example.org/md#A">same</a> EquivalentTo <a href="http://example.org/md#q">q</a> some <a href="http://example.org/md#B">same</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#p">pee</a> some <a href="http://example.org/md#A">same</a> HasKey <a href="http://example.org/md#p">pee</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#A">same</a> or <a href="http://example.org/md#B">same</a> SubClassOf <a href="http://example.org/md#C">a&lt;b &amp; &quot;c&quot; [x]</a> </span><ul></ul></li>
+        </ul>
+      
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>Rules
+          <span class="frame-iri"></span>
+        </h3>
+      
+      <h4 class="status-header">Removed</h4>
+        <ul>
+          <li><span class="axiom"> (<a href="http://example.org/md#p">pee</a> some <a href="http://example.org/md#A">same</a>)(?<http://example.org/md#v>), <a href="http://www.w3.org/2001/XMLSchema#integer">integer</a>(?<http://example.org/md#x>), <http://example.org/md#myBuiltin>(?<http://example.org/md#x>, 1), <a href="http://example.org/md#p">pee</a>(?<http://example.org/md#v>, <a href="http://example.org/md#i">i</a>), <a href="http://example.org/md#d">d</a>(?<http://example.org/md#v>, "lit") ->  DifferentFrom (?<http://example.org/md#v>, <a href="http://example.org/md#i">i</a>) </span><ul></ul></li>
+        </ul>
+      
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>Z
+          <span class="frame-iri">- http://example.org/diff-render#Z</span>
+        </h3>
+      
+      
+      <h4 class="status-header">Added</h4>
+        <ul>
+          <li><span class="axiom"> Class: <a href="http://example.org/diff-render#Z">Z</a> </span><ul></ul></li>
+        </ul>
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>_:genid2147483649
+          <span class="frame-iri"></span>
+        </h3>
+      
+      <h4 class="status-header">Removed</h4>
+        <ul>
+          <li><span class="axiom"> _:genid2147483649 <a href="http://www.w3.org/2000/01/rdf-schema#comment">comment</a> "anon y" </span><ul></ul></li>
+<li><span class="axiom"> _:genid2147483649 DifferentFrom _:genid2147483650 </span><ul></ul></li>
+        </ul>
+      
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>_:genid2147483650
+          <span class="frame-iri"></span>
+        </h3>
+      
+      <h4 class="status-header">Removed</h4>
+        <ul>
+          <li><span class="axiom"> _:genid2147483650 Type <a href="http://example.org/md#A">same</a> </span><ul></ul></li>
+        </ul>
+      
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>a&lt;b &amp; &quot;c&quot; [x]
+          <span class="frame-iri">- http://example.org/md#C</span>
+        </h3>
+      
+      <h4 class="status-header">Removed</h4>
+        <ul>
+          <li><span class="axiom"> Class: <a href="http://example.org/md#C">a&lt;b &amp; &quot;c&quot; [x]</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#C">a&lt;b &amp; &quot;c&quot; [x]</a> <a href="http://www.w3.org/2000/01/rdf-schema#label">label</a> "a&lt;b &amp; &quot;c&quot; [x]" </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#C">a&lt;b &amp; &quot;c&quot; [x]</a> SubClassOf <a href="http://example.org/md#d">d</a> only  not ({1}) </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#C">a&lt;b &amp; &quot;c&quot; [x]</a> SubClassOf <a href="http://example.org/md#d">d</a> only  not <a href="http://www.w3.org/2001/XMLSchema#integer">integer</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#C">a&lt;b &amp; &quot;c&quot; [x]</a> SubClassOf <a href="http://example.org/md#d">d</a> value 1.5f </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#C">a&lt;b &amp; &quot;c&quot; [x]</a> SubClassOf <a href="http://example.org/md#d">d</a> value "2.5"^^<a href="http://www.w3.org/2001/XMLSchema#double">double</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#C">a&lt;b &amp; &quot;c&quot; [x]</a> SubClassOf <a href="http://example.org/md#d">d</a> value "&lt;&amp;&gt;"@en </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#C">a&lt;b &amp; &quot;c&quot; [x]</a> SubClassOf <a href="http://example.org/md#d">d</a> value true </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#C">a&lt;b &amp; &quot;c&quot; [x]</a> SubClassOf <a href="http://example.org/md#d">d</a> some (<a href="http://www.w3.org/2001/XMLSchema#integer">integer</a> and <a href="http://www.w3.org/2001/XMLSchema#integer">integer</a>[> 0]) </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#C">a&lt;b &amp; &quot;c&quot; [x]</a> SubClassOf {<a href="http://example.org/md#i">i</a> , _:genid2147483648} </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#C">a&lt;b &amp; &quot;c&quot; [x]</a> SubClassOf <a href="http://example.org/md#A">same</a> </span><ul><li><span class="axiom"> <a href="http://www.w3.org/2000/01/rdf-schema#comment">comment</a> "c1" </span><ul><li><span class="axiom"> <a href="http://www.w3.org/2000/01/rdf-schema#comment">comment</a> "deep" </span><ul></ul></li></ul></li>
+<li><span class="axiom"> <a href="http://www.w3.org/2000/01/rdf-schema#label">label</a> "c2" </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://www.w3.org/2000/01/rdf-schema#comment">comment</a> "c3"^^<a href="http://www.w3.org/2001/XMLSchema#string">string</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://www.w3.org/2000/01/rdf-schema#seeAlso">seeAlso</a> <a href="http://example.org/md#B">same</a> </span><ul></ul></li></ul></li>
+        </ul>
+      
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>d
+          <span class="frame-iri">- http://example.org/md#d</span>
+        </h3>
+      
+      <h4 class="status-header">Removed</h4>
+        <ul>
+          <li><span class="axiom"> DataProperty: <a href="http://example.org/md#d">d</a> </span><ul></ul></li>
+        </ul>
+      
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>i
+          <span class="frame-iri">- http://example.org/md#i</span>
+        </h3>
+      
+      <h4 class="status-header">Removed</h4>
+        <ul>
+          <li><span class="axiom"> Individual: <a href="http://example.org/md#i">i</a> </span><ul></ul></li>
+        </ul>
+      
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>integer
+          <span class="frame-iri">- http://www.w3.org/2001/XMLSchema#integer</span>
+        </h3>
+      
+      <h4 class="status-header">Removed</h4>
+        <ul>
+          <li><span class="axiom">  </span><ul></ul></li>
+        </ul>
+      
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>iri-subject
+          <span class="frame-iri">- http://example.org/md/iri-subject</span>
+        </h3>
+      
+      <h4 class="status-header">Removed</h4>
+        <ul>
+          <li><span class="axiom"> <a href="http://example.org/md/iri-subject">iri-subject</a> <a href="http://www.w3.org/2000/01/rdf-schema#comment">comment</a> "about an IRI" </span><ul></ul></li>
+        </ul>
+      
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>pee
+          <span class="frame-iri">- http://example.org/md#p</span>
+        </h3>
+      
+      <h4 class="status-header">Removed</h4>
+        <ul>
+          <li><span class="axiom"> ObjectProperty: <a href="http://example.org/md#p">pee</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#p">pee</a> <a href="http://www.w3.org/2000/01/rdf-schema#label">label</a> "pee" </span><ul></ul></li>
+        </ul>
+      
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>q
+          <span class="frame-iri">- http://example.org/md#q</span>
+        </h3>
+      
+      <h4 class="status-header">Removed</h4>
+        <ul>
+          <li><span class="axiom"> ObjectProperty: <a href="http://example.org/md#q">q</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#q">q</a> InverseOf  inverse (<a href="http://example.org/md#p">pee</a>) </span><ul></ul></li>
+        </ul>
+      
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>r
+          <span class="frame-iri">- http://example.org/md#r</span>
+        </h3>
+      
+      <h4 class="status-header">Removed</h4>
+        <ul>
+          <li><span class="axiom"> ObjectProperty: <a href="http://example.org/md#r">r</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#r">r</a> EquivalentTo  inverse (<a href="http://example.org/md#p">pee</a>) </span><ul></ul></li>
+        </ul>
+      
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>same
+          <span class="frame-iri">- http://example.org/md#B</span>
+        </h3>
+      
+      <h4 class="status-header">Removed</h4>
+        <ul>
+          <li><span class="axiom"> Class: <a href="http://example.org/md#B">same</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#B">same</a> <a href="http://www.w3.org/2000/01/rdf-schema#label">label</a> "same" </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#B">same</a> SubClassOf <a href="http://example.org/md#d">d</a> exactly 1 <a href="http://www.w3.org/2001/XMLSchema#boolean">boolean</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#B">same</a> SubClassOf <a href="http://example.org/md#d">d</a> max 3 <a href="http://www.w3.org/2000/01/rdf-schema#Literal">Literal</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#B">same</a> SubClassOf <a href="http://example.org/md#p">pee</a> exactly 2 <a href="http://www.w3.org/2002/07/owl#Thing">Thing</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#B">same</a> SubClassOf <a href="http://example.org/md#p">pee</a> max 1 (<a href="http://example.org/md#A">same</a> and <a href="http://example.org/md#C">a&lt;b &amp; &quot;c&quot; [x]</a>) </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#B">same</a> SubClassOf <a href="http://example.org/md#p">pee</a> min 1 <a href="http://example.org/md#C">a&lt;b &amp; &quot;c&quot; [x]</a> </span><ul></ul></li>
+        </ul>
+      
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>same
+          <span class="frame-iri">- http://example.org/md#A</span>
+        </h3>
+      
+      <h4 class="status-header">Removed</h4>
+        <ul>
+          <li><span class="axiom"> Class: <a href="http://example.org/md#A">same</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#A">same</a> <a href="http://www.w3.org/2000/01/rdf-schema#label">label</a> "same" </span><ul></ul></li>
+<li><span class="axiom">  DisjointClasses: <a href="http://example.org/md#A">same</a>, <a href="http://example.org/md#B">same</a>, <a href="http://example.org/md#C">a&lt;b &amp; &quot;c&quot; [x]</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#A">same</a> SubClassOf <a href="http://example.org/md#p">pee</a> only 
+(<a href="http://example.org/md#B">same</a> or (not (<a href="http://example.org/md#C">a&lt;b &amp; &quot;c&quot; [x]</a>))) </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#A">same</a> SubClassOf <a href="http://example.org/md#p">pee</a> Self  </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#A">same</a> SubClassOf <a href="http://example.org/md#p">pee</a> some 
+(<a href="http://example.org/md#B">same</a> and <a href="http://example.org/md#C">a&lt;b &amp; &quot;c&quot; [x]</a>) </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/md#A">same</a> SubClassOf <a href="http://example.org/md#p">pee</a> some (<a href="http://example.org/md#q">q</a> some <a href="http://example.org/md#C">a&lt;b &amp; &quot;c&quot; [x]</a>) </span><ul></ul></li>
+        </ul>
+      
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>t
+          <span class="frame-iri">- http://example.org/md#t</span>
+        </h3>
+      
+      <h4 class="status-header">Removed</h4>
+        <ul>
+          <li><span class="axiom"> <a href="http://example.org/md#t">t</a> </span><ul></ul></li>
+        </ul>
+      
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>t2
+          <span class="frame-iri">- http://example.org/md#t2</span>
+        </h3>
+      
+      <h4 class="status-header">Removed</h4>
+        <ul>
+          <li><span class="axiom"> <a href="http://example.org/md#t2">t2</a> </span><ul></ul></li>
+        </ul>
+      
+      
+      </div>
+      
+</body>

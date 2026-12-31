@@ -1,0 +1,3 @@
+OWL 2 EL Profile Report: Ontology and imports closure NOT in profile. The following violations are present:
+Use of undeclared annotation property: <http://purl.org/dc/elements/1.1/title> in annotation [Annotation(<http://purl.org/dc/elements/1.1/title> "Limbs"^^xsd:string) in null]
+Use of undeclared annotation property: <http://www.geneontology.org/formats/oboInOwl#SubsetProperty> in annotation [Annotation(<http://purl.org/dc/elements/1.1/title> "Limbs"^^xsd:string) in SubAnnotationPropertyOf(<http://purl.obolibrary.org/obo/x#limbs> <http://www.geneontology.org/formats/oboInOwl#SubsetProperty>)]

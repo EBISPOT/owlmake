@@ -1,0 +1,4 @@
+Ontology(<http://x.org/c.owl>
+Import(<http://x.org/imp.owl>)
+Declaration(Class(<http://x.org/C>))
+)

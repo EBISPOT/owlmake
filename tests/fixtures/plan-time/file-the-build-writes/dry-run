@@ -1,0 +1,47 @@
+exit 0
+echo beside > maker.side.txt
+echo done > maker.txt
+echo  > another-shell.txt
+echo `cat maker.side.txt` > another.txt
+echo "a;b  *.rq 'c' \"d\" \$HOME" > awkward.name.txt
+echo `cat awkward.name.txt` > awkward.txt
+echo "`cat awkward.name.txt`" >> awkward.txt
+echo `cat between.txt` > between.out.txt
+echo rewritten > between.txt
+echo `cat between.txt` >> between.out.txt
+echo a > ignored.name.txt
+echo `cat ignored.name.txt` > ignored.txt
+echo moved > pin.txt
+echo done > pin-moved.txt
+echo new > immediate.txt
+echo a.ofn > input.name.txt
+robot merge -i `cat input.name.txt` -o input.ofn
+echo written > later.txt
+echo new > lazy.txt
+printf 'one\n\n  two  \nthree\n\n' > lines.name.txt
+echo `cat lines.name.txt` > lines.txt
+echo "`cat lines.name.txt`" >> lines.txt
+echo a > name1.txt && echo `cat name1.txt` > one-line.txt
+echo a.ofn > path.name.txt
+cp `cat path.name.txt` path.txt
+echo b a > piped.name.txt
+echo `cat piped.name.txt` | tr a c > piped.txt
+echo a > name.txt
+echo `cat name.txt` > plain.txt
+./write.sh
+echo `cat scripted.txt` > scripted.out.txt
+echo written > shell.txt
+echo new > shell-first.txt
+echo `cat shell.txt` >> shell-first.txt
+echo 3.0 > stamp2.txt
+robot annotate -i a.ofn --annotation owl:versionInfo `cat stamp2.txt` -o stamped-info.ofn
+echo 2.0 > stamp.txt
+robot annotate -i a.ofn --version-iri http://example.org/`cat stamp.txt`/a.owl -o stamped.ofn
+echo yes > tested.name.txt
+if [ "`cat tested.name.txt`" = yes ]; then echo it is > tested.txt; fi
+echo a > tolerated.name.txt
+echo `cat tolerated.name.txt` > tolerated.txt || true
+echo first > twice.name.txt
+echo `cat twice.name.txt` > twice.txt
+echo second > twice.name.txt
+echo `cat twice.name.txt` >> twice.txt

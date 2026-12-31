@@ -1,0 +1,63 @@
+-i crossed.ofn --sssom small.sssom.tsv --ruleset tagged.rules
+-i crossed.ofn --sssom small.sssom.tsv --ruleset tagged.rules --use-input-prefix-map
+-i crossed.ofn --sssom small.sssom.tsv --ruleset tagged.rules --no-default-prefixes
+-i crossed.ofn --sssom small.sssom.tsv --ruleset tagged.rules --use-input-prefix-map --no-default-prefixes
+-i crossed.ofn --sssom small.sssom.tsv --ruleset tagged.rules --error-on-unshortenable-iris
+-i crossed.ofn --sssom small.sssom.tsv --ruleset tagged.rules --error-on-unshortenable-iris --use-input-prefix-map
+-i crossed.ofn --sssom small.sssom.tsv --ruleset tagged.rules --invert
+-i crossed.ofn --sssom small.sssom.tsv --ruleset tagged.rules --check-subject
+-i crossed.ofn --sssom small.sssom.tsv --ruleset tagged.rules --check-object
+-i crossed.ofn --sssom small.sssom.tsv --ruleset tagged.rules --drop-duplicate-subjects
+-i crossed.ofn --sssom small.sssom.tsv --ruleset tagged.rules --drop-duplicate-objects
+-i crossed.ofn --sssom small.sssom.tsv --ruleset tagged.rules --include-rule a
+-i crossed.ofn --sssom small.sssom.tsv --ruleset tagged.rules --include-rule a --include-rule c
+-i crossed.ofn --sssom small.sssom.tsv --ruleset tagged.rules --exclude-rule a --exclude-rule c
+-i crossed.ofn --sssom small.sssom.tsv --hasdbxref
+-i crossed.ofn --sssom small.sssom.tsv --hasdbxref --use-input-prefix-map
+-i crossed.ofn --sssom small.sssom.tsv --hasdbxref --ruleset tagged.rules
+-i crossed.ofn --sssom small.sssom.tsv --direct
+-i crossed.ofn --sssom small.sssom.tsv --direct --ruleset tagged.rules
+-i crossed.ofn --sssom small.sssom.tsv --cross-species NCBITaxon:9606
+-i crossed.ofn --sssom small.sssom.tsv --extract --ruleset tagged.rules
+-i crossed.ofn --extract --ruleset tagged.rules
+-i crossed.ofn --extract --direct
+-i crossed.ofn --sssom bare.sssom.tsv --sssom-metadata bare.yml --ruleset tagged.rules
+-i crossed.ofn --sssom small.sssom.tsv
+-i crossed.ofn --sssom small.sssom.tsv --ruleset counted.rules
+-i crossed.ofn --sssom small.sssom.tsv --sssom small.sssom.tsv --ruleset counted.rules
+-i crossed.ofn --sssom small.sssom.tsv --ruleset tagged.rules --create
+-i crossed.ofn --sssom small.sssom.tsv --ruleset tagged.rules --check-subject --invert
+-i crossed.ofn -s small.sssom.tsv --ruleset tagged.rules --use-input-prefix-map --only-subject-in EX:
+-i crossed.ofn -s small.sssom.tsv --ruleset tagged.rules --only-subject-in UBERON:
+-i crossed.ofn -s small.sssom.tsv --ruleset tagged.rules --only-subject-in http://x.org/EX_
+-i crossed.ofn -s small.sssom.tsv --ruleset tagged.rules --use-input-prefix-map --only-object-in XA: --drop-duplicate-objects
+-i crossed.ofn -s small.sssom.tsv --ruleset tagged.rules --use-input-prefix-map --only-object-in XA: --drop-duplicate-subjects
+-i crossed.ofn -s small.sssom.tsv --ruleset tagged.rules --include-rule b --invert
+-i crossed.ofn -s small.sssom.tsv --ruleset tagged.rules --include-rule b --hasdbxref
+-i crossed.ofn -s small.sssom.tsv --ruleset tagged.rules --include-rule a --include-rule b --exclude-rule a
+-i crossed.ofn -s small.sssom.tsv --ruleset tagged.rules --exclude-rule b --hasdbxref --invert
+-i crossed.ofn -s small.sssom.tsv -s other.sssom.tsv --hasdbxref --use-input-prefix-map
+-i crossed.ofn -s other.sssom.tsv -s small.sssom.tsv --hasdbxref --use-input-prefix-map
+-i crossed.ofn -s small.sssom.tsv --hasdbxref --error-on-unshortenable-iris
+-i crossed.ofn -s small.sssom.tsv --hasdbxref
+-i crossed.ofn --extract --hasdbxref
+-i crossed.ofn --extract --hasdbxref -s small.sssom.tsv
+-i crossed.ofn --extract --direct --create
+-i crossed.ofn -s other.sssom.tsv --direct
+-i crossed.ofn -s other.sssom.tsv --direct --create
+-i crossed.ofn -s small.sssom.tsv -s other.sssom.tsv --direct --create
+-i crossed.ofn -s other.sssom.tsv -s small.sssom.tsv --direct --create
+-i crossed.ofn -s small.sssom.tsv --direct --invert --create
+-i crossed.ofn -s small.sssom.tsv --direct --only-subject-in UBERON: --create
+-i crossed.ofn -s set.sssom.tsv --check-object --invert --hasdbxref
+-i crossed.ofn -s set.sssom.tsv --cross-species NCBITaxon:1
+-i crossed.ofn -s small.sssom.tsv --cross-species nonsense
+-i crossed.ofn -s small.sssom.tsv --cross-species http://x.org/tax
+-i crossed.ofn -s small.sssom.tsv --hasdbxref -r hermit
+-i crossed.ofn -s small.sssom.tsv --ruleset tagged.rules --reasoner nonsense
+-i crossed.ofn -s small.sssom.tsv --hasdbxref --add-prefix "XA: http://x.org/XA_"
+-i crossed.ofn -s small.sssom.tsv --hasdbxref --prefix "XA: http://x.org/XA_"
+-i crossed.ofn -s small.sssom.tsv --hasdbxref --no-default-prefixes --use-input-prefix-map
+-s properties.sssom.tsv --direct -i properties.ofn
+-i labelled.ofn -s labelled.sssom.tsv --ruleset labelled.rules
+-i importing.ofn -s small.sssom.tsv --ruleset tagged.rules --use-input-prefix-map

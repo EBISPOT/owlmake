@@ -1,0 +1,128 @@
+Prefix(:=<http://example.org/root.owl#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/root.owl>
+
+Declaration(Class(ex:C))
+Declaration(Class(ex:D))
+Declaration(Class(ex:E))
+Declaration(ObjectProperty(ex:op))
+Declaration(ObjectProperty(ex:oq))
+Declaration(ObjectProperty(ex:pun))
+Declaration(ObjectProperty(ex:usedop))
+Declaration(DataProperty(ex:deepdp))
+Declaration(DataProperty(ex:dp))
+Declaration(DataProperty(ex:dq))
+Declaration(DataProperty(ex:pud))
+Declaration(DataProperty(ex:useddp))
+Declaration(NamedIndividual(ex:i))
+Declaration(NamedIndividual(ex:j))
+Declaration(NamedIndividual(ex:known))
+Declaration(AnnotationProperty(ex:ap))
+Declaration(AnnotationProperty(ex:aq))
+Declaration(AnnotationProperty(ex:pud))
+Declaration(AnnotationProperty(ex:pun))
+Declaration(AnnotationProperty(ex:unknown))
+Declaration(Datatype(ex:dt))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: ex:ap (ex:ap)
+
+SubAnnotationPropertyOf(ex:ap ex:aq)
+AnnotationPropertyRange(ex:ap ex:C)
+AnnotationPropertyDomain(ex:ap ex:C)
+
+
+############################
+#   Object Properties
+############################
+
+# Object Property: ex:op (ex:op)
+
+SubObjectPropertyOf(ex:op ex:oq)
+FunctionalObjectProperty(ex:op)
+ObjectPropertyRange(ex:op ex:C)
+DisjointObjectProperties(ex:op ex:usedop)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: ex:dp (ex:dp)
+
+EquivalentDataProperties(ex:dp ex:dq)
+SubDataPropertyOf(ex:dp ex:dq)
+FunctionalDataProperty(ex:dp)
+DataPropertyDomain(ex:dp ex:C)
+DataPropertyRange(ex:dp ex:dt)
+
+
+############################
+#   Datatypes
+############################
+
+# Datatype: ex:dt (ex:dt)
+
+DatatypeDefinition(ex:dt DataOneOf("a"))
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:C (c)
+
+AnnotationAssertion(rdfs:label ex:C "c")
+SubClassOf(ex:C ObjectSomeValuesFrom(ex:usedop ex:C))
+SubClassOf(ex:C DataSomeValuesFrom(ex:useddp xsd:string))
+
+# Class: ex:D (ex:D)
+
+SubClassOf(ex:D ObjectSomeValuesFrom(ex:op ex:C))
+
+# Class: ex:E (ex:E)
+
+SubClassOf(ex:E ObjectMaxCardinality(2 ex:oq))
+SubClassOf(ex:E DataSomeValuesFrom(ex:dp ex:dt))
+SubClassOf(ex:E DataAllValuesFrom(ex:dq xsd:integer))
+SubClassOf(ex:E DataHasValue(ex:dq "v"))
+SubClassOf(ex:E DataMinCardinality(2 ex:dq))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: ex:i (ex:i)
+
+AnnotationAssertion(ex:ap ex:i ex:j)
+AnnotationAssertion(ex:ap ex:i "lit")
+AnnotationAssertion(ex:dp ex:i ex:j)
+AnnotationAssertion(ex:op ex:i "lit")
+AnnotationAssertion(ex:pud ex:i "7")
+AnnotationAssertion(ex:pun ex:i "8")
+AnnotationAssertion(ex:unknown ex:i ex:j)
+AnnotationAssertion(ex:unknown ex:i "6")
+ObjectPropertyAssertion(ex:op ex:i ex:j)
+ObjectPropertyAssertion(ex:op ex:i _:genid2147483659)
+ObjectPropertyAssertion(ex:pun ex:i ex:j)
+ObjectPropertyAssertion(ex:usedop ex:i ex:j)
+DataPropertyAssertion(ex:deepdp ex:i "4")
+DataPropertyAssertion(Annotation(rdfs:comment "why") ex:dp ex:i "3")
+DataPropertyAssertion(ex:useddp ex:i "5")
+
+
+ClassAssertion(ex:C _:genid2147483649)
+ObjectPropertyAssertion(ex:op _:genid2147483659 ex:i)
+DataPropertyAssertion(ex:dp _:genid2147483659 "anon")
+AnnotationAssertion(ex:ap _:genid2147483659 "noted")
+)

@@ -1,0 +1,3 @@
+ONE!=echo 1 :: `ONE` what a command prints
+ONE=$(TWO) :: `$(TWO)`
+.FEATURES=x :: a variable of make's own

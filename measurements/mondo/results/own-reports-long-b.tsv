@@ -1,0 +1,6 @@
+line	state	path	odk_size	om_size	odk_sha256	om_sha256
+1	differs	src/ontology/reports/report-relabel-according-to-omim.tsv	40960	922525	1212511d1012b227c7f9388e79283b120a9cc0dd8101dcdd8ecc1502f2d544d7	0a8ef319e7917a3d97df5ed3076e756c04543bb977973220d04e0fd2405b8e4e
+2	same	src/ontology/reports/report-rm-excluded-subclassof.tsv	0	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+3	only_om	src/ontology/.owlmake-work-12-18f60e083446cebe/.gitignore		2		cdbcae15105d6b781e620813c79c7e868740d4e9cc53ce6f5fcbbc12387adf4b
+3	only_om	src/ontology/.owlmake-work-12-18f60e083446cebe/.lock		0		e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+3	only_odk	src/ontology/reports/report-find-disease-type-with-missing-parent.tsv	0		e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	

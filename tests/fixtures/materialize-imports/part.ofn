@@ -1,0 +1,10 @@
+Prefix(:=<http://example.org/>)
+Ontology(<http://example.org/part.owl>
+Import(<http://example.org/called/below.owl>)
+Declaration(Class(:B))
+Declaration(Class(:C))
+Declaration(Class(:F))
+Declaration(ObjectProperty(:r))
+SubClassOf(:F :B)
+SubClassOf(:F ObjectSomeValuesFrom(:r :C))
+)

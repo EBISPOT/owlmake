@@ -1,0 +1,12 @@
+read.ofn	--prefix "ex: http://example.org/" annotate -i edit.ofn -a ex:p v -o read.ofn
+read.owl	--prefix "ex: http://example.org/" annotate -i edit.ofn -a ex:p v -o read.owl
+read.ttl	--prefixes q.json annotate -i edit.ofn -a ey:p v -o read.ttl
+read.omn	remove --prefix "ex: http://example.org/" -i edit.ofn --term ex:A -o read.omn
+read.owx	remove --prefix "ex: http://example.org/" -i edit.ofn --term ex:A -o read.owx
+read.obo	--prefix "ex: http://example.org/" remove -i edit.ofn --term ex:A -o read.obo
+added.ofn	--add-prefix "ex: http://example.org/" remove -i edit.ofn --term ex:A -o added.ofn
+file.tsv	--prefix "ex: http://example.org/" measure -i edit.ofn --prefixes q.json --metrics extended -o file.tsv
+adds-file.tsv	--prefix "ex: http://example.org/" measure -i edit.ofn --add-prefixes q.json --metrics extended -o adds-file.tsv
+first.tsv	measure -i edit.ofn --prefix "ey: http://example.org/" --prefix "ex: http://example.org/" --metrics extended -o first.tsv
+option.json	--prefixes three.json --add-prefix "k1: http://a.org/" --prefix "k2: http://b.org/" export-prefixes -o option.json
+added.json	--prefixes three.json --add-prefixes two.json export-prefixes -o added.json

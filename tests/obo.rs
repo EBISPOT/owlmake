@@ -1,8 +1,10 @@
 //! OBO format reader/writer tests.
 
-use horned_owl::model::{ClassExpression as CE, Component};
+use horned_owl::model::{AnnotatedComponent, ClassExpression as CE, Component};
 
 use owlmake::io::{self, Format};
+
+mod scratch;
 
 const SAMPLE: &str = r#"format-version: 1.2
 ontology: test
@@ -172,6 +174,34 @@ fn an_empty_subsetdef_description_round_trips_as_itself() {
     assert!(written.contains("subsetdef: described \"a subset\"\n"), "{written}");
 }
 
+/// A document that says everything in its lines is written with none in `owl-axioms:`: the
+/// labels a reader gives the properties of the tags, that of a synonym type's scope among
+/// them, are those reading the lines gives.
+#[test]
+fn a_document_of_lines_is_written_without_axioms() {
+    let document = "format-version: 1.2\n\
+        subsetdef: slim \"a slim\"\n\
+        synonymtypedef: abbreviation \"an abbreviation\" EXACT\n\
+        ontology: test\n\
+        \n\
+        [Term]\n\
+        id: X:1\n\
+        name: alpha\n\
+        subset: slim\n\
+        synonym: \"a\" EXACT abbreviation [Y:1]\n\
+        is_a: X:2 {source=\"Y:2\"} ! beta\n\
+        \n\
+        [Term]\n\
+        id: X:2\n\
+        name: beta\n\
+        \n";
+    let mut written = Vec::new();
+    io::write_to_ref(&load_obo(document), &mut written, Format::Obo).unwrap();
+    let written = String::from_utf8(written).unwrap();
+    let lines: Vec<&str> = written.lines().filter(|line| !line.starts_with("idspace: ")).collect();
+    assert_eq!(lines, document.lines().collect::<Vec<_>>());
+}
+
 fn to_obo(ofn: &str) -> String {
     let m = io::load_from(std::io::Cursor::new(ofn.as_bytes().to_vec()), Format::Functional).unwrap();
     let mut out = Vec::new();
@@ -181,8 +211,8 @@ fn to_obo(ofn: &str) -> String {
 
 /// A functional-syntax document's `Prefix(…)` lines are its prefix map, and the
 /// OBO rendering declares each as an `idspace:` and shortens ids with it —
-/// except the built-in namespaces and anything in or around the OBO PURL space,
-/// which never become idspaces.
+/// except the built-in namespaces and anything in or around the OBO PURL space. A
+/// namespace in it has a line where an id needs one, and here none does.
 #[test]
 fn functional_prefixes_become_idspaces() {
     let ofn = format!(
@@ -299,17 +329,12 @@ SubClassOf(obo:TST_0000001 obo:TST_0000002)
 }
 
 #[test]
-fn obo_writer_shortens_iris_the_way_oboformat_does() {
-    // `subset:` values are OBO short forms, not full IRIs (`obo/cl#cellxgene_subset`
-    // → `cellxgene_subset`, `obo/ubprop#_upper_level` → `ubprop:upper_level`).
-    //
-    // Only a prefix the DOCUMENT declares may shorten anything, and it shortens
-    // under the name the document gave it — the `oboInOwl` namespace is bound to
-    // `oio` here, so that is the `idspace:` line. A namespace nothing declared gets
-    // no CURIE and no `idspace:`: `foaf:depiction` and `terms:date` stay full IRIs,
-    // and the sssom qualifier key falls to the mechanical id rule, which takes the
-    // last path segment and splits it on `_` — `mapping_justification` becomes
-    // `mapping:justification`.
+fn an_id_is_short_only_where_it_reads_back_as_the_address() {
+    // A prefix the source declares shortens under the name the source gave it: the `oboInOwl`
+    // namespace is bound to `oio` here, so that is the `idspace:` line. A subset of another
+    // ontology has one too, since `cellxgene_subset` alone is another address in this one, and
+    // `ubprop:upper_level` is `obo/ubprop_upper_level`. An address without a number or a name
+    // of its own is written in full: `mapping:justification` is `obo/mapping_justification`.
     let obo = to_obo(&format!(
         "{PREAMBLE}Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
 Ontology(<http://purl.obolibrary.org/obo/test.owl>
@@ -324,16 +349,344 @@ AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> \"
     assert_eq!(
         stanza(&obo, "TST:0000001"),
         "id: TST:0000001\n\
-         subset: cellxgene_subset\n\
+         subset: cl:cellxgene_subset\n\
          subset: ubprop:upper_level\n\
-         xref: FBbt:00005106 {mapping:justification=\"semapv:ManualMappingCuration\"}\n\
+         xref: FBbt:00005106 {https://w3id.org/sssom/mapping_justification=\"semapv:ManualMappingCuration\"}\n\
          property_value: http://purl.org/dc/terms/date \"2020-01-01\" xsd:string\n\
          property_value: http://xmlns.com/foaf/0.1/depiction \"http://img\" xsd:anyURI"
     );
-    assert!(obo.contains("idspace: oio http://www.geneontology.org/formats/oboInOwl# \n"), "{obo}");
+    let declared: Vec<&str> = obo.lines().filter(|line| line.starts_with("idspace: ")).collect();
+    assert_eq!(
+        declared,
+        [
+            "idspace: cl http://purl.obolibrary.org/obo/cl# ",
+            "idspace: oio http://www.geneontology.org/formats/oboInOwl# ",
+            "idspace: ubprop http://purl.obolibrary.org/obo/ubprop#_ ",
+        ]
+    );
     for undeclared in ["idspace: foaf", "idspace: sssom", "idspace: terms"] {
         assert!(!obo.contains(undeclared), "undeclared namespace announced:\n{obo}");
     }
+}
+
+/// The `idspace:` lines of a document, without the tag.
+fn idspaces(obo: &str) -> Vec<&str> {
+    obo.lines().filter_map(|line| line.strip_prefix("idspace: ")).map(str::trim_end).collect()
+}
+
+/// `axioms` with `PREAMBLE` as the ontology `obo/test.owl`, written as OBO and read back: the
+/// document, which says each of the axioms. A declaration is said by an axiom that names the
+/// entity. `oio:` is no prefix the ontology declares, and a text is a string.
+fn written_and_read_back(axioms: &str) -> String {
+    let oio = regex::Regex::new(r"oio:([\w-]+)").unwrap();
+    let axioms = oio.replace_all(axioms, "<http://www.geneontology.org/formats/oboInOwl#$1>");
+    let axioms = axioms.replace("\")", "\"^^xsd:string)");
+    let ofn = format!("{PREAMBLE}Ontology(<http://purl.obolibrary.org/obo/test.owl>\n{axioms})");
+    let mut ontology = io::load_from(std::io::Cursor::new(ofn.into_bytes()), Format::Functional).unwrap();
+    let mut out = Vec::new();
+    io::write_to(&mut ontology, &mut out, Format::Obo).unwrap();
+    let obo = String::from_utf8(out).unwrap();
+    let again = load_obo(&obo);
+    let is_said_by_another = |ac: &AnnotatedComponent<_>| {
+        use Component::*;
+        matches!(
+            ac.component,
+            OntologyID(_) | DeclareClass(_) | DeclareObjectProperty(_) | DeclareAnnotationProperty(_) | DeclareNamedIndividual(_)
+        )
+    };
+    for axiom in ontology.ont.iter().filter(|ac| !is_said_by_another(ac)) {
+        assert!(again.ont.iter().any(|ac| ac == axiom), "{axiom:?} is lost in:\n{obo}");
+    }
+    obo
+}
+
+/// The terms of a namespace outside the OBO base have short ids, and the header says once which
+/// namespace their prefix is. The ids are short in every line that names a term, in the frame
+/// of a class, of a relation and of an individual.
+#[test]
+fn a_namespace_of_terms_is_declared_and_its_ids_are_short() {
+    let obo = written_and_read_back(
+        "Declaration(Class(<http://www.ebi.ac.uk/efo/EFO_0000094>))
+Declaration(Class(<http://www.ebi.ac.uk/efo/EFO_0000095>))
+Declaration(ObjectProperty(<http://www.ebi.ac.uk/efo/EFO_0000784>))
+Declaration(NamedIndividual(<http://www.ebi.ac.uk/efo/EFO_0000096>))
+Declaration(AnnotationProperty(<http://www.ebi.ac.uk/efo/EFO_0000097>))
+AnnotationAssertion(rdfs:label <http://www.ebi.ac.uk/efo/EFO_0000094> \"one\")
+AnnotationAssertion(rdfs:label <http://www.ebi.ac.uk/efo/EFO_0000095> \"two\")
+AnnotationAssertion(rdfs:label <http://www.ebi.ac.uk/efo/EFO_0000784> \"located at\")
+AnnotationAssertion(obo:IAO_0100001 <http://www.ebi.ac.uk/efo/EFO_0000094> <http://www.ebi.ac.uk/efo/EFO_0000095>)
+AnnotationAssertion(<http://www.ebi.ac.uk/efo/EFO_0000097> <http://www.ebi.ac.uk/efo/EFO_0000094> <http://www.ebi.ac.uk/efo/EFO_0000095>)
+ClassAssertion(<http://www.ebi.ac.uk/efo/EFO_0000094> <http://www.ebi.ac.uk/efo/EFO_0000096>)
+SubClassOf(<http://www.ebi.ac.uk/efo/EFO_0000094> <http://www.ebi.ac.uk/efo/EFO_0000095>)
+SubClassOf(<http://www.ebi.ac.uk/efo/EFO_0000094> ObjectSomeValuesFrom(<http://www.ebi.ac.uk/efo/EFO_0000784> obo:X_1))
+EquivalentClasses(<http://www.ebi.ac.uk/efo/EFO_0000095> ObjectIntersectionOf(obo:X_1 ObjectSomeValuesFrom(<http://www.ebi.ac.uk/efo/EFO_0000784> <http://www.ebi.ac.uk/efo/EFO_0000094>)))
+",
+    );
+    assert_eq!(idspaces(&obo), ["EFO http://www.ebi.ac.uk/efo/EFO_"]);
+    assert_eq!(
+        stanza(&obo, "EFO:0000094"),
+        "id: EFO:0000094\n\
+         name: one\n\
+         is_a: EFO:0000095 ! two\n\
+         relationship: EFO:0000784 X:1 ! located at\n\
+         property_value: EFO:0000097 EFO:0000095\n\
+         replaced_by: EFO:0000095"
+    );
+    assert_eq!(
+        stanza(&obo, "EFO:0000095"),
+        "id: EFO:0000095\n\
+         name: two\n\
+         intersection_of: X:1\n\
+         intersection_of: EFO:0000784 EFO:0000094 ! located at one"
+    );
+    assert_eq!(stanza(&obo, "EFO:0000096"), "id: EFO:0000096\ninstance_of: EFO:0000094 ! one");
+    assert_eq!(stanza(&obo, "EFO:0000784"), "id: EFO:0000784\nname: located at");
+}
+
+/// A prefix has one meaning in a document. One of an id under the OBO base keeps that one, and
+/// one the source declares keeps the source's. Of two other namespaces that would have the same
+/// prefix, the one named oftener has it. What has no prefix stands in full.
+#[test]
+fn a_prefix_has_one_meaning() {
+    let obo = written_and_read_back(
+        "Declaration(Class(obo:UBERON_0000001))
+Declaration(Class(<http://uri.neuinfo.org/nif/nifstd/UBERON_0000002>))
+Declaration(Class(<http://a.org/T_1>))
+Declaration(Class(<http://b.org/T_1>))
+Declaration(Class(<http://b.org/T_2>))
+SubClassOf(<http://uri.neuinfo.org/nif/nifstd/UBERON_0000002> obo:UBERON_0000001)
+SubClassOf(<http://b.org/T_2> <http://b.org/T_1>)
+SubClassOf(<http://a.org/T_1> <http://b.org/T_1>)
+",
+    );
+    assert_eq!(idspaces(&obo), ["T http://b.org/T_"]);
+    for line in [
+        "id: http://uri.neuinfo.org/nif/nifstd/UBERON_0000002\nis_a: UBERON:0000001\n",
+        "id: http://a.org/T_1\nis_a: T:1\n",
+        "id: T:2\nis_a: T:1\n",
+    ] {
+        assert!(obo.contains(line), "{obo}");
+    }
+
+    let of_the_source = to_obo(&format!(
+        "{PREAMBLE}Prefix(EFO:=<http://www.ebi.ac.uk/efo/>)
+Ontology(<http://purl.obolibrary.org/obo/test.owl>
+Declaration(Class(<http://www.ebi.ac.uk/efo/EFO_1>))
+Declaration(Class(<http://example.org/EFO_2>))
+SubClassOf(<http://www.ebi.ac.uk/efo/EFO_1> <http://example.org/EFO_2>)
+)"
+    ));
+    assert_eq!(idspaces(&of_the_source), ["EFO http://www.ebi.ac.uk/efo/"]);
+    assert!(of_the_source.contains("id: EFO:EFO_1\nis_a: http://example.org/EFO_2\n"), "{of_the_source}");
+}
+
+/// An address is shortened where every reader makes the same address of the short id. A reader
+/// may escape what is no letter, digit, `.`, `-`, `*` or `_` after the prefix, so an address with
+/// anything else there stands in full, and so does one whose prefix would be no name or is one of
+/// a vocabulary.
+#[test]
+fn an_address_without_a_plain_id_stands_in_full() {
+    let obo = written_and_read_back(
+        "Declaration(Class(<http://e.org/P_1>))
+Declaration(Class(<http://e.org/P_1(b)>))
+Declaration(Class(<http://e.org/P_1%20b>))
+Declaration(Class(<http://e.org/P_1.b-c>))
+Declaration(Class(<http://e.org/3_1>))
+Declaration(Class(<http://e.org/owl_1>))
+Declaration(Class(<http://e.org/obo_1>))
+SubClassOf(<http://e.org/P_1> <http://e.org/P_1(b)>)
+SubClassOf(<http://e.org/P_1> <http://e.org/P_1%20b>)
+SubClassOf(<http://e.org/P_1> <http://e.org/P_1.b-c>)
+SubClassOf(<http://e.org/P_1> <http://e.org/3_1>)
+SubClassOf(<http://e.org/P_1> <http://e.org/owl_1>)
+SubClassOf(<http://e.org/P_1> <http://e.org/obo_1>)
+",
+    );
+    assert_eq!(idspaces(&obo), ["P http://e.org/P_"]);
+    assert_eq!(
+        stanza(&obo, "P:1"),
+        "id: P:1\n\
+         is_a: http://e.org/3_1\n\
+         is_a: http://e.org/obo_1\n\
+         is_a: http://e.org/owl_1\n\
+         is_a: http://e.org/P_1%20b\n\
+         is_a: http://e.org/P_1(b)\n\
+         is_a: P:1.b-c"
+    );
+}
+
+/// A term that annotations alone name has a short id where its address says that it is one, by
+/// capitals and a number, and the names of the RDF vocabularies need no line.
+#[test]
+fn a_term_only_an_annotation_names_has_a_short_id() {
+    let obo = written_and_read_back(
+        "Declaration(Class(obo:X_1))
+AnnotationAssertion(obo:CLM_0010001 obo:X_1 <https://e.org/ontology/mbao/MBA_378>)
+AnnotationAssertion(rdfs:seeAlso obo:X_1 \"a\")
+",
+    );
+    assert_eq!(idspaces(&obo), ["MBA https://e.org/ontology/mbao/MBA_"]);
+    assert_eq!(
+        stanza(&obo, "X:1"),
+        "id: X:1\nproperty_value: CLM:0010001 MBA:378\nproperty_value: rdfs:seeAlso \"a\" xsd:string"
+    );
+}
+
+/// A prefix no line of the document uses has no `idspace:` line: here the only axiom that names
+/// the class is in `owl-axioms:`, which has whole addresses.
+#[test]
+fn an_idspace_no_line_uses_is_left_out() {
+    let obo = written_and_read_back(
+        "Declaration(Class(obo:X_1))
+SubClassOf(obo:X_1 ObjectComplementOf(<http://www.ebi.ac.uk/efo/EFO_1>))
+",
+    );
+    assert_eq!(idspaces(&obo), [""; 0], "{obo}");
+}
+
+/// A page is no term of a namespace, whether an annotation names it or it is an individual, and
+/// has no `idspace:` line of its own.
+#[test]
+fn a_page_stands_in_full() {
+    let obo = written_and_read_back(
+        "Declaration(Class(obo:X_1))
+Declaration(NamedIndividual(<http://en.wikipedia.org/wiki/Renal_vein>))
+Declaration(NamedIndividual(<http://e.org/papers/grier_93.pdf>))
+AnnotationAssertion(rdfs:seeAlso obo:X_1 <http://en.wikipedia.org/wiki/Brodmann_area_5>)
+AnnotationAssertion(rdfs:seeAlso obo:X_1 <http://en.wikipedia.org/wiki/Aortic_arches#Arch_4>)
+AnnotationAssertion(rdfs:label <http://en.wikipedia.org/wiki/Renal_vein> \"a page\")
+AnnotationAssertion(rdfs:label <http://e.org/papers/grier_93.pdf> \"a paper\")
+",
+    );
+    assert_eq!(idspaces(&obo), [""; 0]);
+    for address in ["wiki/Brodmann_area_5", "wiki/Aortic_arches#Arch_4", "wiki/Renal_vein", "papers/grier_93.pdf"] {
+        assert!(obo.contains(address), "{obo}");
+    }
+}
+
+/// A subset or a synonym type of another ontology has the prefix of that ontology, as its name
+/// alone is one of the document's own.
+#[test]
+fn a_subset_of_another_ontology_has_its_prefix() {
+    let obo = written_and_read_back(
+        "Declaration(Class(obo:X_1))
+AnnotationAssertion(oio:inSubset obo:X_1 <http://purl.obolibrary.org/obo/test#own_slim>)
+AnnotationAssertion(oio:inSubset obo:X_1 <http://purl.obolibrary.org/obo/uberon/core#uberon_slim>)
+AnnotationAssertion(oio:inSubset obo:X_1 <http://purl.obolibrary.org/obo/chebi/3_STAR>)
+AnnotationAssertion(Annotation(oio:hasSynonymType <http://purl.obolibrary.org/obo/chebi/IUPAC_NAME>) oio:hasExactSynonym obo:X_1 \"s\")
+SubAnnotationPropertyOf(<http://purl.obolibrary.org/obo/uberon/core#uberon_slim> oio:SubsetProperty)
+SubAnnotationPropertyOf(<http://purl.obolibrary.org/obo/chebi/BRAND_NAME> oio:SynonymTypeProperty)
+",
+    );
+    assert_eq!(
+        idspaces(&obo),
+        ["chebi http://purl.obolibrary.org/obo/chebi/", "core http://purl.obolibrary.org/obo/uberon/core#"]
+    );
+    assert!(obo.contains("subsetdef: core:uberon_slim \"\"\nsynonymtypedef: chebi:BRAND_NAME \"\"\n"), "{obo}");
+    assert_eq!(
+        stanza(&obo, "X:1"),
+        "id: X:1\n\
+         subset: chebi:3_STAR\n\
+         subset: core:uberon_slim\n\
+         subset: own_slim\n\
+         synonym: \"s\" EXACT chebi:IUPAC_NAME []"
+    );
+}
+
+/// In a header with more than twelve kinds of lines a reader may come to a `subsetdef:` ahead of
+/// the `idspace:` for its prefix. The names the header has then stand in full, wherever they are,
+/// and those of other terms are short. With twelve kinds all are short.
+#[test]
+fn a_header_of_many_kinds_of_lines_has_its_names_in_full() {
+    let written = |more: &str| {
+        written_and_read_back(&format!(
+            "Annotation(oio:auto-generated-by \"a\")
+Annotation(oio:default-namespace \"n\")
+Annotation(oio:saved-by \"s\")
+Annotation(oio:treat-xrefs-as-equivalent \"T\")
+Annotation(oio:treat-xrefs-as-is_a \"U\")
+Annotation(rdfs:comment \"r\")
+Annotation(<http://purl.obolibrary.org/obo/uberon/core#made_for> obo:X_1)
+{more}Declaration(Class(obo:X_1))
+Declaration(Class(obo:X_2))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/uberon/core#next_to>))
+AnnotationAssertion(oio:hasOBONamespace obo:X_1 \"n\")
+AnnotationAssertion(oio:hasOBONamespace obo:X_2 \"n\")
+AnnotationAssertion(oio:hasOBONamespace <http://purl.obolibrary.org/obo/uberon/core#next_to> \"n\")
+AnnotationAssertion(oio:inSubset obo:X_1 <http://purl.obolibrary.org/obo/uberon/core#uberon_slim>)
+AnnotationAssertion(Annotation(oio:hasSynonymType <http://purl.obolibrary.org/obo/uberon/core#PLURAL>) oio:hasExactSynonym obo:X_1 \"s\")
+SubAnnotationPropertyOf(<http://purl.obolibrary.org/obo/uberon/core#uberon_slim> oio:SubsetProperty)
+SubAnnotationPropertyOf(<http://purl.obolibrary.org/obo/uberon/core#PLURAL> oio:SynonymTypeProperty)
+SubClassOf(obo:X_1 ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/uberon/core#next_to> obo:X_2))
+"
+        ))
+    };
+    let kinds = |obo: &str| {
+        let header = obo.split("\n\n").next().unwrap();
+        header.lines().map(|line| line.split(':').next().unwrap()).collect::<std::collections::BTreeSet<_>>().len()
+    };
+    let twelve = written("");
+    assert_eq!(kinds(&twelve), 12, "{twelve}");
+    for line in [
+        "subsetdef: core:uberon_slim \"\"\n",
+        "synonymtypedef: core:PLURAL \"\"\n",
+        "property_value: core:made_for X:1\n",
+        "subset: core:uberon_slim\n",
+        "synonym: \"s\" EXACT core:PLURAL []\n",
+        "relationship: core:next_to X:2\n",
+    ] {
+        assert!(twelve.contains(line), "{line}{twelve}");
+    }
+    let thirteen = written("Annotation(oio:treat-xrefs-as-relationship \"V part_of\")\n");
+    assert_eq!(kinds(&thirteen), 13, "{thirteen}");
+    assert_eq!(idspaces(&thirteen), ["core http://purl.obolibrary.org/obo/uberon/core#"]);
+    for line in [
+        "subsetdef: http://purl.obolibrary.org/obo/uberon/core#uberon_slim \"\"\n",
+        "synonymtypedef: http://purl.obolibrary.org/obo/uberon/core#PLURAL \"\"\n",
+        "property_value: http://purl.obolibrary.org/obo/uberon/core#made_for X:1\n",
+        "subset: http://purl.obolibrary.org/obo/uberon/core#uberon_slim\n",
+        "synonym: \"s\" EXACT http://purl.obolibrary.org/obo/uberon/core#PLURAL []\n",
+        "relationship: core:next_to X:2\n",
+    ] {
+        assert!(thirteen.contains(line), "{line}{thirteen}");
+    }
+}
+
+/// A document keeps the `idspace:` lines it is read with, one for a namespace under the OBO base
+/// among them, whether or not an id uses the prefix.
+#[test]
+fn a_document_keeps_its_idspaces() {
+    let document = "format-version: 1.2\n\
+        subsetdef: ub:slim \"a slim\"\n\
+        idspace: EFO http://www.ebi.ac.uk/efo/EFO_ \n\
+        idspace: GO http://purl.obolibrary.org/obo/GO_ \n\
+        idspace: T http://a.org/T_ \n\
+        idspace: ub http://purl.obolibrary.org/obo/uberon/core# \n\
+        ontology: test\n\
+        \n\
+        [Term]\n\
+        id: EFO:1\n\
+        subset: ub:slim\n\
+        is_a: GO:1\n\
+        \n";
+    let mut written = Vec::new();
+    io::write_to(&mut load_obo(document), &mut written, Format::Obo).unwrap();
+    assert_eq!(String::from_utf8(written).unwrap(), document);
+}
+
+/// A build that emulates a release writes the ids its ROBOT does, and no `idspace:` of its own.
+#[test]
+fn an_emulated_release_declares_no_namespace_of_terms() {
+    let ontology = format!(
+        "{PREAMBLE}Ontology(<http://purl.obolibrary.org/obo/test.owl>
+Declaration(Class(<http://www.ebi.ac.uk/efo/EFO_1>))
+Declaration(Class(obo:X_1))
+SubClassOf(<http://www.ebi.ac.uk/efo/EFO_1> obo:X_1)
+)"
+    );
+    assert_eq!(idspaces(&to_obo(&ontology)), ["EFO http://www.ebi.ac.uk/efo/EFO_"]);
+    let obo = converted_as_odk_1_7(&ontology, "namespace.ofn", "namespace.obo");
+    assert_eq!(obo, "format-version: 1.2\nontology: test\n\n[Term]\nid: EFO:1\nis_a: X:1\n\n");
 }
 
 #[test]
@@ -611,11 +964,8 @@ AnnotationAssertion(Annotation(obo:CLM_0010002 \"0.2\") Annotation(<http://www.g
 /// survivor is the lexically smallest value — including when that value is the
 /// empty string, which writes no line at all.
 ///
-/// The empty value is also untranslatable, so `drop-untranslatable-axioms` removes
-/// it. The two must happen in that order: the slot is claimed first and emptied
-/// second. Dropping the empty value first hands the slot to the other value and
-/// writes a line the frame should not have — `CEPH:0000138` holds `rdfs:comment ""`
-/// beside `rdfs:comment "The siphon of Cephalopoda"`, and ends up with neither.
+/// `CEPH:0000138` holds `rdfs:comment ""` beside `rdfs:comment "The siphon of
+/// Cephalopoda"`, and has no `comment:` at all.
 #[test]
 fn clean_obo_strict_gives_the_single_slot_to_the_empty_value() {
     let ofn = format!(
@@ -644,25 +994,20 @@ AnnotationAssertion(rdfs:comment obo:X_0000002 \"zzz\")
     assert!(!two.contains("comment: zzz"), "only one comment survives:\n{two}");
 }
 
-/// Whether OBO `[Instance]` frames are written and read is process-wide, so the
-/// tests that write or read individuals take turns: two of them switch it off.
-static INSTANCE_SWITCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-/// The OBO writer and reader as a build emulating ODK runs them, for as long as
-/// this lives.
-struct EmulatingOdk;
-
-impl EmulatingOdk {
-    fn start() -> EmulatingOdk {
-        owlmake::io::obo::set_instance_frames(false);
-        EmulatingOdk
-    }
-}
-
-impl Drop for EmulatingOdk {
-    fn drop(&mut self) {
-        owlmake::io::obo::set_instance_frames(true);
-    }
+/// What `om convert` writes of `text` to a file called `to`, in a build that emulates ODK
+/// 1.7; `from` has the ending of what `text` is in. It is a process of its own, since a
+/// release is emulated by all of a process and the tests of this file share one.
+fn converted_as_odk_1_7(text: &str, from: &str, to: &str) -> String {
+    let dir = scratch::dir().join(format!("obo-as-odk-1.7-{from}"));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(from), text).unwrap();
+    let run = std::process::Command::new(env!("CARGO_BIN_EXE_om"))
+        .args(["__emulate-robot-version=1.9.11", "__emulate-odk-version=1.7.0", "convert", "-i", from, "-o", to])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    std::fs::read_to_string(dir.join(to)).unwrap()
 }
 
 /// Named individuals — COHO models its cohorts as individuals of two classes —
@@ -708,7 +1053,6 @@ DifferentIndividuals(coho:COHO_0000460 coho:COHO_0000990)
 /// `DifferentIndividuals` — go to `owl-axioms:`.
 #[test]
 fn obo_writer_writes_named_individuals_as_instance_frames() {
-    let _turn = INSTANCE_SWITCH.lock().unwrap_or_else(|e| e.into_inner());
     let obo = to_obo(INDIVIDUALS);
     assert_eq!(
         stanza(&obo, "coho:COHO_0000460"),
@@ -756,7 +1100,6 @@ fn obo_writer_writes_named_individuals_as_instance_frames() {
 /// document's idspaces.
 #[test]
 fn obo_instances_round_trip_through_owl() {
-    let _turn = INSTANCE_SWITCH.lock().unwrap_or_else(|e| e.into_inner());
     let source = io::load_from(std::io::Cursor::new(INDIVIDUALS.as_bytes().to_vec()), Format::Functional)
         .unwrap();
     let mut obo = Vec::new();
@@ -769,19 +1112,10 @@ fn obo_instances_round_trip_through_owl() {
 
 /// A build that emulates an ODK release writes the `.obo` that release does: no
 /// `[Instance]` frames, its class assertions dropped, and its object property
-/// assertions left to `owl-axioms:` — the axioms `drop-untranslatable-axioms`
-/// removes.
+/// assertions left to `owl-axioms:`.
 #[test]
 fn obo_writer_omits_instance_frames_when_emulating_odk() {
-    let _turn = INSTANCE_SWITCH.lock().unwrap_or_else(|e| e.into_inner());
-    let model = io::load_from(std::io::Cursor::new(INDIVIDUALS.as_bytes().to_vec()), Format::Functional)
-        .unwrap();
-    let (obo, untranslatable) = {
-        let _odk = EmulatingOdk::start();
-        let mut out = Vec::new();
-        io::write_to_ref(&model, &mut out, Format::Obo).unwrap();
-        (String::from_utf8(out).unwrap(), owlmake::io::obo::untranslatable_axioms(&model))
-    };
+    let obo = converted_as_odk_1_7(INDIVIDUALS, "individuals.ofn", "individuals.obo");
     assert!(!obo.contains("[Instance]"), "{obo}");
     assert!(!obo.contains("instance_of:"), "{obo}");
     let owl_axioms = obo.lines().find(|l| l.starts_with("owl-axioms: ")).unwrap_or_default();
@@ -793,11 +1127,7 @@ fn obo_writer_omits_instance_frames_when_emulating_odk() {
         "{owl_axioms}"
     );
     assert!(!owl_axioms.contains("ClassAssertion("), "{owl_axioms}");
-    let count = |kind: fn(&Component<horned_owl::model::RcStr>) -> bool| {
-        untranslatable.iter().filter(|ac| kind(&ac.component)).count()
-    };
-    assert_eq!(count(|c| matches!(c, Component::ObjectPropertyAssertion(_))), 2);
-    assert_eq!(count(|c| matches!(c, Component::ClassAssertion(_))), 0);
+    assert_eq!(owl_axioms.matches("ObjectPropertyAssertion(").count(), 2, "{owl_axioms}");
 }
 
 /// A build that emulates an ODK release reads an OBO document the way that
@@ -806,7 +1136,6 @@ fn obo_writer_omits_instance_frames_when_emulating_odk() {
 /// frame.
 #[test]
 fn obo_reader_stops_at_instance_frames_when_emulating_odk() {
-    let _turn = INSTANCE_SWITCH.lock().unwrap_or_else(|e| e.into_inner());
     const DOC: &str = "format-version: 1.2
 idspace: coho http://www.ebi.ac.uk/coho/ \n\
 ontology: t
@@ -839,10 +1168,8 @@ name: after the instance
         entities.sort();
         entities
     };
-    let emulating = {
-        let _odk = EmulatingOdk::start();
-        load_obo(DOC)
-    };
+    let emulating = converted_as_odk_1_7(DOC, "instance.obo", "instance.ofn");
+    let emulating = io::load_from(std::io::Cursor::new(emulating.into_bytes()), Format::Functional).unwrap();
     assert_eq!(declared(&emulating), ["class http://www.ebi.ac.uk/coho/COHO_0000000"]);
     assert_eq!(
         declared(&load_obo(DOC)),
@@ -956,4 +1283,237 @@ property_value: IAO:0000233 https://example.org/issue/1 {comment=\"why\"}
         value("http://purl.obolibrary.org/obo/IAO_0000233"),
         "<https://example.org/issue/1>"
     );
+}
+
+/// An xref list ends at the first `]` that no backslash escapes and no quoted
+/// description holds: `[DOI:…051\[0933\:TEOTWA\]2.0.CO;2, PMID:123]` is two
+/// xrefs, and an escape in an id stands for the character it names. The expected
+/// file is what ROBOT 1.9.10 (ODK v1.6.1) writes for the same document, the same
+/// twice.
+#[test]
+fn an_xref_list_ends_at_its_unescaped_bracket() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/obo-from-obo");
+    let source = std::fs::read_to_string(dir.join("xref-lists.obo")).unwrap();
+    let expected = std::fs::read_to_string(dir.join("xref-lists.robot.obo")).unwrap();
+    assert_eq!(converted_as_odk_1_7(&source, "xref-lists.obo", "written.obo"), expected);
+}
+
+/// The `{…}` qualifiers of a `[Typedef]`'s `is_a:`, `inverse_of:`,
+/// `transitive_over:` and chain clauses annotate the axioms they make, and an
+/// `equivalent_to_chain:` is an axiom annotated as reversible, which OBO writes as
+/// that tag again. The expected files are what ROBOT 1.9.10 (ODK v1.6.1) writes for
+/// the same document.
+#[test]
+fn a_typedefs_qualifiers_annotate_its_axioms() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/obo-from-obo");
+    let source = std::fs::read_to_string(dir.join("typedef-qualifiers.obo")).unwrap();
+    for (extension, format) in [("ofn", Format::Functional), ("obo", Format::Obo)] {
+        let expected = std::fs::read_to_string(dir.join(format!("typedef-qualifiers.robot.{extension}"))).unwrap();
+        let mut written = Vec::new();
+        io::write_to(&mut load_obo(&source), &mut written, format).unwrap();
+        assert_eq!(String::from_utf8(written).unwrap(), expected, "{extension}");
+    }
+}
+
+/// A list with no closing bracket of its own is refused, not read as no xrefs.
+#[test]
+fn an_xref_list_that_does_not_close_is_refused() {
+    for list in ["[X:a, X:b", "[X:a\\]", "[X:a \"unclosed, X:b]"] {
+        let doc = format!("format-version: 1.2\nontology: x\n\n[Term]\nid: X:1\ndef: \"d\" {list}\n");
+        let read = io::load_from(std::io::Cursor::new(doc.into_bytes()), Format::Obo);
+        let error = format!("{:#}", read.err().unwrap_or_else(|| panic!("read `{list}`")));
+        assert!(error.contains("missing closing ']' for the xref list"), "{list}: {error}");
+    }
+}
+
+/// The document `lines` make after a header that names an ontology `x`, read as OBO.
+fn read_lines(lines: &str) -> anyhow::Result<owlmake::model::Model> {
+    let doc = format!("format-version: 1.2\nontology: x\n{lines}");
+    io::load_from(std::io::Cursor::new(doc.into_bytes()), Format::Obo)
+}
+
+/// A quoted text whose quote is not closed runs to the end of its line, the spaces
+/// there included: what would be an xref list, a qualifier block or a comment after a
+/// closed one is part of the text. ROBOT 1.9.11 reads each of these the same.
+#[test]
+fn a_quoted_text_that_is_not_closed_runs_to_the_end_of_its_line() {
+    let term = "\n[Term]\nid: X:1\n";
+    let typedef = "\n[Typedef]\nid: r\n";
+    for (lines, read) in [
+        (format!("{term}def: \"unclosed []\n"), "obo/IAO_0000115> <http://purl.obolibrary.org/obo/X_1> \"unclosed []\")"),
+        (format!("{term}def: \"unclosed [PMID:1] ! c \n"), "obo/X_1> \"unclosed [PMID:1] ! c \")"),
+        (format!("{term}def: \"unclosed {{source=x}}\n"), "obo/X_1> \"unclosed {source=x}\")"),
+        (format!("{term}def: \"an \\\"escaped\\\" one\n"), "obo/X_1> \"an \\\"escaped\\\" one\")"),
+        (format!("{term}def: \"\n"), "obo/IAO_0000115> <http://purl.obolibrary.org/obo/X_1> \"\")"),
+        (format!("{term}xref: X:2 \"unclosed ! c\n"), "(Annotation(rdfs:label \"unclosed ! c\")"),
+        (format!("{typedef}def: \"unclosed []\n"), "obo/x#r> \"unclosed []\")"),
+        (format!("{typedef}expand_assertion_to: \"unclosed []\n"), "obo/x#r> \"unclosed []\")"),
+        (format!("{typedef}expand_expression_to: \"unclosed []\n"), "obo/x#r> \"unclosed []\")"),
+        (format!("subsetdef: s \"unclosed ! c\n{term}"), "(rdfs:comment <http://purl.obolibrary.org/obo/x#s> \"unclosed ! c\")"),
+        (format!("synonymtypedef: s \"unclosed EXACT\n{term}"), "(rdfs:label <http://purl.obolibrary.org/obo/x#s> \"unclosed EXACT\")"),
+    ] {
+        let mut written = Vec::new();
+        io::write_to(&mut read_lines(&lines).unwrap(), &mut written, Format::Functional).unwrap();
+        let written = String::from_utf8(written).unwrap();
+        assert!(written.contains(read), "{lines:?}: {written}");
+    }
+    // A synonym has to have its xref list, which an unclosed text leaves no room for.
+    for synonym in ["synonym: \"unclosed EXACT []", "exact_synonym: \"unclosed []"] {
+        let error = format!("{:#}", read_lines(&format!("{term}{synonym}\n")).err().expect("read an unclosed synonym"));
+        assert!(error.contains("OBO line 6: expected an xref list"), "{synonym}: {error}");
+    }
+}
+
+/// A document in another syntax is refused, and so is one with a single line that is
+/// none of OBO's; the error names the line. ROBOT 1.9.11 refuses each of these.
+#[test]
+fn a_line_that_is_not_obo_refuses_the_document() {
+    let functional = "Ontology(<http://example.org/edit.owl>\nDeclaration(Class(<http://example.org/A>))\n)\n";
+    let read = io::load_from(std::io::Cursor::new(functional.as_bytes().to_vec()), Format::Obo);
+    let error = format!("{:#}", read.err().expect("a functional document was read as OBO"));
+    assert!(error.contains("OBO line 3: expected a tag"), "{error}");
+
+    let term = "\n[Term]\nid: X:1\nname: one\n";
+    for (lines, at, why) in [
+        // A line with no tag, in the header and in a frame.
+        (format!("nonsense\n{term}"), 3, "expected a tag"),
+        (format!("{term}nonsense\n"), 7, "expected a tag"),
+        (format!("{term}def: \"a text that\ngoes on\" []\n"), 8, "expected a tag"),
+        (format!("{term}\t\n"), 7, "expected a tag"),
+        // A frame of another name, or with more on its line than its name.
+        (format!("{term}\n[Annotation]\nid: X:2\n"), 8, "expected a [Term]"),
+        (format!("{term}\n[term]\nid: X:2\n"), 8, "expected a [Term]"),
+        (format!("{term}[note]\n"), 7, "expected a [Term]"),
+        (format!("{term}\n[Term] ! x\nid: X:2\n"), 8, "expected the end of the line"),
+        // A frame whose next line is not its `id:`.
+        ("\n[Term]\nname: one\nid: X:1\n".to_string(), 5, "expected the frame's `id:`"),
+        ("\n[Term]\n\nid: X:1\n".to_string(), 5, "expected the frame's `id:`"),
+        ("\n[Term]\n! c\nid: X:1\n".to_string(), 5, "expected the frame's `id:`"),
+        ("\n[Typedef]\n  id: r\n".to_string(), 5, "expected the frame's `id:`"),
+    ] {
+        let error = format!("{:#}", read_lines(&lines).err().unwrap_or_else(|| panic!("read {lines:?}")));
+        assert!(error.contains(&format!("OBO line {at}: {why}")), "{lines:?}: {error}");
+    }
+    let error = format!("{:#}", read_lines("\n[Term]\n").err().expect("read a frame with no line"));
+    assert!(error.contains("it ends where the `id:` of its last [Term] frame is expected"), "{error}");
+}
+
+/// Blank lines, comments, spaces ahead of a tag or a frame and after a frame's name,
+/// CRLF and lone CR line ends and a byte order mark say nothing. ROBOT 1.9.11 reads each of these.
+#[test]
+fn blank_lines_comments_and_spaces_say_nothing_in_obo() {
+    let functional = |mut model| {
+        let mut written = Vec::new();
+        io::write_to(&mut model, &mut written, Format::Functional).unwrap();
+        String::from_utf8(written).unwrap()
+    };
+    let plain = "\n[Term]\nid: X:1\nname: one\nxref: A:1\n";
+    let expected = functional(read_lines(plain).unwrap());
+    assert!(expected.contains("\"one\"") && expected.contains("\"A:1\""), "{expected}");
+    for lines in [
+        "! remark\n  ! more\n   \n[Term]\nid: X:1\nname: one\nxref: A:1\n",
+        "\n  [Term]   \nid: X:1\n\n! c\nname: one\n   \n   xref: A:1\n  ! d\n",
+        "\r\n[Term]\r\nid: X:1\r\nname: one\r\nxref: A:1\r\n",
+        "\r[Term]\rid: X:1\rname: one\rxref: A:1\r",
+        "\r\n\r[Term]\rid: X:1\r\nname: one\nxref: A:1",
+    ] {
+        assert_eq!(functional(read_lines(lines).unwrap()), expected, "{lines:?}");
+    }
+    let marked = format!("\u{feff}format-version: 1.2\nontology: x\n{plain}");
+    assert_eq!(functional(load_obo(&marked)), expected);
+    let returns = marked.replace('\n', "\r");
+    assert_eq!(functional(load_obo(&returns)), expected);
+    // Read a byte at a time, so that a CR and its LF never arrive together.
+    let bytes = std::io::Cursor::new(marked.replace('\n', "\r\n").into_bytes());
+    let mut model = io::load_from(std::io::BufReader::with_capacity(1, bytes), Format::Obo).unwrap();
+    let mut written = Vec::new();
+    io::write_to(&mut model, &mut written, Format::Functional).unwrap();
+    assert_eq!(String::from_utf8(written).unwrap(), expected);
+}
+
+/// A lone CR ends a line in the middle of a document of LF lines too, so what comes
+/// after it is a line of its own, which the error names. ROBOT 1.9.11 refuses it.
+#[test]
+fn a_lone_carriage_return_ends_a_line() {
+    let error = read_lines("\n[Term]\nid: X:1\nname: one\rtwo\n").err().expect("read `two` as a line");
+    assert!(format!("{error:#}").contains("OBO line 7: expected a tag"), "{error:#}");
+    assert!(read_lines("\n[Term]\nid: X:1\nname: one\rcomment: two\n").is_ok());
+}
+
+/// A `property_value:` with no datatype has an id for its value, quoted or not, and
+/// one with a datatype, quoted or not, has a text. ROBOT 1.9.11 reads each of these
+/// so.
+#[test]
+fn a_property_value_without_a_datatype_is_an_id() {
+    let functional = |lines: &str| {
+        let mut model = read_lines(lines).unwrap_or_else(|e| panic!("{lines:?}: {e:#}"));
+        let mut written = Vec::new();
+        io::write_to(&mut model, &mut written, Format::Functional).unwrap();
+        String::from_utf8(written).unwrap()
+    };
+    let obo = "http://purl.obolibrary.org/obo/";
+    for (clause, value) in [
+        ("X:p \"closed\"", format!("<{obo}x#closed>")),
+        ("X:p closed", format!("<{obo}x#closed>")),
+        ("\"X:p\" \"closed\" ! a comment", format!("<{obo}x#closed>")),
+        ("X:p \"closed\" {comment=\"why\"}", format!("<{obo}x#closed>")),
+        ("X:p \"closed", format!("<{obo}x#closed>")),
+        ("X:p \"X:2\"", format!("<{obo}X_2>")),
+        ("X:p \"http://e.org/a\"", "<http://e.org/a>".to_string()),
+        ("X:p \"a\\\"b\"", format!("<{obo}x#a%22b>")),
+        ("X:p \"\"", format!("<{obo}x#>")),
+        ("X:p \"rel\"", format!("<{obo}BFO_0000050>")),
+        ("X:p \"two words\" xsd:string", "\"two words\"".to_string()),
+        ("X:p \"closed\" \"xsd:string\"", "\"closed\"".to_string()),
+        ("X:p \"5\" \"xsd:integer\" {comment=\"why\"}", "\"5\"^^xsd:integer".to_string()),
+        ("X:p 5 xsd:integer", "\"5\"^^xsd:integer".to_string()),
+    ] {
+        let written = functional(&format!(
+            "\n[Term]\nid: X:1\nproperty_value: {clause}\n\n[Typedef]\nid: rel\nxref: BFO:0000050\n"
+        ));
+        let stated = format!("<{obo}X_p> <{obo}X_1> {value})");
+        assert!(written.contains(&stated), "{clause}: expected {stated} in {written}");
+        let written = functional(&format!("property_value: {clause}\n\n[Typedef]\nid: rel\nxref: BFO:0000050\n"));
+        let stated = format!("<{obo}X_p> {value})");
+        assert!(written.contains(&stated), "header {clause}: expected {stated} in {written}");
+    }
+    // A name that is such a value first is in the id space of the document as a tag
+    // too, and one that is a tag first is in the oboInOwl namespace as a value too.
+    // X:2 comes before X:1 in the order the frames are taken in.
+    let oio = "http://www.geneontology.org/formats/oboInOwl#";
+    for (value, tag, namespace) in [("X:2", "X:1", format!("{obo}x#")), ("X:1", "X:2", oio.to_string())] {
+        let written = functional(&format!(
+            "\n[Term]\nid: {value}\nproperty_value: X:p \"foo\"\n\n[Term]\nid: {tag}\nfoo: bar\n"
+        ));
+        for stated in [
+            format!("<{obo}{}> <{namespace}foo>)", value.replace(':', "_")),
+            format!("(<{namespace}foo> <{obo}{}> \"bar\")", tag.replace(':', "_")),
+        ] {
+            assert!(written.contains(&stated), "expected {stated} in {written}");
+        }
+    }
+}
+
+/// No id has a space in it, wherever a frame or the header names one and however it
+/// is written. ROBOT 1.9.11 refuses each of these.
+#[test]
+fn an_id_with_a_space_is_refused() {
+    let term = "\n[Term]\nid: X:1\n";
+    for lines in [
+        format!("{term}property_value: X:p \"two words\"\n"),
+        format!("{term}property_value: X:p \"two words\n"),
+        format!("{term}property_value: X:p \" closed\"\n"),
+        format!("{term}property_value: X:p \"http://e.org/a b\"\n"),
+        format!("{term}property_value: X:p a\\ b\n"),
+        format!("{term}property_value: \"p q\" \"closed\" xsd:string\n"),
+        format!("{term}is_a: a\\ b\n"),
+        format!("{term}relationship: p\\ q X:2\n"),
+        format!("{term}alt_id: a\\ b\n"),
+        format!("{term}\n[Typedef]\nid: r\nproperty_value: X:p \"two words\"\n"),
+        "property_value: X:p \"two words\"\n".to_string(),
+        "\n[Term]\nid: a\\ b\n".to_string(),
+    ] {
+        let error = format!("{:#}", read_lines(&lines).err().unwrap_or_else(|| panic!("read {lines:?}")));
+        assert!(error.contains("spaces not allowed: '"), "{lines:?}: {error}");
+    }
 }

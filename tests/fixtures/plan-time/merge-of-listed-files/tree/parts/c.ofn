@@ -1,0 +1,6 @@
+Prefix(:=<http://example.org/c#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/c.owl>
+Declaration(Class(:Cc))
+AnnotationAssertion(rdfs:label :Cc "c")
+)

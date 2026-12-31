@@ -1,0 +1,36 @@
+@prefix :      <http://example.org/> .
+@prefix owl:   <http://www.w3.org/2002/07/owl#> .
+
+:terms.owl  a   owl:Ontology ;
+        <http://www.w3.org/2000/01/rdf-schema#comment>
+                "An ontology." .
+
+:Leaf   a       owl:Class ;
+        <http://www.w3.org/2000/01/rdf-schema#comment>
+                "A \"flat\" organ." ;
+        <http://www.w3.org/2000/01/rdf-schema#label>
+                "leaf"@en ;
+        <http://www.w3.org/2000/01/rdf-schema#seeAlso>
+                5 ;
+        <http://www.w3.org/2000/01/rdf-schema#subClassOf>
+                :Organ ;
+        <http://www.w3.org/2000/01/rdf-schema#subClassOf>
+                [ a                   owl:Restriction ;
+                  owl:onProperty      :partOf ;
+                  owl:someValuesFrom  [ a                   owl:Class ;
+                                        owl:intersectionOf  [ a       <http://www.w3.org/1999/02/22-rdf-syntax-ns#List> ;
+                                                              <http://www.w3.org/1999/02/22-rdf-syntax-ns#first>
+                                                                      :Plant ;
+                                                              <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest>
+                                                                      [ a       <http://www.w3.org/1999/02/22-rdf-syntax-ns#List> ;
+                                                                        <http://www.w3.org/1999/02/22-rdf-syntax-ns#first>
+                                                                                [ a                   owl:Restriction ;
+                                                                                  owl:onProperty      :adjacentTo ;
+                                                                                  owl:someValuesFrom  :Organ
+                                                                                ] ;
+                                                                        <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest>
+                                                                                ()
+                                                                      ]
+                                                            ]
+                                      ]
+                ] .

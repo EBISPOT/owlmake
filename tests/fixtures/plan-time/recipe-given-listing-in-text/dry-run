@@ -1,0 +1,13 @@
+exit 0
+make said TSV="data/a.tsv data/b.tsv"
+echo "needs data/a.tsv data/b.tsv" >> said.txt
+echo 'files <data/a.tsv data/b.tsv>, named a b' >> said.txt
+make looped GIVEN="data/a.tsv data/b.tsv"
+for FILE in data/a.tsv data/b.tsv ; do echo "loop $FILE" >> said.txt ; done
+cat data/a.tsv data/b.tsv >> said.txt
+make passed-on TSV="data/a.tsv data/b.tsv"
+make said TSV="data/a.tsv data/b.tsv"
+echo "needs data/a.tsv data/b.tsv" >> said.txt
+echo 'files <data/a.tsv data/b.tsv>, named a b' >> said.txt
+echo "passed on data/a.tsv data/b.tsv" >> said.txt
+cat said.txt > out.txt

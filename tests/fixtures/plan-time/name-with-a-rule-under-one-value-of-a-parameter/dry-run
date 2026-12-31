@@ -1,0 +1,2 @@
+exit 0
+cat f.a > f.g

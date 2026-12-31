@@ -1,0 +1,2 @@
+ab=5% :: ahead of the `%` of a `patsubst`
+env ab=5% :: ahead of the `%` of a `patsubst`

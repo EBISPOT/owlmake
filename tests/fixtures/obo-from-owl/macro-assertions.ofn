@@ -1,0 +1,12 @@
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Ontology(<http://purl.obolibrary.org/obo/x.owl>
+Declaration(ObjectProperty(obo:X_1))
+Declaration(ObjectProperty(obo:X_2))
+AnnotationAssertion(obo:IAO_0000425 obo:X_1 "Class: ?X DisjointWith: <http://purl.obolibrary.org/obo/RO_0002104> some ?Y and <http://purl.obolibrary.org/obo/x#p>")
+AnnotationAssertion(obo:IAO_0000424 obo:X_2 "?X DisjointWith: <http://purl.obolibrary.org/obo/RO_0002104> some ?Y and <http://purl.obolibrary.org/obo/x#p>")
+Declaration(ObjectProperty(obo:X_3))
+AnnotationAssertion(Annotation(rdfs:comment "c") Annotation(oio:hasDbXref "Y:1") obo:IAO_0000425 obo:X_3 "a")
+AnnotationAssertion(Annotation(rdfs:comment "c") Annotation(oio:hasDbXref "Y:1") Annotation(oio:hasSynonymType "st") obo:IAO_0000424 obo:X_3 "e")
+)

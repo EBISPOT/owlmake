@@ -1,0 +1,4 @@
+in, later
+stamped
+from src: a src, later
+from mid: b mid

@@ -1,0 +1,12 @@
+Makefile
+all
+in.txt
+inner.txt
+kept.txt
+one.seen
+one.txt
+other.txt
+out.txt
+own.txt
+sub/deep.txt
+sums.txt

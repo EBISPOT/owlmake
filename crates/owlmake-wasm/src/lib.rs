@@ -238,10 +238,11 @@ impl Ontology {
         api::diff(&self.model, &other.model)
     }
 
-    /// Ontology metrics as tab-separated `metric\tvalue` rows with a header.
+    /// Ontology metrics as a tab-separated table: a header, and a row of
+    /// `metric`, `metric_value` and `metric_type` for each.
     #[wasm_bindgen(js_name = measure)]
-    pub fn measure(&self) -> String {
-        api::measure(&self.model)
+    pub fn measure(&self) -> Result<String, JsError> {
+        api::measure(&self.model).map_err(js_err)
     }
 
     /// Run a SPARQL SELECT/ASK query over the ontology, returning the result
@@ -348,7 +349,7 @@ impl MappingSet {
             "tsv" | "sssom" => sssom_io::read_table(text, '\t', None),
             "csv" => sssom_io::read_table(text, ',', None),
             "json" => sssom_io::read_json(text),
-            "obographs" => sssom_io::parse_obographs_json(text, None),
+            "obographs" => sssom_io::parse_obographs_json(text, None, &[]),
             "alignment" | "xml" => sssom_io::parse_alignment_xml(text),
             other => return Err(JsError::new(&format!("unknown sssom input format: {other}"))),
         }
@@ -364,8 +365,8 @@ impl MappingSet {
             "tsv" | "sssom" => sssom_io::write_table(&self.inner, '\t', false, false),
             "csv" => sssom_io::write_table(&self.inner, ',', false, false),
             "json" => sssom_io::to_json(&self.inner, false),
-            "ttl" | "turtle" => sssom_io::to_turtle(&self.inner, false),
-            "owl" => sssom_io::to_turtle(&self.inner, true),
+            "ttl" | "turtle" => owlmake::sssom::turtle::to_turtle(&self.inner, false),
+            "owl" => owlmake::sssom::turtle::to_turtle(&self.inner, true),
             other => return Err(JsError::new(&format!("unknown sssom output format: {other}"))),
         }
         .map_err(js_err)

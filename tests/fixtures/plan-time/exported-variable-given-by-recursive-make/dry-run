@@ -1,0 +1,8 @@
+exit 0
+echo a.txt > a.txt
+make inner.txt SET=b
+echo b.txt > b.txt
+echo "inner $GREETING" > inner.txt
+cat b.txt >> inner.txt
+echo "$GREETING" > out.txt
+cat inner.txt >> out.txt

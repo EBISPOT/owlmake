@@ -1,0 +1,13 @@
+Prefix(:=<http://example.org/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/annotated-chains>
+Declaration(ObjectProperty(:p))
+Declaration(ObjectProperty(:q))
+Declaration(ObjectProperty(:r))
+Declaration(ObjectProperty(:s))
+Declaration(ObjectProperty(:t))
+SubObjectPropertyOf(Annotation(rdfs:comment "r from p and q") ObjectPropertyChain(:p :q) :r)
+SubObjectPropertyOf(Annotation(rdfs:comment "s, first") ObjectPropertyChain(:p :q :p) :s)
+SubObjectPropertyOf(Annotation(rdfs:comment "s, second") ObjectPropertyChain(:p :q :p) :s)
+SubObjectPropertyOf(ObjectPropertyChain(:q :p) :t)
+)

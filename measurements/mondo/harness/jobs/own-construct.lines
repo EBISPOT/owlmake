@@ -1,0 +1,3 @@
+make construct-query-construct-disorders-conformsTo-location-label
+! make construct-merge-query-construct-disorders-conformsTo-location-label
+! make construct-unmerge-query-construct-disorders-conformsTo-location-label

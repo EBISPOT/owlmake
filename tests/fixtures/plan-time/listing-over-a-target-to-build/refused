@@ -1,2 +1,0 @@
-a pattern over files its own build makes
-`gen/*.txt` would name `gen/made.txt`, a target that is not built yet

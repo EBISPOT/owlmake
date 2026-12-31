@@ -1,0 +1,5 @@
+exit 0
+cat iri_dependencies/hp_terms.txt iri_dependencies/relations.txt | sort | uniq > imports/hp_terms.txt
+robot extract -i mirror/hp.owl -T imports/hp_terms.txt --method BOT -o imports/hp_import.owl
+grep -o 'HP_[0-9]*' imports/hp_import.owl | sort -u > hp-classes.txt
+rm imports/hp_import.owl

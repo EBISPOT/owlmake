@@ -1,0 +1,1 @@
+X=bad :: exit 2 :: Makefile:9: *** X is bad.  Stop.

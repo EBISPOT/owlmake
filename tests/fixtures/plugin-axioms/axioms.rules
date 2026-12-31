@@ -1,0 +1,79 @@
+prefix EX: <http://x.org/EX_>
+prefix XA: <http://x.org/XA_>
+prefix xsd: <http://www.w3.org/2001/XMLSchema#>
+
+# Entities the ontology does not have.
+declare(EX:77, <http://x.org/EX_76>);
+declare(EX:78, /type="object_property");
+declare(EX:79, /type="data_property");
+declare(EX:80, /type="datatype");
+set_var("PART", EX:part_of);
+set_var("WORDS", "of \"two\" words");
+
+# What stands between the two sides of an axiom: in any letters, with a colon or not.
+predicate==* -> create_axiom("%subject_id SubClassOf: %object_id");
+predicate==* -> create_axiom("%object_id subclassof: EX:2");
+predicate==* -> create_axiom("%object_id SUBCLASSOF EX:3");
+predicate==* -> create_axiom("%object_id EquivalentTo: %subject_id");
+predicate==* -> create_axiom("%object_id equivalentto EX:2");
+predicate==* -> create_axiom("%object_id DisjointWith: %subject_id");
+predicate==* -> create_axiom("%object_id and (EX:part_of some EX:2) SubClassOf: %subject_id");
+predicate==* -> create_axiom("(EX:part_of some EX:2) DisjointWith: %subject_id");
+predicate==* -> create_axiom("EX:part_of some EX:2 SubClassOf: %subject_id");
+predicate==* -> create_axiom("EX:d some xsd:integer SubClassOf: %subject_id");
+predicate==* -> create_axiom("{EX:bob} SubClassOf: %subject_id");
+
+# Axioms about properties and individuals.
+predicate==* -> create_axiom("EX:part_of SubPropertyOf: EX:78");
+predicate==* -> create_axiom("EX:part_of SubPropertyOf: inverse EX:q");
+predicate==* -> create_axiom("EX:part_of o EX:q o EX:q SubPropertyOf: EX:q");
+predicate==* -> create_axiom("EX:q EquivalentTo: EX:part_of");
+predicate==* -> create_axiom("EX:q DisjointWith: EX:part_of");
+predicate==* -> create_axiom("EX:q InverseOf: EX:part_of");
+predicate==* -> create_axiom("EX:part_of Domain: EX:2");
+predicate==* -> create_axiom("EX:part_of Range: EX:2 or EX:3");
+predicate==* -> create_axiom("Transitive EX:part_of");
+predicate==* -> create_axiom("Functional EX:part_of");
+predicate==* -> create_axiom("InverseFunctional EX:part_of");
+predicate==* -> create_axiom("symmetric EX:part_of");
+predicate==* -> create_axiom("Asymmetric EX:part_of");
+predicate==* -> create_axiom("Reflexive EX:part_of");
+predicate==* -> create_axiom("IRREFLEXIVE EX:part_of");
+predicate==* -> create_axiom("Functional EX:d");
+predicate==* -> create_axiom("EX:e SubPropertyOf: EX:d");
+predicate==* -> create_axiom("EX:e EquivalentTo: EX:d");
+predicate==* -> create_axiom("EX:e DisjointWith: EX:d");
+predicate==* -> create_axiom("EX:d Domain: EX:2");
+predicate==* -> create_axiom("EX:d Range: xsd:integer[>= 5, < 10]");
+predicate==* -> create_axiom("EX:bob Type: EX:2 and EX:3");
+
+# How an entity is named.
+predicate==* -> create_axiom("%{subject_id} SubClassOf: EX:3");
+predicate==* -> create_axiom("<%{subject_id}> SubClassOf: <http://x.org/EX_a*b>");
+predicate==* -> create_axiom("%subject_id SubClassOf: EX:o'neil");
+predicate==* -> create_axiom('%object_id SubClassOf: EX:o\'neil');
+predicate==* -> create_axiom("%subject_id SubClassOf: EX:77 and EX:76 * a comment");
+predicate==* -> create_axiom("%subject_id SubClassOf: %PART some EX:77 # a comment");
+predicate==* -> create_axiom("%subject_id SubClassOf: %{PART} only EX:77");
+
+# Class expressions.
+predicate==* -> create_axiom("%subject_id SubClassOf: %object_id that EX:part_of some EX:2");
+predicate==* -> create_axiom("%subject_id SubClassOf: inverse (EX:part_of) some %object_id");
+predicate==* -> create_axiom("%subject_id SubClassOf: EX:part_of onlysome [EX:2, %object_id]");
+predicate==* -> create_axiom("%subject_id SubClassOf: EX:part_of onlysome EX:2");
+predicate==* -> create_axiom("%subject_id SubClassOf: EX:part_of Self");
+predicate==* -> create_axiom("%subject_id SubClassOf: EX:q some Self");
+predicate==* -> create_axiom("%subject_id SubClassOf: EX:part_of exactly 1");
+predicate==* -> create_axiom("%subject_id SubClassOf: EX:79 some EX:80");
+predicate==* -> create_axiom("%subject_id SubClassOf: EX:d value \"it's\"@en");
+predicate==* -> create_axiom("%subject_id SubClassOf: EX:d value 5");
+predicate==* -> create_axiom("%subject_id SubClassOf: EX:d some {\"a\", \"b\"}");
+
+# What annotates an axiom, and the text of an annotation.
+predicate==* -> create_axiom("EX:2 SubClassOf: %object_id", /annots="mapping_justification,author_id,confidence,see_also,mapping_tool,mapping_provider,mapping_date,subject_type");
+predicate==* -> create_axiom("EX:3 SubClassOf: %object_id", /annots="metadata,-comment");
+predicate==* -> create_axiom("EX:77 SubClassOf: %object_id", /annots="metadata", /annots_uris="direct");
+predicate==* -> create_axiom("EX:76 SubClassOf: %object_id", /annots="mapping, confidence, nothing");
+predicate==* -> annotate(%{subject_id}, EX:note, "%{object_id|short} say \"yes\", 'no' \\ ", /annots="mapping_justification,author_id");
+predicate==* -> annotate(%{subject_id}, EX:note, 'text %{WORDS}, # and more; ', /annots="author_id", /annots_uris="direct");
+predicate==* -> annotate(<http://x.org/EX_3>, <http://x.org/EX_note>, "%PART %{PART} %{mapping_tool}");

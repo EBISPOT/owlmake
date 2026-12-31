@@ -1,0 +1,858 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/root.owl#"
+     xml:base="http://example.org/root.owl"
+     xmlns:x="http://example.org/x#"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/root.owl">
+        <owl:imports rdf:resource="http://example.org/imp.owl"/>
+    </owl:Ontology>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotation properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/x#anno61 -->
+
+    <rdf:Description rdf:about="http://example.org/x#anno61">
+        <rdfs:subPropertyOf rdf:resource="http://example.org/x#anno62"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#anno61"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subPropertyOf"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#anno62"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#anno63 -->
+
+    <rdf:Description rdf:about="http://example.org/x#anno63">
+        <rdfs:domain rdf:resource="http://example.org/x#clas64"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#anno63"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#domain"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#clas64"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#anno65 -->
+
+    <rdf:Description rdf:about="http://example.org/x#anno65">
+        <rdfs:range rdf:resource="http://example.org/x#clas66"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#anno65"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#range"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#clas66"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Datatypes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/x#data58 -->
+
+    <rdf:Description rdf:about="http://example.org/x#data58">
+        <owl:equivalentClass rdf:nodeID="genid4"/>
+    </rdf:Description>
+    <rdfs:Datatype rdf:nodeID="genid4">
+        <owl:oneOf>
+            <rdf:Description>
+                <rdf:type rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#List"/>
+                <rdf:first>a</rdf:first>
+                <rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/>
+            </rdf:Description>
+        </owl:oneOf>
+    </rdfs:Datatype>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#data58"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:nodeID="genid4"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#data59 -->
+
+    <rdf:Description rdf:about="http://example.org/x#data59">
+        <owl:equivalentClass rdf:resource="http://example.org/x#data60"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#data59"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#data60"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/x#obje15 -->
+
+    <rdf:Description rdf:about="http://example.org/x#obje15">
+        <rdfs:subPropertyOf rdf:resource="http://example.org/x#obje16"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#obje15"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subPropertyOf"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#obje16"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#obje19 -->
+
+    <rdf:Description rdf:about="http://example.org/x#obje19">
+        <owl:propertyChainAxiom rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://example.org/x#obje17"/>
+            <rdf:Description rdf:about="http://example.org/x#obje18"/>
+        </owl:propertyChainAxiom>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#obje19"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#propertyChainAxiom"/>
+        <owl:annotatedTarget rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://example.org/x#obje17"/>
+            <rdf:Description rdf:about="http://example.org/x#obje18"/>
+        </owl:annotatedTarget>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#obje20 -->
+
+    <rdf:Description rdf:about="http://example.org/x#obje20">
+        <owl:equivalentProperty rdf:resource="http://example.org/x#obje21"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#obje20"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#obje21"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#obje22 -->
+
+    <rdf:Description rdf:about="http://example.org/x#obje22">
+        <owl:propertyDisjointWith rdf:resource="http://example.org/x#obje23"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#obje22"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#propertyDisjointWith"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#obje23"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#obje27 -->
+
+    <rdf:Description rdf:about="http://example.org/x#obje27">
+        <owl:inverseOf rdf:resource="http://example.org/x#obje28"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#obje27"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#inverseOf"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#obje28"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#obje29 -->
+
+    <rdf:Description rdf:about="http://example.org/x#obje29">
+        <rdfs:domain rdf:resource="http://example.org/x#clas30"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#obje29"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#domain"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#clas30"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#obje31 -->
+
+    <rdf:Description rdf:about="http://example.org/x#obje31">
+        <rdfs:range rdf:resource="http://example.org/x#clas32"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#obje31"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#range"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#clas32"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#obje33 -->
+
+    <rdf:Description rdf:about="http://example.org/x#obje33">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#obje33"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#obje34 -->
+
+    <rdf:Description rdf:about="http://example.org/x#obje34">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#InverseFunctionalProperty"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#obje34"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:resource="http://www.w3.org/2002/07/owl#InverseFunctionalProperty"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#obje35 -->
+
+    <rdf:Description rdf:about="http://example.org/x#obje35">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#ReflexiveProperty"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#obje35"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:resource="http://www.w3.org/2002/07/owl#ReflexiveProperty"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#obje36 -->
+
+    <rdf:Description rdf:about="http://example.org/x#obje36">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#IrreflexiveProperty"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#obje36"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:resource="http://www.w3.org/2002/07/owl#IrreflexiveProperty"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#obje37 -->
+
+    <rdf:Description rdf:about="http://example.org/x#obje37">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#SymmetricProperty"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#obje37"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:resource="http://www.w3.org/2002/07/owl#SymmetricProperty"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#obje38 -->
+
+    <rdf:Description rdf:about="http://example.org/x#obje38">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AsymmetricProperty"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#obje38"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:resource="http://www.w3.org/2002/07/owl#AsymmetricProperty"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#obje39 -->
+
+    <rdf:Description rdf:about="http://example.org/x#obje39">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#TransitiveProperty"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#obje39"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:resource="http://www.w3.org/2002/07/owl#TransitiveProperty"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#obje40 -->
+
+    <rdf:Description rdf:about="http://example.org/x#obje40"/>
+    <owl:Axiom>
+        <owl:annotatedSource>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/x#obje40"/>
+                <rdfs:subPropertyOf rdf:resource="http://example.org/x#obje41"/>
+            </rdf:Description>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subPropertyOf"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#obje41"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#obje42 -->
+
+    <rdf:Description rdf:about="http://example.org/x#obje42">
+        <rdfs:subPropertyOf rdf:nodeID="genid26"/>
+    </rdf:Description>
+    <rdf:Description rdf:nodeID="genid26">
+        <owl:inverseOf rdf:resource="http://example.org/x#obje43"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#obje42"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subPropertyOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid26"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Data properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/x#data44 -->
+
+    <rdf:Description rdf:about="http://example.org/x#data44">
+        <rdfs:subPropertyOf rdf:resource="http://example.org/x#data45"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#data44"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subPropertyOf"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#data45"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#data46 -->
+
+    <rdf:Description rdf:about="http://example.org/x#data46">
+        <owl:equivalentProperty rdf:resource="http://example.org/x#data47"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#data46"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#data47"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#data48 -->
+
+    <rdf:Description rdf:about="http://example.org/x#data48">
+        <owl:propertyDisjointWith rdf:resource="http://example.org/x#data49"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#data48"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#propertyDisjointWith"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#data49"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#data53 -->
+
+    <rdf:Description rdf:about="http://example.org/x#data53">
+        <rdfs:domain rdf:resource="http://example.org/x#clas54"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#data53"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#domain"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#clas54"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#data55 -->
+
+    <rdf:Description rdf:about="http://example.org/x#data55">
+        <rdfs:range rdf:resource="http://example.org/x#data56"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#data55"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#range"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#data56"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#data57 -->
+
+    <rdf:Description rdf:about="http://example.org/x#data57">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#data57"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/x#clas01 -->
+
+    <rdf:Description rdf:about="http://example.org/x#clas01">
+        <rdfs:subClassOf rdf:resource="http://example.org/x#clas02"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#clas01"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#clas02"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#clas03 -->
+
+    <rdf:Description rdf:about="http://example.org/x#clas03">
+        <owl:equivalentClass rdf:resource="http://example.org/x#clas04"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#clas03"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#clas04"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#clas05 -->
+
+    <rdf:Description rdf:about="http://example.org/x#clas05">
+        <owl:disjointWith rdf:resource="http://example.org/x#clas06"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#clas05"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#disjointWith"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#clas06"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#clas10 -->
+
+    <rdf:Description rdf:about="http://example.org/x#clas10">
+        <owl:disjointUnionOf rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://example.org/x#clas11"/>
+            <rdf:Description rdf:about="http://example.org/x#clas12"/>
+        </owl:disjointUnionOf>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#clas10"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#disjointUnionOf"/>
+        <owl:annotatedTarget rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://example.org/x#clas11"/>
+            <rdf:Description rdf:about="http://example.org/x#clas12"/>
+        </owl:annotatedTarget>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#clas13 -->
+
+    <rdf:Description rdf:about="http://example.org/x#clas13">
+        <owl:hasKey rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://example.org/x#obje14"/>
+        </owl:hasKey>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#clas13"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#hasKey"/>
+        <owl:annotatedTarget rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://example.org/x#obje14"/>
+        </owl:annotatedTarget>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Individuals
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/x#name68 -->
+
+    <rdf:Description rdf:about="http://example.org/x#name68">
+        <rdf:type rdf:resource="http://example.org/x#clas67"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#name68"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#clas67"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#name70 -->
+
+    <rdf:Description rdf:about="http://example.org/x#name70">
+        <rdf:type rdf:nodeID="genid43"/>
+    </rdf:Description>
+    <owl:Class rdf:nodeID="genid43">
+        <owl:complementOf rdf:resource="http://example.org/x#clas69"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#name70"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:nodeID="genid43"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#name72 -->
+
+    <rdf:Description rdf:about="http://example.org/x#name72">
+        <x:obje71 rdf:resource="http://example.org/x#name73"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#name72"/>
+        <owl:annotatedProperty rdf:resource="http://example.org/x#obje71"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#name73"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#name75 -->
+
+    <rdf:Description rdf:about="http://example.org/x#name75">
+        <x:data74>v</x:data74>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#name75"/>
+        <owl:annotatedProperty rdf:resource="http://example.org/x#data74"/>
+        <owl:annotatedTarget>v</owl:annotatedTarget>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#name77 -->
+
+    <rdf:Description rdf:about="http://example.org/x#name77"/>
+    <rdf:Description>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NegativePropertyAssertion"/>
+        <owl:sourceIndividual rdf:resource="http://example.org/x#name77"/>
+        <owl:assertionProperty rdf:resource="http://example.org/x#obje76"/>
+        <owl:targetIndividual rdf:resource="http://example.org/x#name78"/>
+        <rdfs:comment>c</rdfs:comment>
+    </rdf:Description>
+    
+
+
+    <!-- http://example.org/x#name80 -->
+
+    <rdf:Description rdf:about="http://example.org/x#name80"/>
+    <rdf:Description>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NegativePropertyAssertion"/>
+        <owl:sourceIndividual rdf:resource="http://example.org/x#name80"/>
+        <owl:assertionProperty rdf:resource="http://example.org/x#data79"/>
+        <owl:targetValue>v</owl:targetValue>
+        <rdfs:comment>c</rdfs:comment>
+    </rdf:Description>
+    
+
+
+    <!-- http://example.org/x#name81 -->
+
+    <rdf:Description rdf:about="http://example.org/x#name81">
+        <owl:sameAs rdf:resource="http://example.org/x#name82"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#name81"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#name82"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#name82 -->
+
+    <rdf:Description rdf:about="http://example.org/x#name82"/>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#name81"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#name82"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#name83 -->
+
+    <rdf:Description rdf:about="http://example.org/x#name83">
+        <owl:sameAs rdf:resource="http://example.org/x#name84"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#name83"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#name84"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#name84"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#name85"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#name84 -->
+
+    <rdf:Description rdf:about="http://example.org/x#name84">
+        <owl:sameAs rdf:resource="http://example.org/x#name85"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#name83"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#name84"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#name84"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#name85"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#name85 -->
+
+    <rdf:Description rdf:about="http://example.org/x#name85"/>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#name83"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#name84"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#name84"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#name85"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#name86 -->
+
+    <rdf:Description rdf:about="http://example.org/x#name86">
+        <owl:differentFrom rdf:resource="http://example.org/x#name87"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#name86"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#differentFrom"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#name87"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotations
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    <rdf:Description rdf:about="http://example.org/x#anno98">
+        <x:anno97>n</x:anno97>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#anno98"/>
+        <owl:annotatedProperty rdf:resource="http://example.org/x#anno97"/>
+        <owl:annotatedTarget>n</owl:annotatedTarget>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    <rdf:Description rdf:about="http://example.org/x#clas92">
+        <x:anno91>n</x:anno91>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#clas92"/>
+        <owl:annotatedProperty rdf:resource="http://example.org/x#anno91"/>
+        <owl:annotatedTarget>n</owl:annotatedTarget>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    <rdf:Description rdf:about="http://example.org/x#data100">
+        <x:anno99>n</x:anno99>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#data100"/>
+        <owl:annotatedProperty rdf:resource="http://example.org/x#anno99"/>
+        <owl:annotatedTarget>n</owl:annotatedTarget>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    <rdf:Description rdf:about="http://example.org/x#data96">
+        <x:anno95>n</x:anno95>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#data96"/>
+        <owl:annotatedProperty rdf:resource="http://example.org/x#anno95"/>
+        <owl:annotatedTarget>n</owl:annotatedTarget>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    <rdf:Description rdf:about="http://example.org/x#name102">
+        <x:anno101>n</x:anno101>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#name102"/>
+        <owl:annotatedProperty rdf:resource="http://example.org/x#anno101"/>
+        <owl:annotatedTarget>n</owl:annotatedTarget>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    <rdf:Description rdf:about="http://example.org/x#obje94">
+        <x:anno93>n</x:anno93>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#obje94"/>
+        <owl:annotatedProperty rdf:resource="http://example.org/x#anno93"/>
+        <owl:annotatedTarget>n</owl:annotatedTarget>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // General axioms
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    <rdf:Description>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDisjointClasses"/>
+        <owl:members rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://example.org/x#clas07"/>
+            <rdf:Description rdf:about="http://example.org/x#clas08"/>
+            <rdf:Description rdf:about="http://example.org/x#clas09"/>
+        </owl:members>
+        <rdfs:comment>c</rdfs:comment>
+    </rdf:Description>
+    <rdf:Description>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDifferent"/>
+        <owl:distinctMembers rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://example.org/x#name88"/>
+            <rdf:Description rdf:about="http://example.org/x#name89"/>
+            <rdf:Description rdf:about="http://example.org/x#name90"/>
+        </owl:distinctMembers>
+        <rdfs:comment>c</rdfs:comment>
+    </rdf:Description>
+    <rdf:Description>
+        <rdfs:comment>c</rdfs:comment>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDisjointProperties"/>
+        <owl:members rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://example.org/x#obje24"/>
+            <rdf:Description rdf:about="http://example.org/x#obje25"/>
+            <rdf:Description rdf:about="http://example.org/x#obje26"/>
+        </owl:members>
+    </rdf:Description>
+    <rdf:Description>
+        <rdfs:comment>c</rdfs:comment>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDisjointProperties"/>
+        <owl:members rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://example.org/x#data50"/>
+            <rdf:Description rdf:about="http://example.org/x#data51"/>
+            <rdf:Description rdf:about="http://example.org/x#data52"/>
+        </owl:members>
+    </rdf:Description>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

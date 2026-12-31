@@ -1,0 +1,212 @@
+@prefix : <http://example.org/o#> .
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xml: <http://www.w3.org/XML/1998/namespace> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix swrl: <http://www.w3.org/2003/11/swrl#> .
+@prefix swrlb: <http://www.w3.org/2003/11/swrlb#> .
+@base <http://example.org/o> .
+
+<http://example.org/o> rdf:type owl:Ontology .
+
+#################################################################
+#    Object Properties
+#################################################################
+
+###  http://example.org/p
+ex:p rdf:type owl:ObjectProperty .
+
+
+#################################################################
+#    Data properties
+#################################################################
+
+###  http://example.org/d
+ex:d rdf:type owl:DatatypeProperty .
+
+
+#################################################################
+#    Classes
+#################################################################
+
+###  http://example.org/A
+ex:A rdf:type owl:Class .
+
+
+###  http://example.org/B
+ex:B rdf:type owl:Class .
+
+
+###  http://example.org/C
+ex:C rdf:type owl:Class .
+
+
+#################################################################
+#    Individuals
+#################################################################
+
+###  http://example.org/i
+ex:i rdf:type owl:NamedIndividual .
+
+
+#################################################################
+#    Annotations
+#################################################################
+
+ex:atom rdfs:label "an atom" .
+
+
+#################################################################
+#    Rules
+#################################################################
+
+<urn:x> rdf:type swrl:Variable .
+
+<urn:y> rdf:type swrl:Variable .
+
+<urn:z> rdf:type swrl:Variable .
+
+ex:v rdf:type swrl:Variable .
+
+[ rdfs:label "named atom" ;
+   rdf:type swrl:Imp ;
+   swrl:body [ rdf:type swrl:AtomList ;
+               rdf:first [ rdf:type swrl:ClassAtom ;
+                           swrl:classPredicate ex:A ;
+                           swrl:argument1 <urn:x>
+                         ] ;
+               rdf:rest rdf:nil
+             ] ;
+   swrl:head [ rdf:type swrl:AtomList ;
+               rdf:first [ rdf:type swrl:ClassAtom ;
+                           swrl:classPredicate ex:B ;
+                           swrl:argument1 <urn:x>
+                         ] ;
+               rdf:rest rdf:nil
+             ]
+ ] .
+
+[ rdfs:label "shared list again" ;
+   rdf:type swrl:Imp ;
+   swrl:body [ rdf:type swrl:AtomList ;
+               rdf:first [ rdf:type swrl:ClassAtom ;
+                           swrl:classPredicate [ rdf:type owl:Restriction ;
+                                                 owl:onProperty ex:p ;
+                                                 owl:someValuesFrom ex:B
+                                               ] ;
+                           swrl:argument1 <urn:x>
+                         ] ;
+               rdf:rest [ rdf:type swrl:AtomList ;
+                          rdf:first [ rdf:type swrl:IndividualPropertyAtom ;
+                                      swrl:propertyPredicate [ owl:inverseOf ex:p
+                                                             ] ;
+                                      swrl:argument1 <urn:x> ;
+                                      swrl:argument2 <urn:y>
+                                    ] ;
+                          rdf:rest rdf:nil
+                        ]
+             ] ;
+   swrl:head [ rdf:type swrl:AtomList ;
+               rdf:first [ rdf:type swrl:ClassAtom ;
+                           swrl:classPredicate ex:C ;
+                           swrl:argument1 <urn:x>
+                         ] ;
+               rdf:rest rdf:nil
+             ]
+ ] .
+
+[ rdfs:label "untyped variable" ;
+   rdf:type swrl:Imp ;
+   swrl:body [ rdf:type swrl:AtomList ;
+               rdf:first [ rdf:type swrl:DatavaluedPropertyAtom ;
+                           swrl:propertyPredicate ex:d ;
+                           swrl:argument1 ex:i ;
+                           swrl:argument2 <urn:z>
+                         ] ;
+               rdf:rest [ rdf:type swrl:AtomList ;
+                          rdf:first [ rdf:type swrl:DataRangeAtom ;
+                                      swrl:dataRange [ rdf:type rdfs:Datatype ;
+                                                       owl:oneOf [ rdf:type rdf:List ;
+                                                                   rdf:first 1 ;
+                                                                   rdf:rest [ rdf:type rdf:List ;
+                                                                              rdf:first 2 ;
+                                                                              rdf:rest rdf:nil
+                                                                            ]
+                                                                 ]
+                                                     ] ;
+                                      swrl:argument1 <urn:z>
+                                    ] ;
+                          rdf:rest rdf:nil
+                        ]
+             ] ;
+   swrl:head [ rdf:type swrl:AtomList ;
+               rdf:first [ rdf:type swrl:DifferentIndividualsAtom ;
+                           swrl:argument1 <urn:x> ;
+                           swrl:argument2 <urn:y>
+                         ] ;
+               rdf:rest rdf:nil
+             ]
+ ] .
+
+[ rdfs:label "built-ins" ;
+   rdf:type swrl:Imp ;
+   swrl:body [ rdf:type swrl:AtomList ;
+               rdf:first [ rdf:type swrl:BuiltinAtom ;
+                           swrl:builtin swrlb:add ;
+                           swrl:arguments rdf:nil
+                         ] ;
+               rdf:rest [ rdf:type swrl:AtomList ;
+                          rdf:first [ rdf:type swrl:BuiltinAtom ;
+                                      swrl:builtin swrlb:lessThan ;
+                                      swrl:arguments [ rdf:type rdf:List ;
+                                                       rdf:first ex:v ;
+                                                       rdf:rest [ rdf:type rdf:List ;
+                                                                  rdf:first 5 ;
+                                                                  rdf:rest rdf:nil
+                                                                ]
+                                                     ]
+                                    ] ;
+                          rdf:rest rdf:nil
+                        ]
+             ] ;
+   swrl:head [ rdf:type swrl:AtomList ;
+               rdf:first [ rdf:type swrl:SameIndividualAtom ;
+                           swrl:argument1 <urn:x> ;
+                           swrl:argument2 ex:i
+                         ] ;
+               rdf:rest rdf:nil
+             ]
+ ] .
+
+[ rdfs:label "shared list" ;
+   rdf:type swrl:Imp ;
+   swrl:body [ rdf:type swrl:AtomList ;
+               rdf:first [ rdf:type swrl:ClassAtom ;
+                           swrl:classPredicate [ rdf:type owl:Restriction ;
+                                                 owl:onProperty ex:p ;
+                                                 owl:someValuesFrom ex:B
+                                               ] ;
+                           swrl:argument1 <urn:x>
+                         ] ;
+               rdf:rest [ rdf:type swrl:AtomList ;
+                          rdf:first [ rdf:type swrl:IndividualPropertyAtom ;
+                                      swrl:propertyPredicate [ owl:inverseOf ex:p
+                                                             ] ;
+                                      swrl:argument1 <urn:x> ;
+                                      swrl:argument2 <urn:y>
+                                    ] ;
+                          rdf:rest rdf:nil
+                        ]
+             ] ;
+   swrl:head [ rdf:type swrl:AtomList ;
+               rdf:first [ rdf:type swrl:ClassAtom ;
+                           swrl:classPredicate ex:B ;
+                           swrl:argument1 <urn:x>
+                         ] ;
+               rdf:rest rdf:nil
+             ]
+ ] .
+
+###  Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi

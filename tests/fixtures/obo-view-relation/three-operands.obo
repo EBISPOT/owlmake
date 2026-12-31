@@ -1,0 +1,42 @@
+format-version: 1.2
+ontology: t
+logical-definition-view-relation: has_part
+owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nOntology(\nEquivalentClasses(<http://purl.obolibrary.org/obo/X_5> ObjectIntersectionOf(<http://purl.obolibrary.org/obo/X_2> <http://purl.obolibrary.org/obo/X_8> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/R_1> ObjectIntersectionOf(<http://purl.obolibrary.org/obo/X_3> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/R_1> <http://purl.obolibrary.org/obo/X_4>)))))\n)
+
+[Term]
+id: X:1
+name: one
+intersection_of: X:2
+intersection_of: R:1 X:3
+
+[Term]
+id: X:2
+
+[Term]
+id: X:3
+
+[Term]
+id: X:4
+union_of: X:2
+union_of: X:3
+
+[Term]
+id: X:5
+
+[Term]
+id: X:6
+equivalent_to: X:7
+
+[Term]
+id: X:7
+
+[Term]
+id: X:8
+is_a: X:2
+
+[Typedef]
+id: R:1
+
+[Typedef]
+id: has_part
+xref: BFO:0000051

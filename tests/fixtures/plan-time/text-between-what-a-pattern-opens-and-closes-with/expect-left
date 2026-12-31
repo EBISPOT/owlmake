@@ -1,0 +1,11 @@
+Makefile
+made/de.txt
+made/fr.txt
+made/nl.txt
+made/zh.old.txt
+out.txt
+tables/hp-de.babelon.tsv
+tables/hp-fr.babelon.tsv
+tables/hp-nl.babelon.tsv
+tables/hp-notes.tsv
+tables/hp-zh.old.babelon.tsv

@@ -1,0 +1,46 @@
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://xmlns.com/foaf/0.1/Person>))
+Declaration(ObjectProperty(<http://xmlns.com/foaf/0.1/knows>))
+Declaration(NamedIndividual(<https://orcid.org/0000-0000-0000-0001>))
+Declaration(NamedIndividual(<https://orcid.org/0000-0000-0000-0002>))
+Declaration(NamedIndividual(<https://orcid.org/0000-0000-0000-0003>))
+Declaration(NamedIndividual(<https://orcid.org/0000-0000-0000-0005>))
+Declaration(NamedIndividual(<https://orcid.org/0000-0000-0000-0006>))
+
+
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <https://orcid.org/0000-0000-0000-0001> (<https://orcid.org/0000-0000-0000-0001>)
+
+
+# Individual: <https://orcid.org/0000-0000-0000-0002> (Two)
+
+AnnotationAssertion(Annotation(rdfs:comment "why") rdfs:label <https://orcid.org/0000-0000-0000-0002> "Two")
+ClassAssertion(<http://xmlns.com/foaf/0.1/Person> <https://orcid.org/0000-0000-0000-0002>)
+SameIndividual(<https://orcid.org/0000-0000-0000-0002> <https://orcid.org/0000-0000-0000-0005>)
+NegativeObjectPropertyAssertion(<http://xmlns.com/foaf/0.1/knows> <https://orcid.org/0000-0000-0000-0002> <https://orcid.org/0000-0000-0000-0005>)
+
+# Individual: <https://orcid.org/0000-0000-0000-0003> (Three)
+
+AnnotationAssertion(rdfs:label <https://orcid.org/0000-0000-0000-0003> "Three")
+ClassAssertion(<http://xmlns.com/foaf/0.1/Person> <https://orcid.org/0000-0000-0000-0003>)
+
+# Individual: <https://orcid.org/0000-0000-0000-0006> (Six)
+
+AnnotationAssertion(rdfs:label <https://orcid.org/0000-0000-0000-0006> "Six")
+ClassAssertion(<http://xmlns.com/foaf/0.1/Person> <https://orcid.org/0000-0000-0000-0006>)
+
+
+DifferentIndividuals(<https://orcid.org/0000-0000-0000-0001> <https://orcid.org/0000-0000-0000-0006>)
+)

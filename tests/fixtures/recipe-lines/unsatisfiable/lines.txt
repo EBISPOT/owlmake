@@ -1,0 +1,5 @@
+t1.ofn	reason -r ELK -i a.ofn --dump-unsatisfiable t1.x.ofn -o t1.ofn
+t2.ofn	reason -r HermiT -i a.ofn --dump-unsatisfiable t2.x.owl -o t2.ofn
+t3.ofn	reason -r ELK -i n.ofn --dump-unsatisfiable t3.x.ofn -o t3.ofn
+t4.ofn	merge -i a.ofn --collapse-import-closure false reason -r ELK --dump-unsatisfiable t4.x.ofn -o t4.ofn
+t5.ofn	merge -i a.ofn reason -r ELK --dump-unsatisfiable t5.x.ofn -o t5.ofn

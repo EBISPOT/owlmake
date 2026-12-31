@@ -1,0 +1,28 @@
+exit 0
+make y.owl
+cat x-edit.ofn > y.owl
+echo "# y.owl is made" >> runs.txt
+make x.owl y.owl
+mkdir -p tmp
+cp upstream/a.ofn tmp/mirror-a.owl
+echo fetched a >> runs.txt
+cp tmp/mirror-a.owl mirror/a.owl
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+cat x-edit.ofn imports/a_import.owl > x.owl
+cat x-edit.ofn > y.owl
+echo "# x.owl is made" >> runs.txt
+make all_imports
+mkdir -p tmp
+cp upstream/a.ofn tmp/mirror-a.owl
+echo fetched a >> runs.txt
+cp tmp/mirror-a.owl mirror/a.owl
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+cp upstream/b.ofn tmp/mirror-b.owl
+echo fetched b >> runs.txt
+cp tmp/mirror-b.owl mirror/b.owl
+cat mirror/b.owl > imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
+ls imports mirror > out.txt
+cat runs.txt >> out.txt

@@ -1,0 +1,2 @@
+exit 0
+cat gen/a.txt > out.txt

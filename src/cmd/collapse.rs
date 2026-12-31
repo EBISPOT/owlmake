@@ -55,7 +55,7 @@ pub fn step(
     piped: Option<crate::model::Model>,
     args: &Args,
 ) -> anyhow::Result<Option<crate::model::Model>> {
-    let mut model = crate::cmd::take_or_load(piped, args.input.as_deref(), &args.common)?;
+    let mut model = crate::cmd::take_or_load_no_imports(piped, args.input.as_deref(), &args.common)?;
     let threshold = read_threshold(args.threshold.as_deref())?;
     args.common.apply(&mut model)?;
     // --term/--term-file and --precious/--precious-terms name the same set.
@@ -65,7 +65,7 @@ pub fn step(
     term_files.extend(args.precious_terms.iter().cloned());
     let precious = select::collect_terms(&model, &terms, &term_files)?;
 
-    let (mut result, removed) = collapse(model, threshold, &precious)?;
+    let (mut result, removed) = collapse(model, threshold, &precious, Passes::UntilNoneQualifies)?;
     status!("collapse: removed {removed} intermediate class(es) (threshold {threshold})");
     crate::cmd::maybe_save(&mut result, args.output.as_deref(), args.format.as_deref())?;
     Ok(Some(result))
@@ -83,7 +83,16 @@ fn read_threshold(text: Option<&str>) -> anyhow::Result<usize> {
     Ok(n as usize)
 }
 
-/// Collapse the class hierarchy of `model`, until no class qualifies:
+/// How often [`collapse`] goes over the hierarchy.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Passes {
+    /// Once: a class that comes to qualify as the pass takes others out stays.
+    One,
+    /// As long as a class qualifies.
+    UntilNoneQualifies,
+}
+
+/// Collapse the class hierarchy of `model`, in as many `passes`. In each:
 ///
 /// - a class qualifies when it is not `owl:Thing` nor `precious`, has a named
 ///   superclass other than `owl:Thing`, and is the superclass of at least one
@@ -96,10 +105,16 @@ fn read_threshold(text: Option<&str>) -> anyhow::Result<usize> {
 ///   remaining edge is asserted once more without annotations.
 ///
 /// Returns the collapsed model and how many classes went.
-pub fn collapse(model: Model, threshold: usize, precious: &HashSet<String>) -> anyhow::Result<(Model, usize)> {
+pub fn collapse(
+    model: Model,
+    threshold: usize,
+    precious: &HashSet<String>,
+    passes: Passes,
+) -> anyhow::Result<(Model, usize)> {
     let original = model.clone();
     let mut model = model;
     let mut removed = 0usize;
+    let mut relinks = crate::cmd::remove::Relinks::default();
     loop {
         let classes = classes_to_remove(&model, threshold, precious);
         if classes.is_empty() {
@@ -107,12 +122,17 @@ pub fn collapse(model: Model, threshold: usize, precious: &HashSet<String>) -> a
         }
         removed += classes.len();
         let surviving = remove_classes(&mut model, &classes)?;
-        let mut shared = HashMap::new();
-        let mut cross = HashMap::new();
-        for bridge in crate::cmd::remove::span_gaps(&original, &surviving, &mut shared, &mut cross) {
+        for bridge in crate::cmd::remove::span_gaps(&original, &surviving, &mut relinks) {
             model.ont.insert(bridge);
         }
-        merge_groups(&mut model, shared, cross);
+        if passes == Passes::One {
+            break;
+        }
+    }
+    // Numbered above every group the model already holds.
+    let base = model.span_shared.values().chain(model.cross_shared.values()).copied().max().map_or(0, |m| m + 1);
+    for (relink, group) in relinks.shared() {
+        model.span_shared.entry(relink).or_insert(base + group);
     }
     Ok((model, removed))
 }
@@ -164,16 +184,4 @@ fn classes_to_remove(model: &Model, threshold: usize, precious: &HashSet<String>
         })
         .map(|(class, _)| class.to_string())
         .collect()
-}
-
-/// Add one pass's blank-node groups to the model's, numbered above every group
-/// the model already holds, so groups from different passes stay apart.
-fn merge_groups(model: &mut Model, shared: HashMap<String, u64>, cross: HashMap<String, u64>) {
-    let base = model.span_shared.values().chain(model.cross_shared.values()).copied().max().map_or(0, |m| m + 1);
-    for (key, group) in shared {
-        model.span_shared.entry(key).or_insert(base + group);
-    }
-    for (key, group) in cross {
-        model.cross_shared.entry(key).or_insert(base + group);
-    }
 }

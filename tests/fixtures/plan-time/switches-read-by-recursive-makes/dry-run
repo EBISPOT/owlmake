@@ -1,0 +1,27 @@
+exit 0
+make said.txt
+echo "imports kept" > imports.txt
+echo "mirrors kept" > mirrors.txt
+echo "products kept" > products.txt
+echo "bridges kept" > bridges.txt
+cat imports.txt mirrors.txt products.txt bridges.txt > said.txt
+rm imports.txt mirrors.txt products.txt bridges.txt
+mv said.txt as-given.txt
+make IMP=true said.txt
+echo "imports made" > imports.txt
+echo "mirrors kept" > mirrors.txt
+echo "products kept" > products.txt
+echo "bridges kept" > bridges.txt
+cat imports.txt mirrors.txt products.txt bridges.txt > said.txt
+rm imports.txt mirrors.txt products.txt bridges.txt
+mv said.txt imports-made.txt
+make MIR=true through-another.txt
+make said.txt
+echo "imports kept" > imports.txt
+echo "mirrors made" > mirrors.txt
+echo "products kept" > products.txt
+echo "bridges kept" > bridges.txt
+cat imports.txt mirrors.txt products.txt bridges.txt > said.txt
+rm imports.txt mirrors.txt products.txt bridges.txt
+mv said.txt through-another.txt
+cat as-given.txt imports-made.txt through-another.txt > out.txt

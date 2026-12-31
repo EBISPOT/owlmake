@@ -1,0 +1,17 @@
+./
+./.github/
+./.github/copilot-instructions.md 780
+./.github/workflows/
+./.github/workflows/build.yaml 1302
+./.github/workflows/release.yml 926
+./.gitignore 35
+./Makefile 1998
+./README.md 1903
+./chebi_slim.obo 40679466
+./chebi_slim.owl 137118428
+./mirror/
+./mirror/catalog-v001.xml 144
+./mirror/chebi.owl 896203709
+./mirror/chebi.owl.gz 67936036
+./odk.sh 530
+./seed.txt 207865

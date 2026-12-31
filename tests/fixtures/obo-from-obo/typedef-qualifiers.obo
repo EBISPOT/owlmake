@@ -1,0 +1,23 @@
+format-version: 1.2
+ontology: x
+
+[Typedef]
+id: X:1
+name: one
+is_a: X:2 {source="PMID:1"} ! two
+inverse_of: X:3 {source="PMID:2", X:9="y"} ! three
+transitive_over: X:4 {source="PMID:3"} ! four
+holds_over_chain: X:5 X:6 {RO:0002582="true"} ! five six
+equivalent_to_chain: X:7 X:8 {source="PMID:5"}
+disjoint_over: X:2 {source="PMID:6"}
+disjoint_from: X:9 {source="PMID:7"} ! nine
+is_transitive: true
+is_reflexive: true {source="PMID:8"}
+
+[Typedef]
+id: X:2
+name: two
+holds_over_chain: X:5 X:6
+holds_over_chain: X:5 X:6 {source="b"}
+holds_over_chain: X:5 X:6 {source="a"}
+is_a: X:4 {source="c"}

@@ -1,0 +1,2 @@
+a$b d$e a$bc a$bc <$1>
+shell

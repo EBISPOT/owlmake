@@ -1,0 +1,2 @@
+EXTRA=extra.txt other.txt :: exit 2 :: make: *** No rule to make target 'other.txt', needed by 'out.txt'.  Stop.
+env EXTRA= :: exit 0 :: 

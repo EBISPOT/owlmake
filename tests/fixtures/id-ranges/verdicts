@@ -1,0 +1,56 @@
+bare-owner.owl	fail	Cannot read policy file
+beyond-digits.owl	fail	Invalid ID range policy: Invalid ID range [1001..20000001) for "Bob"
+bspo-idranges.owl	pass	Wasila Dahdul [201..1100); Jim Balhoff [1100..1400); David Osumi-Sutherland [5002..10001); Melissa Haendel [10002..15001); Chris Mungall [15002..20001); Anita Caron [20002..21000); Meghan Balk [30002..31000); Sergei Tarasov [31002..32000)
+caro-idranges.owl	pass	CARO v1 [1..1001);  [1001..10000); David Osumi-Sutherland [20001..30000); Melissa Haendel [30001..31001)
+comments.owl	pass	Alice [1..1001); Bob [1001..2001)
+decimal.owl	fail	For input string: "1.5"
+digits-10.owl	fail	Width value out of bounds
+digits-20.owl	fail	Width value out of bounds
+digits-string.owl	pass	Alice [1..1001); Bob [1001..2001)
+digits-word.owl	fail	Invalid ID range policy: Invalid ID width: seven
+empty-file.owl	fail	Invalid ID range policy: Missing policy name
+exclusive.owl	pass	Alice [1..1001); Bob [1001..2001)
+facet-high-only.owl	pass	Bob [1001..2001)
+facet-low-only.owl	fail	Invalid ID range policy: Invalid ID range [1001..-1) for "Bob"
+from-zero.owl	pass	Alice [0..1001); Bob [1001..2001)
+hash-overlap.owl	fail	Invalid ID range policy: Invalid range ID: http://purl.obolibrary.org/obo/ro/idrange#1
+id-word.owl	fail	Invalid ID range policy: Invalid range ID: http://purl.obolibrary.org/obo/ro/idrange/abc
+idprefix-iri.owl	fail	Invalid ID range policy: Missing IRI prefix
+inverted.owl	fail	Invalid ID range policy: Invalid ID range [1000..2) for "Alice"
+mondo-idranges.owl	fail	Invalid ID range policy: Invalid ID range [8000000..805000) for "Ray Stefancsik"
+nameless-idranges.owl	pass	Alice [1..1001); Bob [1001..2001)
+negative-overlap.owl	pass	Alice [1..1001); Bob [1001..2001)
+negative.owl	pass	Bob [1001..2001)
+no-annotation-properties.owl	fail	Cannot read policy file
+no-comma.owl	fail	Cannot read policy file
+no-digits-8.owl	fail	Invalid ID range policy: Invalid ID range [5000..10000001) for "Carol"
+no-iddigits.owl	pass	Alice [1..1001); Bob [1001..2001)
+no-idprefix.owl	fail	Invalid ID range policy: Missing IRI prefix
+no-idrange-prefix.owl	fail	Cannot read policy file
+no-idsfor.owl	fail	Invalid ID range policy: Missing prefix name
+no-ontology.owl	fail	Invalid ID range policy: Missing policy name
+no-owner.owl	pass	Bob [1001..2001)
+no-range.owl	pass	Bob [1001..2001)
+no-ranges.owl	pass	
+not-obo-idrange-name.owl	fail	Invalid ID range policy: Invalid policy name: http://example.org/anything
+number-over-32-bits.owl	fail	For input string: "99999999999999999999"
+one-line-file.owl	pass	Alice [1..1001); Bob [1001..2001)
+other-datatype.owl	pass	Alice [1..1001); Bob [1001..2001)
+other-idrange-iri-free.owl	pass	Alice [1..1001); Bob [1001..2001); Carol [5000..6001)
+other-prefix-name.owl	pass	Alice [1..1001); Bob [1001..2001)
+overlap.owl	fail	Invalid ID range policy: Range [900..2001) for "Bob" overlaps with range [1..1001) for "Alice"
+owned-no-slash.owl	fail	Invalid ID range policy: Invalid range ID: urn:3
+owner-empty.owl	pass	 [1..1001); Bob [1001..2001)
+owner-iri.owl	pass	Bob [1001..2001)
+prefix-equals.owl	pass	Alice [1..1001); Bob [1001..2001)
+prefix-late.owl	pass	Alice [1..1001); Bob [1001..2001)
+ro-idranges.owl	pass	David Osumi-Sutherland [2001..2151); Chris Mungall [2200..2801); Jorrit Poelen [2801..2900); Melissa Haendel [3001..3301); Matt Brush [3301..3601); Chris Mungall, experimental [4002..6001); Lynn Schriml [7001..7501); Timothée Poisot [8002..8101); Ramona Walls [8102..8501); Anne Thessen [8502..9001); Damion Dooley [9002..9501); Marie-Angélique Laporte [9502..10001); msinclair2 [10002..10201); vtoure [11002..12000); pg [12001..13001); Clare Pilgrim [13002..14001); Nicole Vasilevsky [14002..15001); Shawn Tan [15002..16001); Lauren Chan [16002..17001); Bill Duncan [17001..17501); Damion Dooley [17501..18001); Charles Tapley Hoyt [18001..19001); Jim Balhoff [19001..19501); Sabrina Toro [19502..20001); Bide Zhang [20002..20101); Aleix Puig [20101..20201); Ray Stefancsik [20202..20301); Disha Tandon [20302..20326); Darren Natale [20327..20351)
+same-id.owl	fail	Invalid ID range policy: Range ID 1 already in use
+same-number-two-spellings.owl	fail	Invalid ID range policy: Range ID 1 already in use
+three-facets.owl	pass	Alice [1..901); Bob [1001..2001)
+two-equivalents.owl	fail	Invalid ID range policy: Range ID 1 already in use
+two-ranges.owl	pass	Alice [1..1001); Bob [1001..2001)
+undeclared-datatype.owl	fail	Cannot read policy file
+unknown-section.owl	fail	Cannot read policy file
+upper-datatype.owl	pass	Alice [1..1001); Bob [1001..2001)
+xsd-int.owl	pass	Bob [1001..2001)

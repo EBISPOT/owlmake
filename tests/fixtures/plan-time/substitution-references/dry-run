@@ -1,0 +1,12 @@
+exit 0
+echo "src/one.out from src/one.in in source, one" > src/one.out
+echo "src/two.out from src/two.in in source, two" > src/two.out
+echo "tables/a.was for a.made" > tables/a.made
+echo "tables/b.was for b.made" > tables/b.made
+cat tables/a.made tables/b.made > tables.txt
+echo "-i a -i b" >> tables.txt
+echo "[src/one src/two src/three.other] [src/one.in.bak src/two.in.bak src/three.other.bak] [x src/two.in src/three.other]" > words.txt
+echo "[one/% two/% src/three.other] [src/one% src/two% src/three.other] [src/onea,b src/twoa,b src/three.other] [src/one .c src/two .c src/three.other]" >> words.txt
+echo "[src/one.o src/two.o src/three.other] [src/one.d src/two.d src/three.other] [src/one.e src/two.e] [src/one.f]" >> words.txt
+echo "[] [] [<src/one.h> <src/two.h> <src/three.other>]" >> words.txt
+echo "[ann.y] [src/one.in b% src/three.other] [src/one-% src/two-% src/three.other]" >> words.txt

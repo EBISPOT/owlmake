@@ -205,26 +205,16 @@ fn parse_fragment(model: &Model, ofn: &str) -> Result<Vec<AnnotatedComponent<Str
 /// is a set). Example fragment: `SubClassOf(:A :B) Declaration(Class(:C))`.
 pub fn add_axioms(model: &mut Model, ofn: &str) -> Result<usize> {
     let comps = parse_fragment(model, ofn)?;
-    let mut n = 0;
-    for c in comps {
-        if model.ont.insert(c) {
-            n += 1;
-        }
-    }
-    Ok(n)
+    let mut held = crate::identity::Held::beside(&model.ont, &comps);
+    Ok(comps.into_iter().filter(|c| held.insert(&mut model.ont, c.clone())).count())
 }
 
 /// Remove the axioms in an OWL Functional-Syntax fragment from the model.
 /// Returns the number actually removed (axioms not present are skipped).
 pub fn remove_axioms(model: &mut Model, ofn: &str) -> Result<usize> {
     let comps = parse_fragment(model, ofn)?;
-    let mut n = 0;
-    for c in comps {
-        if model.ont.remove(&c) {
-            n += 1;
-        }
-    }
-    Ok(n)
+    let mut held = crate::identity::Held::beside(&model.ont, &comps);
+    Ok(comps.iter().filter(|c| held.remove(&mut model.ont, c)).count())
 }
 
 /// The IRIs of every declared class in the model (declaration order is not
@@ -371,27 +361,30 @@ pub fn diff(left: &Model, right: &Model) -> String {
     report
 }
 
-/// Ontology metrics (`om measure`, the `essential` set), as tab-separated
-/// `metric\tvalue` rows with a header line.
-pub fn measure(model: &Model) -> String {
-    let mut s = String::from("metric\tvalue\n");
-    for (k, v) in crate::cmd::measure::essential_metrics(model) {
-        s.push_str(&format!("{k}\t{v}\n"));
-    }
-    s
+/// Ontology metrics (`om measure`, the `essential` set), as the tab-separated
+/// table the command writes: a header line, and a row of `metric`,
+/// `metric_value` and `metric_type` for each. An ontology `model` imports is
+/// read again from where it was found.
+pub fn measure(model: &Model) -> Result<String> {
+    let (root, imports) = crate::cmd::closure_documents(model)?;
+    let found = crate::metrics::measure(&root, &imports, crate::metrics::Set::Essential)?;
+    Ok(crate::cmd::measure::Format::Tsv.write(&found))
 }
 
 /// Run a SPARQL SELECT/ASK query over the ontology (`om query`), returning
 /// the result table as TSV (tab-separated, with a header row).
 pub fn query(model: &Model, sparql: &str) -> Result<String> {
-    Ok(crate::sparql::Queryable::from_model(model)?.query_table(sparql)?.render(false))
+    Ok(query_table(model, sparql)?.render(false))
 }
 
 /// Run a SPARQL SELECT query, returning the structured [`QueryTable`]
 /// (`columns` + `rows`) — the form the bindings turn into records / DataFrames
 /// (pandas, polars). See [`query`] for the TSV rendering.
 pub fn query_table(model: &Model, sparql: &str) -> Result<QueryTable> {
-    Ok(crate::sparql::Queryable::from_model(model)?.query_table(sparql)?)
+    let q = crate::sparql::Queryable::from_model(model)?;
+    let mut table = crate::cmd::query::ordered_table(&q, sparql)?;
+    table.renumber_blank_nodes();
+    Ok(table)
 }
 
 /// Classify `model` with `reasoner`, then run a SPARQL SELECT over the entailed
@@ -475,6 +468,49 @@ fn insert_local(
     }
 }
 
+/// The class expression a DL query is, in the Manchester syntax.
+///
+/// A name is read in the first of these ways that gives an entity of the ontology: a
+/// full IRI, bare or in angle brackets; an `rdfs:label`; a CURIE by a prefix of the
+/// command line's, by one of the ontology's, or by the convention of the OBO namespaces;
+/// the last part of a declared entity's IRI; and a name of the default namespace. So
+/// `part_of some Brain`, `Cell`, `:Brain` and full IRIs all work. A name that gives none
+/// is refused.
+pub(crate) fn dl_expression(
+    model: &Model,
+    expression: &str,
+) -> Result<horned_owl::model::ClassExpression<crate::model::Str>> {
+    let (labels, locals) = dl_name_indices(model);
+    let mut known: std::collections::HashSet<String> =
+        ["Thing", "Nothing", "topObjectProperty", "bottomObjectProperty"].map(|n| format!("http://www.w3.org/2002/07/owl#{n}")).into();
+    for ac in model.ont.iter() {
+        known.extend(crate::sig::signature(&ac.component));
+    }
+    let prefixes = &model.prefixes;
+    let resolver = |tok: &str| -> Option<String> {
+        let t = tok.trim();
+        if t.is_empty() {
+            return None;
+        }
+        let is_iri = |t: &str| ["http://", "https://", "urn:"].iter().any(|scheme| t.starts_with(scheme));
+        let curie = t.contains(':') && !t.contains(' ');
+        let read = [
+            is_iri(t).then(|| t.to_string()),
+            labels.get(t).cloned(),
+            curie.then(|| model.context.iri(t)).flatten(),
+            curie.then(|| prefixes.expand_curie_string(t).ok()).flatten(),
+            curie.then(|| crate::io::obo::expand_id(t)),
+            locals.get(t).cloned(),
+            prefixes.expand_curie_string(&format!(":{t}")).ok(),
+            matches!(t, "Thing" | "Nothing").then(|| format!("http://www.w3.org/2002/07/owl#{t}")),
+        ];
+        read.into_iter().flatten().find(|iri| known.contains(iri))
+    };
+    crate::io::manchester_parse::parse_class_expression(&model.build, expression, &resolver).map_err(|e| {
+        Error::Other(anyhow::anyhow!("could not parse Manchester class expression '{expression}': {e}"))
+    })
+}
+
 /// A **DL query**: parse a Manchester-syntax class `expression`, then use the
 /// reasoner to return the entities related to it. The expression is asserted
 /// equivalent to a fresh class, the ontology is classified, and that class's
@@ -497,52 +533,7 @@ pub fn dl_query(model: &Model, expression: &str, kind: &str, reasoner: &str) -> 
     let kind: DlQueryKind = kind.parse()?;
     check_reasoner(reasoner)?;
     let mut clone = model.clone();
-    // Resolve Manchester names in order of preference: a full IRI (bare or in
-    // angle brackets), then an exact rdfs:label, then a CURIE, then a declared
-    // entity's local name, then the default namespace. So `part_of some Brain`,
-    // `Cell`, `:Brain` and full IRIs all work.
-    let (labels, locals) = dl_name_indices(&clone);
-    let prefixes = crate::model::clone_prefixes(&clone.prefixes);
-    let resolver = move |tok: &str| -> Option<String> {
-        let t = tok.trim();
-        if t.is_empty() {
-            return None;
-        }
-        let inner = t.strip_prefix('<').and_then(|x| x.strip_suffix('>')).unwrap_or(t);
-        if inner.starts_with("http://") || inner.starts_with("https://") || inner.starts_with("urn:") {
-            return Some(inner.to_string());
-        }
-        if let Some(iri) = labels.get(t) {
-            return Some(iri.clone());
-        }
-        if t.contains(':') {
-            if let Ok(e) = prefixes.expand_curie_string(t) {
-                return Some(e);
-            }
-        }
-        if let Some(iri) = locals.get(t) {
-            return Some(iri.clone());
-        }
-        if let Ok(e) = prefixes.expand_curie_string(&format!(":{t}")) {
-            return Some(e);
-        }
-        // OBO PURL convention for a `PREFIX:LOCAL` CURIE whose prefix the ontology
-        // does not declare (e.g. a `UBERON:…` query against a subset whose header
-        // dropped the prefix): `PREFIX:LOCAL` → `…/obo/PREFIX_LOCAL`.
-        if t.contains(':') && !t.contains(' ') {
-            let iri = crate::io::obo::expand_id(t);
-            if iri != t {
-                return Some(iri);
-            }
-        }
-        None
-    };
-    let ce = crate::io::manchester_parse::parse_class_expression(&clone.build, expression, &resolver)
-        .map_err(|e| {
-            Error::Other(anyhow::anyhow!(
-                "could not parse Manchester class expression '{expression}': {e}"
-            ))
-        })?;
+    let ce = dl_expression(model, expression)?;
     let q = clone.build.class(DL_QUERY_IRI);
     clone.ont.insert(Component::DeclareClass(DeclareClass(q.clone())));
     clone.ont.insert(Component::EquivalentClasses(EquivalentClasses(vec![
@@ -555,8 +546,8 @@ pub fn dl_query(model: &Model, expression: &str, kind: &str, reasoner: &str) -> 
         let dl = crate::cmd::reason::ReasonerKind::parse(&lc).expect("hermit and jfact are reasoner names");
         // The ontology as the reasoner reads it, over which it answers instance
         // membership by full entailment.
-        let rules = dl.rules();
-        clone.ont = clone.ont.iter().filter(|ac| rules.reads(&ac.component)).cloned().collect();
+        let reading = dl.reading();
+        clone.ont = clone.ont.iter().filter(|ac| reading.reads(&ac.component)).cloned().collect();
         let r = dl.dl_reasoner(&clone);
         let instances = crate::reason::instances(&clone, DL_QUERY_IRI);
         return Ok(dl_select(&r.all_subsumptions(), &r.direct_subsumptions(), kind, &instances));
@@ -574,7 +565,7 @@ pub fn dl_query(model: &Model, expression: &str, kind: &str, reasoner: &str) -> 
         }
     }
     let mut instances: Vec<String> = r
-        .class_assertions()
+        .instance_types()
         .into_iter()
         .filter(|(_, c)| q_and_subs.contains(c.as_str()))
         .map(|(i, _)| i)
@@ -650,7 +641,7 @@ pub fn sssom_convert(input: &str, from: &str, to: &str) -> Result<String> {
         "tsv" | "sssom" => io::read_table(input, '\t', None)?,
         "csv" => io::read_table(input, ',', None)?,
         "json" => io::read_json(input)?,
-        "obographs" => io::parse_obographs_json(input, None)?,
+        "obographs" => io::parse_obographs_json(input, None, &[])?,
         "alignment" | "xml" => io::parse_alignment_xml(input)?,
         other => return Err(Error::Unknown { param: "from", value: other.to_string() }),
     };
@@ -658,8 +649,8 @@ pub fn sssom_convert(input: &str, from: &str, to: &str) -> Result<String> {
         "tsv" | "sssom" => io::write_table(&ms, '\t', false, false)?,
         "csv" => io::write_table(&ms, ',', false, false)?,
         "json" => io::to_json(&ms, false)?,
-        "ttl" | "turtle" => io::to_turtle(&ms, false)?,
-        "owl" => io::to_turtle(&ms, true)?,
+        "ttl" | "turtle" => crate::sssom::turtle::to_turtle(&ms, false)?,
+        "owl" => crate::sssom::turtle::to_turtle(&ms, true)?,
         other => return Err(Error::Unknown { param: "to", value: other.to_string() }),
     })
 }

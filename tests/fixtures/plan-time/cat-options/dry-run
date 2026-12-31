@@ -1,0 +1,7 @@
+exit 0
+cat -n in.txt > numbered.txt
+echo first > numbered-on.txt
+cat -b in.txt >> numbered-on.txt
+cat -E in.txt in.txt > ends.tmp && cat ends.tmp > ends-shown.txt
+cat -- in.txt > options-ended.txt
+if [ -f in.txt ]; then cat -s in.txt > in-a-branch.txt; fi

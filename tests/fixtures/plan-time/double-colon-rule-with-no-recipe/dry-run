@@ -1,0 +1,9 @@
+exit 0
+echo pattern x.in x >> x.txt
+echo two x.in b >> x.txt
+echo pattern y.in y >> y.txt
+echo pattern y.in y >> y.txt
+echo first >> w.txt
+cp w.mid.src w.mid
+echo from w.mid >> w.txt
+rm w.mid

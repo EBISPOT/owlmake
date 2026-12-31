@@ -1,0 +1,73 @@
+Prefix(:=<http://x/chain.owl#>)
+Prefix(efo:=<http://www.ebi.ac.uk/efo/>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x/chain.owl>
+
+Declaration(Class(<http://x/Head>))
+Declaration(Class(<http://x/HeadDisorder>))
+Declaration(ObjectProperty(obo:BFO_0000050))
+Declaration(ObjectProperty(obo:RO_0004027))
+Declaration(ObjectProperty(efo:EFO_0000784))
+Declaration(ObjectProperty(efo:EFO_0000785))
+Declaration(NamedIndividual(<http://x/blepharitis>))
+Declaration(NamedIndividual(<http://x/eyelid>))
+Declaration(NamedIndividual(<http://x/head>))
+############################
+#   Object Properties
+############################
+
+# Object Property: obo:RO_0004027 (obo:RO_0004027)
+
+SubObjectPropertyOf(obo:RO_0004027 efo:EFO_0000784)
+
+# Object Property: efo:EFO_0000784 (efo:EFO_0000784)
+
+InverseObjectProperties(efo:EFO_0000784 efo:EFO_0000785)
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://x/Head> (<http://x/Head>)
+
+SubClassOf(<http://x/Head> owl:Thing)
+
+# Class: <http://x/HeadDisorder> (<http://x/HeadDisorder>)
+
+EquivalentClasses(<http://x/HeadDisorder> ObjectSomeValuesFrom(efo:EFO_0000784 <http://x/Head>))
+SubClassOf(<http://x/HeadDisorder> owl:Thing)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://x/blepharitis> (<http://x/blepharitis>)
+
+ClassAssertion(owl:Thing <http://x/blepharitis>)
+ObjectPropertyAssertion(obo:RO_0004027 <http://x/blepharitis> <http://x/eyelid>)
+ObjectPropertyAssertion(obo:RO_0004027 <http://x/blepharitis> <http://x/head>)
+ObjectPropertyAssertion(efo:EFO_0000784 <http://x/blepharitis> <http://x/eyelid>)
+ObjectPropertyAssertion(efo:EFO_0000784 <http://x/blepharitis> <http://x/head>)
+
+# Individual: <http://x/eyelid> (<http://x/eyelid>)
+
+ClassAssertion(owl:Thing <http://x/eyelid>)
+ObjectPropertyAssertion(obo:BFO_0000050 <http://x/eyelid> <http://x/head>)
+ObjectPropertyAssertion(efo:EFO_0000785 <http://x/eyelid> <http://x/blepharitis>)
+
+# Individual: <http://x/head> (<http://x/head>)
+
+ClassAssertion(<http://x/Head> <http://x/head>)
+
+
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0004027 obo:BFO_0000050) obo:RO_0004027)
+)

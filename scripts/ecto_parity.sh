@@ -4,9 +4,8 @@
 #
 # Usage: ecto_parity.sh [ref-root] [om-root] [om-binary]
 #
-# The ODK leaves release artefacts in src/ontology/; om writes them to the repo
-# root. A file target is compared ref:src/ontology/<t> against om:src/ontology/<t>,
-# falling back to om:<root>/<t> for release artefacts.
+# Both sides leave release artefacts in src/ontology/, so a file target is compared
+# ref:src/ontology/<t> against om:src/ontology/<t>.
 #
 # A target whose name is declared .PHONY in the Makefiles has no file of its own;
 # its effects are the other files on this list, so it is skipped here and
@@ -31,8 +30,6 @@ while IFS= read -r t; do
   # names (e.g. `imports`, `subsets`, `tmp`); directories are not files either.
   r="$REF/src/ontology/$t"; o="$OM/src/ontology/$t"
   [ -d "$r" ] && { skipped=$((skipped+1)); continue; }
-  # om publishes release artefacts at the repo root.
-  [ -e "$o" ] || { case "$t" in */*) ;; *) o="$OM/$t";; esac; }
   [ -d "$o" ] && { skipped=$((skipped+1)); continue; }
   if [ ! -e "$r" ] && [ ! -e "$o" ]; then
     echo "ABSENT-BOTH $t"; missing=$((missing+1)); continue

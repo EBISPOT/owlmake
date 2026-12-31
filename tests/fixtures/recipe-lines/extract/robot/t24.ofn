@@ -1,0 +1,70 @@
+Prefix(:=<http://e.org/x.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/x.owl>
+
+Declaration(Class(<http://e.org/Plain/Name>))
+Declaration(Class(<http://e.org/z.owl#Q>))
+Declaration(Class(<http://purl.obolibrary.org/obo/AA_1>))
+Declaration(Class(<http://purl.obolibrary.org/obo/AA_2>))
+Declaration(Class(<http://purl.obolibrary.org/obo/BB_3>))
+Declaration(Class(<http://purl.obolibrary.org/obo/BB_4>))
+Declaration(Class(<http://purl.obolibrary.org/obo/CC_2>))
+Declaration(Class(<urn:x:y>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/RO_1>))
+Declaration(DataProperty(<http://e.org/x#dp>))
+Declaration(NamedIndividual(<http://e.org/x#i>))
+Declaration(AnnotationProperty(<http://e.org/x#note>))
+
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://e.org/Plain/Name> (<http://e.org/Plain/Name>)
+
+SubClassOf(<http://e.org/Plain/Name> <urn:x:y>)
+
+# Class: <http://purl.obolibrary.org/obo/AA_1> (one)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/AA_1> "one")
+SubClassOf(<http://purl.obolibrary.org/obo/AA_1> <http://purl.obolibrary.org/obo/AA_2>)
+
+# Class: <http://purl.obolibrary.org/obo/AA_2> (two of the other)
+
+AnnotationAssertion(rdfs:isDefinedBy <http://purl.obolibrary.org/obo/AA_2> <http://e.org/already>)
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/AA_2> "two of the other")
+SubClassOf(<http://purl.obolibrary.org/obo/AA_2> <http://purl.obolibrary.org/obo/BB_3>)
+SubClassOf(<http://purl.obolibrary.org/obo/AA_2> <http://purl.obolibrary.org/obo/CC_2>)
+
+# Class: <http://purl.obolibrary.org/obo/BB_3> (three)
+
+AnnotationAssertion(<http://e.org/x#note> <http://purl.obolibrary.org/obo/BB_3> "7"^^xsd:integer)
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/BB_3> "three"@en)
+SubClassOf(<http://purl.obolibrary.org/obo/BB_3> <http://e.org/Plain/Name>)
+SubClassOf(<http://purl.obolibrary.org/obo/BB_3> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/RO_1> <http://e.org/z.owl#Q>))
+SubClassOf(<http://purl.obolibrary.org/obo/BB_3> DataSomeValuesFrom(<http://e.org/x#dp> xsd:integer))
+
+# Class: <http://purl.obolibrary.org/obo/BB_4> (<http://purl.obolibrary.org/obo/BB_4>)
+
+SubClassOf(<http://purl.obolibrary.org/obo/BB_4> <http://purl.obolibrary.org/obo/AA_1>)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://e.org/x#i> (ind)
+
+AnnotationAssertion(rdfs:label <http://e.org/x#i> "ind")
+ClassAssertion(<http://purl.obolibrary.org/obo/AA_1> <http://e.org/x#i>)
+
+
+)

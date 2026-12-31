@@ -1,0 +1,4 @@
+exit 0
+cp a.in a.txt
+echo "fast, at once" > out.txt
+cat a.txt >> out.txt

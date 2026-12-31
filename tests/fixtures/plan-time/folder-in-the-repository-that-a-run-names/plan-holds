@@ -1,0 +1,2 @@
+{default: data, computed: true}
+"{param:DIR}/{stem}.txt"

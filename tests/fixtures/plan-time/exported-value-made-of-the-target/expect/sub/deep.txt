@@ -1,0 +1,1 @@
+[sub/deep.txt from other.txt, deep.txt in sub] [other "first"  line]

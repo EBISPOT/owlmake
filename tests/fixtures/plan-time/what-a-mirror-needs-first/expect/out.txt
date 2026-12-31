@@ -1,0 +1,5 @@
+Ontology(<http://example.org/one.owl>)
+Ontology(<http://example.org/made.owl>)
+Ontology(<http://example.org/one.owl>)
+mirror/c.owl: 2
+mirror/a.owl: 0

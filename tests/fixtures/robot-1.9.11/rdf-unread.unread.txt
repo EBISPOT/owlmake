@@ -1,0 +1,10 @@
+Input ontology contains 8 triple(s) that could not be parsed:
+ - _:genid2147483649 <http://www.w3.org/1999/02/22-rdf-syntax-ns#predicate> <http://www.w3.org/2000/01/rdf-schema#label>.
+ - _:genid2147483648 <http://www.w3.org/2000/01/rdf-schema#comment> about nothing.
+ - _:genid2147483649 <http://www.w3.org/1999/02/22-rdf-syntax-ns#subject> <http://example.org/unread#A>.
+ - _:genid2147483648 <http://www.w3.org/2002/07/owl#annotatedSource> _:genid-nodeid-lost.
+ - _:genid2147483648 <http://www.w3.org/2000/01/rdf-schema#comment> plain.
+ - _:genid2147483648 <http://www.w3.org/2002/07/owl#annotatedProperty> <http://www.w3.org/2000/01/rdf-schema#label>.
+ - _:genid2147483648 <http://www.w3.org/2000/01/rdf-schema#seeAlso> 5.
+ - _:genid2147483648 <http://www.w3.org/2002/07/owl#annotatedTarget> a.
+

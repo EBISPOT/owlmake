@@ -1,0 +1,2 @@
+exit 0
+echo "$A/$B/$C/$VERSION" > out.txt

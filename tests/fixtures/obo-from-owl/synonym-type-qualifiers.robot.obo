@@ -1,0 +1,29 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Term]
+id: X:1
+name: one {has_synonym_type="st"}
+def: "def" [] {has_synonym_type="st", comment="c"}
+comment: comment {has_synonym_type="st", comment="c"}
+subset: sub {has_synonym_type="st"}
+xref: Y:1 {has_synonym_type="st"}
+is_a: X:2 {has_synonym_type="st", comment="c"}
+disjoint_from: X:4 {has_synonym_type="st"}
+relationship: X:r X:2 {has_synonym_type="T"}
+property_value: X:ap "pv" xsd:string {has_synonym_type="st"}
+
+[Term]
+id: X:3
+equivalent_to: X:4 {has_synonym_type="st"}
+
+[Typedef]
+id: X:r
+domain: X:1 {has_synonym_type="st"} ! one
+range: X:1 {has_synonym_type="st"} ! one
+holds_over_chain: X:s X:t {has_synonym_type="st"}
+is_transitive: true {has_synonym_type="st"}
+is_a: X:s {has_synonym_type="st"}
+inverse_of: X:s {has_synonym_type="st"}
+

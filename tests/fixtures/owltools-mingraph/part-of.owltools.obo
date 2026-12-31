@@ -1,0 +1,23 @@
+format-version: 1.2
+ontology: mg/part-of.obo
+
+[Term]
+id: M:1
+name: one
+is_a: M:2 ! two
+
+[Term]
+id: M:2
+name: two
+
+[Term]
+id: M:4
+name: four
+
+[Typedef]
+id: part_of
+name: part of
+xref: other:1
+xref: R:1
+is_transitive: true
+

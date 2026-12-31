@@ -1,0 +1,20 @@
+# QC
+###  a.sparql
+SELECT 1
+###  b.sparql
+SELECT 2
+end
+## if
+b: some
+after if
+## case
+text
+after case
+## nested
+1x
+1y
+2x
+2y
+after nested
+## while
+after while

@@ -1,0 +1,6 @@
+exit 2
+make all_imports || echo "no rule makes the module" >> runs.txt
+make IMP=true all_imports
+cp mirror/a.owl imports/a_import.owl
+echo "made imports/a_import.owl" >> runs.txt
+make all_imports

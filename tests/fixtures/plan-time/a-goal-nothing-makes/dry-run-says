@@ -1,0 +1,9 @@
+# `make -n` runs a line that starts a make, all of it: this one writes out.txt. A dry run
+# of owlmake's runs no part of such a line, and says on standard error that what its make
+# would do is not printed.
+make a.txt none.txt b.txt; echo "a none b: $?" > out.txt
+make -k none.txt c.txt; echo "-k none c: $?" >> out.txt
+make d.txt beside-d.txt; echo "d beside-d: $?" >> out.txt
+make data.txt e.txt; echo "data e: $?" >> out.txt
+make all; echo "all: $?" >> out.txt
+make none.txt g.txt; echo "none g: $?" >> out.txt

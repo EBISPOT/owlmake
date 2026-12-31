@@ -1,0 +1,5 @@
+k
+one
+three
+two
+[k.in src/one.txt src/three.txt src/two.txt] [k.in]

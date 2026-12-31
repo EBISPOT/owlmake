@@ -1,0 +1,12 @@
+format-version: 1.2
+ontology: http://example.org/bare.owl
+
+[Term]
+id: http://example.org/A
+name: a
+is_a: http://example.org/I ! i
+
+[Term]
+id: http://example.org/I
+name: i
+

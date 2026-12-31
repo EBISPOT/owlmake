@@ -1,0 +1,1 @@
+PREFIX s: <http://www.w3.org/2002/07/owl#> CONSTRUCT { ?c a s:Thing } WHERE { ?c a s:Class . FILTER(!isBlank(?c)) }

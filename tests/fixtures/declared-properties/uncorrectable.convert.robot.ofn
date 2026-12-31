@@ -1,0 +1,26 @@
+Prefix(:=<http://example.org/uncorrectable.owl#>)
+Prefix(x:=<http://example.org/x#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/uncorrectable.owl>
+Import(<http://example.org/imp.owl>)
+
+Declaration(NamedIndividual(x:i))
+Declaration(AnnotationProperty(x:impo))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: x:i (x:i)
+
+AnnotationAssertion(x:impo x:i "a literal under an object property")
+
+
+)

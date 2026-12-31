@@ -1,0 +1,3 @@
+exported:
+GREETING: hello {param:WHO}
+FORCED: {value: forced, overrides: true}

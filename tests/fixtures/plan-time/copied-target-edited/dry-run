@@ -1,0 +1,21 @@
+exit 0
+cp x.owl copied.owl
+sed -i "s/comment/remark/" copied.owl
+cp x.owl moved.owl.tmp
+mv moved.owl.tmp moved.owl
+sed -i "s/comment/remark/" moved.owl
+cp x.owl copied-input.owl
+sed -i 's/a thing/a changed thing/' copied-input.owl
+sed -i 's/comment/remark/' copied-input.owl
+cp x.owl annotated.owl
+sed -i 's/a thing/a changed thing/' annotated.owl
+robot annotate --input annotated.owl --ontology-iri http://example.org/annotated.owl --output annotated.owl
+sed 's/a thing/a changed thing/' x.owl > staged.owl.tmp && mv staged.owl.tmp staged.owl
+robot annotate --input staged.owl --ontology-iri http://example.org/staged.owl --output staged.owl
+cp x.owl queried.owl
+robot query --input queried.owl --query labels.rq labels.txt
+sed -i 's/a thing/a changed thing/' queried.owl
+robot annotate --input x.owl --ontology-iri http://example.org/side.owl --output side.owl
+cp x.owl replaced.owl
+robot convert --input x.owl --format owl --output converted.owl
+cp converted.owl kept.owl

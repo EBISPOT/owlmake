@@ -1,0 +1,8 @@
+exit 0
+echo "[cli] cli" > out.txt
+echo "[v0] v1" >> out.txt
+echo "[y z] y z" >> out.txt
+echo "$SEEN there" >> out.txt
+make below.txt TAG=v2
+echo "[cli] cli [v2] v2" > below.txt
+cat below.txt >> out.txt

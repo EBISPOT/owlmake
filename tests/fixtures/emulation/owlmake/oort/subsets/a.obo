@@ -1,0 +1,30 @@
+format-version: 1.2
+subsetdef: x:a "a"
+subsetdef: x:b "b"
+idspace: x http://purl.obolibrary.org/obo/x# 
+ontology: x/subsets/a
+owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)\nPrefix(xml:=<http://www.w3.org/XML/1998/namespace>)\nPrefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\n\nOntology(\nDeclaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#id>))\n\n\nAnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/x#R> \"R\"^^xsd:string)\n)
+
+[Term]
+id: X:1
+name: one
+subset: x:a
+is_a: X:2 ! two
+is_a: X:3 ! three
+
+[Term]
+id: X:2
+name: two
+subset: x:a
+is_a: X:3 ! three
+
+[Term]
+id: X:3
+name: three
+subset: x:a
+is_a: X:2 ! two
+
+[Typedef]
+id: x:R
+name: r
+

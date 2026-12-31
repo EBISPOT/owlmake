@@ -1,0 +1,81 @@
+Prefix(:=<http://purl.obolibrary.org/obo/x.owl#>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/x.owl>
+Annotation(<http://purl.org/dc/elements/1.1/title> "Limbs")
+
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000001>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000003>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000004>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000005>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_0000012>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/BFO_0000050>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/IAO_0000115>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/IAO_0100001>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/x#limbs>))
+Declaration(AnnotationProperty(<http://purl.org/dc/elements/1.1/title>))
+Declaration(AnnotationProperty(<http://purl.org/dc/terms/contributor>))
+Declaration(AnnotationProperty(oio:SubsetProperty))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:inSubset))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: <http://purl.obolibrary.org/obo/x#limbs> (<http://purl.obolibrary.org/obo/x#limbs>)
+
+SubAnnotationPropertyOf(<http://purl.obolibrary.org/obo/x#limbs> oio:SubsetProperty)
+
+
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://purl.obolibrary.org/obo/BFO_0000050> (part of)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/BFO_0000050> "part of")
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/X_0000001> (body part)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000001> "body part")
+EquivalentClasses(<http://purl.obolibrary.org/obo/X_0000001> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/BFO_0000050> <http://purl.obolibrary.org/obo/X_0000004>))
+
+# Class: <http://purl.obolibrary.org/obo/X_0000003> (hind leg)
+
+AnnotationAssertion(<http://purl.org/dc/terms/contributor> <http://purl.obolibrary.org/obo/X_0000003> <https://orcid.org/0000-0000-0000-0001>)
+AnnotationAssertion(oio:inSubset <http://purl.obolibrary.org/obo/X_0000003> <http://purl.obolibrary.org/obo/x#limbs>)
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000003> "hind leg")
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000003> <http://purl.obolibrary.org/obo/X_0000012>)
+
+# Class: <http://purl.obolibrary.org/obo/X_0000004> (body)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000004> "body")
+
+# Class: <http://purl.obolibrary.org/obo/X_0000005> (obsolete foot)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/X_0000005> <http://purl.obolibrary.org/obo/X_0000002>)
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000005> "obsolete foot")
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/X_0000005> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/X_0000012> (leg)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0000115> <http://purl.obolibrary.org/obo/X_0000012> "A limb that an animal stands on.")
+AnnotationAssertion(oio:hasDbXref <http://purl.obolibrary.org/obo/X_0000012> "Y:1")
+AnnotationAssertion(oio:inSubset <http://purl.obolibrary.org/obo/X_0000012> <http://purl.obolibrary.org/obo/x#limbs>)
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_0000012> "leg")
+SubClassOf(<http://purl.obolibrary.org/obo/X_0000012> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/BFO_0000050> <http://purl.obolibrary.org/obo/X_0000004>))
+
+
+)

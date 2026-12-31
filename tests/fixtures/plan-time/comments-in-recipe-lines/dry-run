@@ -1,0 +1,41 @@
+exit 0
+echo one > after-a-command.txt # && echo two > commented-1.txt
+echo three >> after-a-command.txt #glued
+echo four >> after-a-command.txt;# after an operator
+echo one > of-any-text.txt # don't `touch commented-2.txt` $(touch commented-3.txt) | tee commented-4.txt
+echo one > moved.tmp
+cp moved.tmp moved.txt # && mv moved.tmp commented-5.txt
+false || true # it may fail
+false || echo one > after-a-list.txt # it did
+echo noted # by its value > commented-6.txt
+echo noted # by its value > commented-7.txt
+echo quoted # `touch commented-8.txt` && echo two > commented-9.txt
+echo one > in-a-value.txt
+echo a#b '# c' "# d" \# e > in-a-word.txt
+echo "noted # by its value" >> in-a-word.txt
+set -- 1 2; echo $# >> in-a-word.txt
+# one
+# two
+echo three > whole-line.txt
+echo one > continued.txt # and then \
+echo two >> continued.txt
+# first \
+echo one > continued-whole-line.txt
+# then \
+echo two >> continued-whole-line.txt
+echo one > list-one.txt && # and then \
+echo two > continued-list.txt
+for i in 1 2; do \
+	# each of them \
+	echo $i >> continued-loop.txt; \
+done # both
+case continued-case.txt in # which \
+	*.txt) # this one \
+		echo text > continued-case.txt ;; \
+	*) echo other > continued-case.txt ;; \
+esac
+if [ -f in.txt ]; then # it is there \
+	echo yes > continued-test.txt; # so \
+else \
+	echo no > continued-test.txt; \
+fi # either way

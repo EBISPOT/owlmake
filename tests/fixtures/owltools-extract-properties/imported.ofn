@@ -1,0 +1,6 @@
+Prefix(:=<http://purl.obolibrary.org/obo/X_>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://purl.obolibrary.org/obo/imported.owl>
+Declaration(ObjectProperty(:im)) Declaration(ObjectProperty(:b))
+AnnotationAssertion(rdfs:label :im "imported rel") SubObjectPropertyOf(:im :b) SubObjectPropertyOf(:b :im2) Declaration(ObjectProperty(:im2)) AnnotationAssertion(rdfs:comment :b "from the import")
+)

@@ -6,7 +6,7 @@
 # affect those, so paying for them every cycle is waste.
 #
 #   uberon_cycle.sh snapshot           # save the expensive artefacts, once
-#   uberon_cycle.sh affects <op>       # which artefacts' plan steps use <op>
+#   uberon_cycle.sh affects <op>       # which targets' plan steps use <op>
 #   uberon_cycle.sh rebuild <targets…> # restore the snapshot, rebuild only these
 #   uberon_cycle.sh diff <artefacts…>  # net diff lines vs the reference
 #
@@ -54,17 +54,31 @@ restore)
   echo "restored $n cached artefacts (touched, so make treats them as current)"
   ;;
 affects)
-  # Which artefacts have a plan step using this op? Bounds a change's blast radius
-  # before spending a cycle on it — `filter --axioms` turned out to be two.
+  # Which targets have a plan step using this op, as `om make --plan-only` names it?
+  # Bounds a change's blast radius before spending a cycle on it — `filter --axioms`
+  # turned out to be two. An import is listed by its id. A line a shell runs uses the op
+  # wherever it is a word of it.
   op=${2:?usage: affects <op-name>}
-  python3 - "$OM_TREE/owlmake.yaml" "$op" <<'PY'
-import sys, yaml
-plan = yaml.safe_load(open(sys.argv[1])); op = sys.argv[2]
-hits = [a['target'] for a in plan.get('artefacts', [])
-        if any(s.get('op') == op for s in a.get('steps', []))]
-for t in hits: print(' ', t)
-print(f'{len(hits)} artefact(s) use op `{op}`')
-PY
+  plan=$(cd "$ONT" && "$OM_BIN" make --plan-only "${FLAGS[@]}") || exit 1
+  awk -v op="$op" '
+    function found() { if (uses) { hits++; print "  " target } uses = 0 }
+    /^╠─/ { found(); section = $2; next }
+    section ~ /^(artefacts|other|pattern)$/ && /^║ \[/ { found(); target = $3; targets++; next }
+    section == "imports" && /^║   [^ ]/ && $2 != "→" && $2 != "exclusions" { found(); target = $2; targets++; next }
+    /^║       / {
+      # A step, by the word after its mark, or after `om`.
+      step = $3 == "om" ? $4 : $3
+      sub(/\[.*/, "", step)
+      if (step == op) uses = 1
+      if (step ~ /^(sh:|or|if|capture:)$/) {
+        for (i = 4; i <= NF; i++) { gsub(/[^[:alnum:]_:.-]/, "", $i); if ($i == op) uses = 1 }
+      }
+    }
+    END {
+      found()
+      if (!targets) { print "the plan has no targets to look through" > "/dev/stderr"; exit 1 }
+      printf "%d of %d target(s) use op `%s`\n", hits, targets, op
+    }' <<< "$plan"
   ;;
 rebuild)
   shift

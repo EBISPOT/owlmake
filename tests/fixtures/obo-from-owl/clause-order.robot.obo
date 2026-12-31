@@ -1,0 +1,38 @@
+format-version: 1.2
+idspace: oboInOwl http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Term]
+id: X:0000001
+creation_date: 2019-01-31T19:11:58Z
+creation_date: 2019-01-31T19:17:20Z
+
+[Term]
+id: X:0000002
+created_by: _under
+created_by: ALICE
+created_by: Alice
+created_by: alice
+created_by: Bob
+created_by: bob
+created_by: Zed
+
+[Term]
+id: X:0000003
+creation_date: _x
+creation_date: A
+creation_date: a
+creation_date: b
+
+[Term]
+id: X:0000004
+created_by: same
+created_by: same {source="s2"}
+created_by: same {source="s1"}
+
+[Term]
+id: X:0000005
+creation_date: 2019-12-31
+creation_date: 2020-01-01 {source="s9"}
+creation_date: 2020-01-01 {source="s0"}
+

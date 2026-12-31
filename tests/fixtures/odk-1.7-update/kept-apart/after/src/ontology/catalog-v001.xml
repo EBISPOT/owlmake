@@ -1,0 +1,13 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog" prefer="public">
+  <group id="odk-managed-catalog" prefer="public">
+    <uri name="http://purl.obolibrary.org/obo/apt/imports/merged_import.owl" uri="imports/merged_import.owl" />
+    <uri name="http://purl.obolibrary.org/obo/apt/imports/orcidio_import.owl" uri="imports/orcidio_import.owl" />
+    <uri name="http://purl.obolibrary.org/obo/apt/imports/pato_import.owl" uri="imports/pato_import.owl" />
+    <uri name="http://purl.obolibrary.org/obo/apt/components/new.owl" uri="components/new.owl" />
+    <uri name="http://purl.obolibrary.org/obo/apt/components/there.owl" uri="components/there.owl" />
+    <uri name="http://purl.obolibrary.org/obo/apt/patterns/definitions.owl" uri="../patterns/definitions.owl" />
+    <uri name="http://purl.obolibrary.org/obo/apt/patterns/pattern.owl" uri="../patterns/pattern.owl" />
+  </group>
+  <uri name="http://purl.obolibrary.org/obo/apt/imports/gone_import.owl" uri="imports/gone_import.owl" />
+</catalog>

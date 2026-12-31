@@ -1,0 +1,10 @@
+format-version: 1.2
+data-version: x/releases/2020-01-02/slim.owl
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+ontology: x/slim
+
+[Term]
+id: X:0000001
+name: one
+property_value: X:0000002 "used" xsd:string
+

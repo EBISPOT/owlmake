@@ -2,7 +2,7 @@ use crate::algebra::{Expression, GraphPattern};
 use oxrdf::Variable;
 use spargebra::algebra::Function;
 use spargebra::term::{GroundTerm, GroundTermPattern, NamedNodePattern};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::ops::{BitAnd, BitOr};
 
 pub fn infer_graph_pattern_types(
@@ -51,7 +51,7 @@ pub fn infer_graph_pattern_types(
             output_types
         }
         #[cfg(feature = "sep-0006")]
-        GraphPattern::Lateral { left, right } => {
+        GraphPattern::Lateral { left, right, .. } => {
             infer_graph_pattern_types(right, infer_graph_pattern_types(left, types))
         }
         GraphPattern::LeftJoin { left, right, .. } => {
@@ -302,9 +302,11 @@ pub fn infer_expression_type(expression: &Expression, types: &VariableTypes) -> 
     }
 }
 
+/// What each variable of a pattern may hold, by the names of the variables: the keys of a join
+/// are listed in their order, which decides the order of its solutions.
 #[derive(Default, Clone, Debug)]
 pub struct VariableTypes {
-    inner: HashMap<Variable, VariableType>,
+    inner: BTreeMap<Variable, VariableType>,
 }
 
 impl VariableTypes {

@@ -1,0 +1,7 @@
+OWL 2 RL Profile Report: Ontology and imports closure NOT in profile. The following violations are present:
+Use of undeclared class: <http://example.org/Organism> [SubClassOf(<http://example.org/Animal> <http://example.org/Organism>) in OntologyID(OntologyIRI(<http://example.org/animals.owl>) VersionIRI(<null>))]
+Use of undeclared class: <http://example.org/Pet> [SubClassOf(<http://example.org/Cat> <http://example.org/Pet>) in OntologyID(OntologyIRI(<http://example.org/importing.owl>) VersionIRI(<null>))]
+Use of non-simple property in a restriction: ObjectMaxCardinality(1 <http://example.org/ancestorOf> <http://example.org/Cat>) [SubClassOf(<http://example.org/Cat> ObjectMaxCardinality(1 <http://example.org/ancestorOf> <http://example.org/Cat>)) in OntologyID(OntologyIRI(<http://example.org/importing.owl>) VersionIRI(<null>))]
+Use of undeclared class: <http://example.org/Zebra> [SubClassOf(<http://example.org/Zebra> <http://example.org/Animal>) in OntologyID(OntologyIRI(<http://example.org/zebra.owl>) VersionIRI(<http://example.org/2025/zebra.owl>))]
+Use of undeclared class: <http://example.org/Zebra> [SubClassOf(<http://example.org/Zebra> <http://example.org/Cat>) in OntologyID(OntologyIRI(<http://example.org/zebra.owl>) VersionIRI(<http://example.org/2025/zebra.owl>))]
+Use of undeclared class: <http://example.org/Cat> [SubClassOf(<http://example.org/Zebra> <http://example.org/Cat>) in OntologyID(OntologyIRI(<http://example.org/zebra.owl>) VersionIRI(<http://example.org/2025/zebra.owl>))]

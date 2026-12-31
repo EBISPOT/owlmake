@@ -1,0 +1,40 @@
+# Each case of `dosdp query` the test holds against dosdp-tools: the table it
+# writes (under 0.19.3/), the ontology, the pattern and the options beyond
+# `--obo-prefixes=true`. scripts/gen_dosdp_query_fixtures.sh writes the tables.
+#
+# probe.ofn imports imported.ofn (through catalog-v001.xml) and holds labels
+# with tabs, quotes, backslashes and line breaks, classes with no label and with
+# two, classes sharing a label, a subclass of a range only by inference, and an
+# intersection of three.
+acquired.tsv	probe.ofn	mondo-acquired.yaml	--catalog=catalog-v001.xml
+acquired-elk.tsv	probe.ofn	mondo-acquired.yaml	--catalog=catalog-v001.xml --reasoner=elk
+acquired.csv	probe.ofn	mondo-acquired.yaml	--catalog=catalog-v001.xml --table-format=csv
+acquired-annotation.tsv	probe.ofn	mondo-acquired.yaml	--catalog=catalog-v001.xml --restrict-axioms-to=annotation
+acquired-all.tsv	probe.ofn	mondo-acquired.yaml	--catalog=catalog-v001.xml --restrict-axioms-to=all
+union.tsv	probe.ofn	union.yaml	--catalog=catalog-v001.xml
+spaced.tsv	probe.ofn	spaced.yaml	--catalog=catalog-v001.xml
+order.tsv	probe.ofn	order.yaml	--catalog=catalog-v001.xml
+thing.tsv	probe.ofn	thing.yaml	--catalog=catalog-v001.xml
+unionrange.tsv	probe.ofn	unionrange.yaml	--catalog=catalog-v001.xml
+complexrange.tsv	probe.ofn	complexrange.yaml	--catalog=catalog-v001.xml
+subclass.tsv	probe.ofn	subclass.yaml	--catalog=catalog-v001.xml
+nested.tsv	probe.ofn	nested.yaml	--catalog=catalog-v001.xml
+only.tsv	probe.ofn	only.yaml	--catalog=catalog-v001.xml
+both.tsv	probe.ofn	both.yaml	--catalog=catalog-v001.xml
+axioms.tsv	probe.ofn	axioms.yaml	--catalog=catalog-v001.xml
+disjoint.tsv	probe.ofn	disjoint.yaml	--catalog=catalog-v001.xml
+named.tsv	probe.ofn	named.yaml	--catalog=catalog-v001.xml
+eqaaa.tsv	probe.ofn	eqaaa.yaml	--catalog=catalog-v001.xml
+eqgene.tsv	probe.ofn	eqgene.yaml	--catalog=catalog-v001.xml
+twovars.tsv	probe.ofn	twovars.yaml	--catalog=catalog-v001.xml
+twovars-all.tsv	probe.ofn	twovars.yaml	--catalog=catalog-v001.xml --restrict-axioms-to=all
+# ann.ofn: labels, definitions and synonyms a pattern's annotations match, one
+# language-tagged, one class with two labels, two fillers sharing a label, and
+# texts a pattern's regular expression finds in the middle or greedily.
+ann-acquired.tsv	ann.ofn	mondo-acquired.yaml	--restrict-axioms-to=annotation
+ann-acquired-name.tsv	ann.ofn	acquired-name.yaml	--restrict-axioms-to=annotation
+ann-located.tsv	ann.ofn	located.yaml	--restrict-axioms-to=annotation
+ann-located-all.tsv	ann.ofn	located.yaml	--restrict-axioms-to=all
+ann-located-logical.tsv	ann.ofn	located.yaml	--restrict-axioms-to=logical
+# ties.ofn: classes sharing a label, IRIs and fillers in opposite orders.
+ties.tsv	ties.ofn	aaa.yaml

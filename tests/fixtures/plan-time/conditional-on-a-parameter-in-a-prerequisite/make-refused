@@ -1,0 +1,1 @@
+MODE=a b :: exit 2 :: make: *** No rule to make target 'ina', needed by 'out.txt'.  Stop.

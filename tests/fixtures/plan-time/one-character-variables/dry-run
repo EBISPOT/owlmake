@@ -1,0 +1,4 @@
+exit 0
+echo "[one] [onex] [one.txt] [one.txt two.txt] []" > out.txt
+for f in src/one.txt src/two.txt; do echo "$f"; done >> out.txt
+echo "given and given" > given.txt

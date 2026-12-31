@@ -1,0 +1,77 @@
+Prefix(:=<http://e.org/o#>)
+Prefix(e:=<http://e.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/o>
+
+Declaration(Class(e:A))
+Declaration(Class(e:B))
+Declaration(Class(owl:Thing))
+Declaration(Class(<http://z.org/Nothing>))
+Declaration(ObjectProperty(e:p))
+Declaration(NamedIndividual(e:i))
+Declaration(NamedIndividual(<http://z.org/Thing>))
+Declaration(AnnotationProperty(<http://z.org/Nothing>))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: e:p (e:p)
+
+ObjectPropertyDomain(e:p owl:Thing)
+ObjectPropertyRange(e:p owl:Thing)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: e:A (e:A)
+
+AnnotationAssertion(rdfs:seeAlso e:A <http://z.org/Thing>)
+AnnotationAssertion(<http://z.org/Nothing> e:A "Thing"@en)
+SubClassOf(Annotation(rdfs:comment "Thing") e:A owl:Thing)
+SubClassOf(e:A ObjectSomeValuesFrom(e:p owl:Thing))
+SubClassOf(e:A ObjectHasValue(e:p <http://z.org/Thing>))
+DisjointClasses(e:A owl:Nothing)
+
+# Class: e:B (e:B)
+
+EquivalentClasses(e:B ObjectIntersectionOf(owl:Thing ObjectAllValuesFrom(e:p ObjectUnionOf(e:A owl:Nothing))))
+EquivalentClasses(e:B ObjectOneOf(e:i <http://z.org/Thing>))
+DisjointClasses(e:B owl:Nothing)
+DisjointClasses(e:B <http://z.org/Nothing>)
+
+# Class: owl:Thing (thing)
+
+AnnotationAssertion(rdfs:label owl:Thing "thing")
+
+# Class: <http://z.org/Nothing> (<http://z.org/Nothing>)
+
+SubClassOf(<http://z.org/Nothing> owl:Nothing)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: e:i (e:i)
+
+ObjectPropertyAssertion(e:p e:i <http://z.org/Thing>)
+
+# Individual: <http://z.org/Thing> (a thing)
+
+AnnotationAssertion(rdfs:label <http://z.org/Thing> "a thing")
+ClassAssertion(owl:Thing <http://z.org/Thing>)
+ObjectPropertyAssertion(e:p <http://z.org/Thing> e:i)
+
+
+DLSafeRule(Body(ObjectPropertyAtom(e:p Variable(<urn:swrl:var#x>) Variable(<urn:swrl:var#y>)) ClassAtom(owl:Thing Variable(<urn:swrl:var#x>)))Head(ClassAtom(e:A Variable(<urn:swrl:var#y>))))
+)

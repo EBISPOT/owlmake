@@ -1,0 +1,5 @@
+ID,Source
+obo:AA_1,http://e.org/src1
+http://purl.obolibrary.org/obo/BB_3,obo
+obo:CC_1,AA
+obo:RO_1,rdfs

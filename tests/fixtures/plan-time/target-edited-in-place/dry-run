@@ -1,0 +1,13 @@
+exit 0
+echo made > made.txt
+robot annotate -i annotated.ofn --ontology-iri http://example.org/x.owl -o annotated.ofn
+robot annotate -i beside-another.ofn --ontology-iri http://example.org/x.owl -o beside-another.ofn
+robot merge -i merged.ofn -i b.ofn -o merged.ofn
+robot annotate -i twice.ofn --ontology-iri http://example.org/x.owl -o twice.ofn
+robot annotate -i twice.ofn --version-iri http://example.org/y.owl -o twice.ofn
+robot merge -i staged.ofn -i b.ofn -o staged.tmp.ofn
+mv staged.tmp.ofn staged.ofn
+robot annotate -i tolerated.ofn --ontology-iri http://example.org/x.owl -o tolerated.ofn || true
+robot query -i queried.ofn --query classes.rq queried.csv
+robot verify -i verified.ofn --queries nothing.rq -O .
+robot annotate -i absent.ofn --ontology-iri http://example.org/x.owl -o absent.ofn || echo absent > absent.txt

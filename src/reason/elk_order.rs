@@ -15,6 +15,10 @@
 //! ([`ConcurrentTable`]). Listing the node copies the table's members through
 //! three hash sets of classes, and each copy reorders by its own buckets
 //! ([`class_set_pass`]).
+//!
+//! The classes below another it lists by the nodes of its hierarchy ([`Nodes`]), one for
+//! each set of equivalent classes. Each is numbered as it is made, and the number says
+//! where it stands in the sets the hierarchy is held and searched in.
 
 use std::collections::{HashMap, HashSet};
 
@@ -225,6 +229,208 @@ pub fn class_queue(ont: &Onto, order: NaturalOrder) -> Vec<IRI<RcStr>> {
     queue_of(index_order(ont, order).into_iter().map(|(_, ac)| &ac.component), order)
 }
 
+/// [`class_queue`] of the ontologies `closure`, one and what it imports. The index takes
+/// one after the other, in the order of their identities.
+pub(crate) fn class_queue_of_closure(closure: &[&crate::model::Model]) -> Vec<IRI<RcStr>> {
+    let identity = |model: &crate::model::Model| {
+        let (iri, version) = crate::build::model_ontology_id(model);
+        crate::model::identity_key(iri.as_deref(), version.as_deref())
+    };
+    let mut ontologies = closure.to_vec();
+    ontologies.sort_by_cached_key(|model| identity(model));
+    let mut queue = Queue { seen: HashSet::new(), order: Vec::new(), natural: Default::default() };
+    for model in ontologies {
+        queue.natural = model.natural_order();
+        for (_, ac) in index_order(&model.ont, model.natural_order()) {
+            let _ = queue.axiom(&ac.component);
+        }
+    }
+    queue.order
+}
+
+/// A set of nodes by number: a table with room for a power of two of them, in which a node
+/// stands at its hash or in the first free place after. One of more than 64 places is made
+/// twice as large when three quarters are taken, and a smaller one when all are.
+struct NodeSet {
+    table: Vec<Option<usize>>,
+    size: usize,
+}
+
+impl NodeSet {
+    fn with_room_for(n: usize) -> NodeSet {
+        NodeSet { table: vec![None; n.next_power_of_two()], size: 0 }
+    }
+
+    /// Add `node`, and say whether it was not there.
+    fn add(&mut self, node: usize, hashes: &[u32]) -> bool {
+        let places = self.table.len();
+        let mut at = hashes[node] as usize & (places - 1);
+        while let Some(held) = self.table[at] {
+            if held == node {
+                return false;
+            }
+            at = (at + 1) % places;
+        }
+        self.table[at] = Some(node);
+        self.size += 1;
+        if self.size == if places > 64 { places / 2 + places / 4 } else { places } {
+            let mut larger = NodeSet { table: vec![None; places * 2], size: 0 };
+            for held in self.iter() {
+                larger.add(held, hashes);
+            }
+            *self = larger;
+        }
+        true
+    }
+
+    fn iter(&self) -> impl Iterator<Item = usize> + '_ {
+        self.table.iter().flatten().copied()
+    }
+}
+
+/// The hash of the node that is made as the `number`th.
+fn node_hash(number: u32) -> u32 {
+    let h = number ^ (number >> 20) ^ (number >> 12);
+    h ^ (h >> 7) ^ (h >> 4)
+}
+
+/// The numbers the nodes of every reasoner of one run have, in the order they are made.
+pub struct Numbers(u32);
+
+impl Numbers {
+    /// Those of `reasoners`, which are there before any is asked anything. Each has two
+    /// nodes from the first: its bottom node, and one of its object properties.
+    pub fn of(reasoners: u32) -> Numbers {
+        Numbers(2 * reasoners)
+    }
+
+    fn next(&mut self) -> u32 {
+        self.0 += 1;
+        self.0
+    }
+}
+
+/// The nodes of the hierarchy the reasoner infers, numbered in the order it makes them:
+/// each class of the queue has its node made, and after it those of the classes directly
+/// above it, as far as they are not there.
+///
+/// The reasoner takes classes off the queue with several threads, and finishes one when
+/// those above it are saturated, so its own numbers are a few places from these, and other
+/// ones from one run to the next.
+pub struct Nodes {
+    hashes: Vec<u32>,
+    members: Vec<Vec<String>>,
+    /// The nodes directly below each.
+    below: Vec<NodeSet>,
+    of: HashMap<String, usize>,
+}
+
+impl Nodes {
+    const BOTTOM: usize = 0;
+
+    /// Of the classes `queue`, of which `direct` states (sub, super), the classes directly
+    /// above one, `equivalent` the pairs that are equivalent, and `unsatisfiable` those in
+    /// the bottom node. This is the `nth` reasoner of the run, from 0, and those before it
+    /// in `numbers` have made theirs.
+    pub fn of(
+        queue: &[IRI<RcStr>],
+        direct: &[(String, String)],
+        equivalent: &[(String, String)],
+        unsatisfiable: &[String],
+        numbers: &mut Numbers,
+        nth: u32,
+    ) -> Nodes {
+        let mut nodes = Nodes { hashes: Vec::new(), members: Vec::new(), below: Vec::new(), of: HashMap::new() };
+        let mut bottom: Vec<String> = vec![OWL_NOTHING.to_string()];
+        bottom.extend(unsatisfiable.iter().filter(|c| *c != OWL_NOTHING).cloned());
+        nodes.make(bottom, 2 * nth + 1);
+        let mut same: HashMap<&str, Vec<&str>> = HashMap::new();
+        for (a, b) in equivalent {
+            same.entry(a).or_default().push(b);
+            same.entry(b).or_default().push(a);
+        }
+        let mut above: HashMap<&str, Vec<&str>> = HashMap::new();
+        for (sub, sup) in direct {
+            above.entry(sub).or_default().push(sup);
+        }
+        let mut node_of = |nodes: &mut Nodes, class: &str| match nodes.of.get(class) {
+            Some(node) => *node,
+            None => {
+                let mut members: Vec<String> = vec![class.to_string()];
+                members.extend(same.get(class).into_iter().flatten().map(|c| c.to_string()));
+                nodes.make(members, numbers.next())
+            }
+        };
+        for class in std::iter::once(OWL_THING).chain(queue.iter().map(|class| class.as_ref())) {
+            let node = node_of(&mut nodes, class);
+            if node == Nodes::BOTTOM || class == OWL_THING {
+                continue;
+            }
+            for sup in above.get(class).map_or(&[OWL_THING][..], |classes| classes) {
+                let sup = node_of(&mut nodes, sup);
+                if sup != node {
+                    let Nodes { below, hashes, .. } = &mut nodes;
+                    below[sup].add(node, hashes);
+                }
+            }
+        }
+        nodes
+    }
+
+    fn make(&mut self, members: Vec<String>, number: u32) -> usize {
+        let node = self.members.len();
+        self.hashes.push(node_hash(number));
+        self.of.extend(members.iter().map(|class| (class.clone(), node)));
+        self.members.push(members);
+        self.below.push(NodeSet::with_room_for(16));
+        node
+    }
+
+    /// The classes strictly below `class`, in the order the reasoner's answer lists them:
+    /// that of a hash set of their nodes, which are found going down from `class`, copied
+    /// into one of the classes. `None` where the hierarchy has no node of `class`.
+    pub fn strictly_below(&self, class: &str) -> Option<Vec<String>> {
+        let node = *self.of.get(class)?;
+        let bottom = || std::iter::once(Nodes::BOTTOM);
+        let direct = |node: usize| -> Vec<usize> {
+            match node {
+                Nodes::BOTTOM => Vec::new(),
+                _ if self.below[node].size == 0 => bottom().collect(),
+                _ => self.below[node].iter().collect(),
+            }
+        };
+        let first = direct(node);
+        let mut found = NodeSet::with_room_for(first.len());
+        let mut waiting: std::collections::VecDeque<usize> = first.into();
+        for node in &waiting {
+            found.add(*node, &self.hashes);
+        }
+        while let Some(node) = waiting.pop_front() {
+            for below in direct(node) {
+                if found.add(below, &self.hashes) {
+                    waiting.push_back(below);
+                }
+            }
+        }
+        let mut nodes: Vec<(i32, usize)> = found
+            .iter()
+            .map(|node| (self.members[node].iter().fold(0i32, |sum, class| sum.wrapping_add(class_hash(class))), node))
+            .collect();
+        let count = nodes.len();
+        class_set_pass(&mut nodes, java_hashset_capacity(count));
+        let mut classes: Vec<(i32, &String)> = Vec::new();
+        for (_, node) in nodes {
+            classes.extend(self.members[node].iter().map(|class| (class_hash(class), class)));
+        }
+        let cap = java_hashset_capacity(classes.len()) as u32;
+        classes.sort_by_key(|(hash, _)| {
+            let u = *hash as u32;
+            (u ^ (u >> 16)) & (cap - 1)
+        });
+        Some(classes.into_iter().map(|(_, class)| class.clone()).collect())
+    }
+}
+
 /// A concurrent hash table filled from one thread: power-of-two bins of
 /// `(h ^ (h >>> 16)) & 0x7fffffff`, 16 bins at the first insertion, doubling once
 /// the count reaches three quarters of the bins. A bin is a chain in arrival
@@ -400,8 +606,7 @@ pub fn bottom_node_order(queue: &[IRI<RcStr>], unsat: &[String]) -> Vec<String> 
         grown *= 2;
     }
     class_set_pass(&mut items, grown);
-    let sized = ((m as f32 / 0.75) as usize + 1).max(16).next_power_of_two();
-    class_set_pass(&mut items, sized);
+    class_set_pass(&mut items, crate::owlapi_hash::copy_capacity(m));
     items.into_iter().map(|(_, k)| members[k].clone()).filter(|s| s != OWL_NOTHING).collect()
 }
 
@@ -416,6 +621,32 @@ mod tests {
 
     fn lines(name: &str) -> Vec<String> {
         std::fs::read_to_string(fixtures().join(name)).unwrap().lines().map(str::to_string).collect()
+    }
+
+    /// The classes below another are listed as the reasoner lists them, given the order it
+    /// made its nodes in (`scripts/gen_elk_nodes.sh`): `X_0101` is in the node of `X_0100`,
+    /// and `X_0498` and `X_0499` are unsatisfiable.
+    #[test]
+    fn classes_are_listed_by_the_numbers_of_their_nodes() {
+        const X: &str = "http://purl.obolibrary.org/obo/X_";
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/elk-nodes");
+        let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+        let recorded = read("nodes.txt");
+        let nodes: Vec<Vec<&str>> = recorded.lines().map(|line| line.split('\t').skip(1).collect()).collect();
+        let made: HashMap<&str, usize> = nodes.iter().enumerate().map(|(at, node)| (node[0], at)).collect();
+        let build: horned_owl::model::Build<RcStr> = horned_owl::model::Build::new();
+        let queue: Vec<_> = nodes.iter().map(|node| node[0]).filter(|c| ![OWL_THING, OWL_NOTHING].contains(c)).collect();
+        let queue: Vec<IRI<RcStr>> = queue.into_iter().map(|class| build.iri(class)).collect();
+        let mut direct: Vec<(&str, &str)> =
+            nodes.iter().flat_map(|node| node[1..].iter().map(|above| (node[0], *above))).collect();
+        direct.sort_by_key(|(class, above)| (made[class], made[above]));
+        let direct: Vec<(String, String)> = direct.into_iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        let class = |local: &str| format!("{X}{local}");
+        let equivalent = [(class("0100"), class("0101"))];
+        let unsatisfiable = [class("0498"), class("0499")];
+        let nodes = Nodes::of(&queue, &direct, &equivalent, &unsatisfiable, &mut Numbers::of(1), 0);
+        let below = nodes.strictly_below(&class("root")).unwrap();
+        assert_eq!(below, read("below.txt").lines().collect::<Vec<_>>());
     }
 
     /// The table iterates as `java.util.concurrent.ConcurrentHashMap` does when

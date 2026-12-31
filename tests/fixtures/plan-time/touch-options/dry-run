@@ -1,0 +1,15 @@
+exit 0
+touch -d 2020-01-01 date.tmp
+find date.tmp -mtime +365 > date.txt
+touch -t 202001020304 stamp.tmp
+find stamp.tmp -mtime +365 > stamp.txt
+touch -d '2020-01-01 10:00' reference.tmp && touch -r reference.tmp like.tmp
+find like.tmp -mtime +365 > reference.txt
+touch now.tmp
+find now.tmp -mtime +365 > now.txt
+touch -c not-made.tmp
+echo done > not-made.txt
+touch -d 2020-01-01 itself.tmp
+echo made > itself.txt
+touch -r itself.tmp itself.txt
+find itself.txt -mtime +365 > itself.log

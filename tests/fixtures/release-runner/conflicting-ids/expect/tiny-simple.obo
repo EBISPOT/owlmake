@@ -1,0 +1,24 @@
+format-version: 1.2
+data-version: releases/2020-01-02
+ontology: tiny
+owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)\nPrefix(xml:=<http://www.w3.org/XML/1998/namespace>)\nPrefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\n\nOntology(\nDeclaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#id>))\n\n\nAnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/RO_0000001> \"rel\")\nAnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/RO_0000003> \"RO:0000003\")\nAnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/TINY_0000002> \"TINY:9999\")\nAnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/TINY_0000003> \"other\")\n)
+
+[Term]
+id: TINY:0000001
+
+[Term]
+id: TINY:0000002
+relationship: RO:0000001 TINY:0000001
+
+[Term]
+id: TINY:0000003
+
+[Typedef]
+id: RO:0000001
+
+[Typedef]
+id: far
+
+[Typedef]
+id: near
+

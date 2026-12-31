@@ -1,0 +1,12 @@
+# Each case `dosdp query` refuses and writes nothing for: the pattern, the
+# options beyond `--obo-prefixes=true --ontology=probe.ofn`, whether
+# dosdp-tools refuses it too (`both`) or only owlmake does (`owlmake`), and
+# what the refusal says.
+not.yaml	--catalog=catalog-v001.xml	both	a complement (`not`)
+nameonly.yaml	--catalog=catalog-v001.xml	both	no logical axiom
+mondo-acquired.yaml	--catalog=catalog-v001.xml --print-inferred=true	both	`--print-inferred` is not an option
+mondo-acquired.yaml	--catalog=catalog-v001.xml --reasoner=whelk	both	`whelk` is not a reasoner
+mondo-acquired.yaml		both	unresolved import <http://example.invalid/imported.owl>
+complexrange.yaml	--catalog=catalog-v001.xml --reasoner=elk	owlmake	only a reasoner can answer
+mondo-acquired.yaml	--catalog=catalog-v001.xml --output-conformance=conformance.owl	owlmake	--output-conformance is not supported
+unannotated.yaml	--catalog=catalog-v001.xml --restrict-axioms-to=annotation	owlmake	no annotation for a query of its annotations

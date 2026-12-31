@@ -1,0 +1,7 @@
+exit 0
+robot annotate -i a.ofn --ontology-iri http://example.org/first.owl -o whole.ofn \
+  annotate --ontology-iri http://example.org/second.owl -o whole.ofn
+make stopped.ofn
+robot annotate -i a.ofn --ontology-iri http://example.org/first.owl -o stopped.ofn \
+  merge -i missing.ofn -o stopped.ofn
+cat stopped.ofn whole.ofn > out.txt

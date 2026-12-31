@@ -1,0 +1,7 @@
+defined_class	defined_class_label	disease1	disease1_label	disease2	disease2_label
+http://purl.obolibrary.org/obo/MONDO_3000001	union	http://purl.obolibrary.org/obo/MONDO_3000002	a label	http://purl.obolibrary.org/obo/MONDO_3000011	b label
+http://purl.obolibrary.org/obo/MONDO_3000001	union	http://purl.obolibrary.org/obo/MONDO_3000011	b label	http://purl.obolibrary.org/obo/MONDO_3000002	a label
+http://purl.obolibrary.org/obo/MONDO_3000003	union	http://purl.obolibrary.org/obo/MONDO_1000001	anemia	http://purl.obolibrary.org/obo/MONDO_1000004	tab	here \"quoted\" back\slash, comma
+http://purl.obolibrary.org/obo/MONDO_3000003	union	http://purl.obolibrary.org/obo/MONDO_1000004	tab	here \"quoted\" back\slash, comma	http://purl.obolibrary.org/obo/MONDO_1000001	anemia
+http://purl.obolibrary.org/obo/MONDO_3000004	union4	http://purl.obolibrary.org/obo/MONDO_3000002	a label	http://purl.obolibrary.org/obo/MONDO_3000011	b label
+http://purl.obolibrary.org/obo/MONDO_3000004	union4	http://purl.obolibrary.org/obo/MONDO_3000011	b label	http://purl.obolibrary.org/obo/MONDO_3000002	a label

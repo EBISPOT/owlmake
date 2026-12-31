@@ -1,0 +1,18 @@
+exit 0
+echo "sub/x sub/diffr-x.txt sub/base-x.src sub/base-x.src common.src" > sub/diffr-x.txt
+echo "any sub/chain-x" > sub/chain-x.txt
+echo "link sub/x" > sub/link-x.src
+echo "sub/x sub/chain-x sub/link-x.src" > sub/chain-x
+echo "lib foo" > lib/foo.txt
+echo "opens b" > a-b.txt
+echo "one a" > a.res
+echo "one b" > b.res
+echo two > sub/c.two
+echo "two sub/c" > sub/c.res
+echo "after z" > z.cls
+echo "first d" > d.rep
+cat sub/diffr-x.txt sub/chain-x.txt sub/chain-x sub/note-a.txt lib/foo.txt a-b.txt a.res b.res sub/c.res z.cls d.rep > out.txt
+echo "other/z other/diffr-z.txt other/base-z.src other/base-z.src common.src" > other/diffr-z.txt
+echo "link other/z" > other/link-z.src
+echo "other/z other/chain-z other/link-z.src" > other/chain-z
+rm other/link-z.src sub/link-x.src

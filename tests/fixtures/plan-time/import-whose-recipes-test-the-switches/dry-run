@@ -1,0 +1,44 @@
+exit 0
+make IMP=false kept.txt
+if [ true = true ] && [ false = true ]; then cat a.ofn > mirror/a.owl && echo made mirror/a.owl >> runs.txt; fi
+if [ false = true ]; then cat mirror/a.owl > imports/a_import.owl && echo made imports/a_import.owl >> runs.txt; fi
+cat imports/a_import.owl > kept.txt
+echo made kept.txt >> runs.txt
+echo "# again" >> runs.txt
+make IMP=false kept.txt
+if [ true = true ] && [ false = true ]; then cat a.ofn > mirror/a.owl && echo made mirror/a.owl >> runs.txt; fi
+if [ false = true ]; then cat mirror/a.owl > imports/a_import.owl && echo made imports/a_import.owl >> runs.txt; fi
+cat imports/a_import.owl > kept.txt
+echo made kept.txt >> runs.txt
+echo "# a module that is not there" >> runs.txt
+make IMP=false later.txt
+if [ true = true ] && [ false = true ]; then cat b.ofn > mirror/b.owl && echo made mirror/b.owl >> runs.txt; fi
+if [ false = true ]; then cat mirror/b.owl > imports/b_import.owl && echo made imports/b_import.owl >> runs.txt; fi
+echo made later.txt >> runs.txt
+echo "# a file cut from a mirror that is not there" >> runs.txt
+make IMP=false cut.txt
+if [ true = true ] && [ false = true ]; then cat a.ofn > mirror/a.owl && echo made mirror/a.owl >> runs.txt; fi
+cat mirror/a.owl > cut.txt
+echo made cut.txt >> runs.txt
+echo "# the switch on" >> runs.txt
+make -B kept.txt cut.txt
+if [ true = true ] && [ true = true ]; then cat a.ofn > mirror/a.owl && echo made mirror/a.owl >> runs.txt; fi
+if [ true = true ]; then cat mirror/a.owl > imports/a_import.owl && echo made imports/a_import.owl >> runs.txt; fi
+cat imports/a_import.owl > kept.txt
+echo made kept.txt >> runs.txt
+cat mirror/a.owl > cut.txt
+echo made cut.txt >> runs.txt
+echo "# a new source, the switch off" >> runs.txt
+make -W a.ofn IMP=false kept.txt
+if [ true = true ] && [ false = true ]; then cat a.ofn > mirror/a.owl && echo made mirror/a.owl >> runs.txt; fi
+if [ false = true ]; then cat mirror/a.owl > imports/a_import.owl && echo made imports/a_import.owl >> runs.txt; fi
+cat imports/a_import.owl > kept.txt
+echo made kept.txt >> runs.txt
+echo "# a new source, the mirrors off" >> runs.txt
+make -W a.ofn MIR=false kept.txt
+if [ false = true ] && [ true = true ]; then cat a.ofn > mirror/a.owl && echo made mirror/a.owl >> runs.txt; fi
+if [ true = true ]; then cat mirror/a.owl > imports/a_import.owl && echo made imports/a_import.owl >> runs.txt; fi
+cat imports/a_import.owl > kept.txt
+echo made kept.txt >> runs.txt
+ls imports mirror > out.txt
+cat runs.txt kept.txt >> out.txt

@@ -1,0 +1,26 @@
+exit 0
+echo first > later-line.txt
+test -f nosuch || echo caught >> later-line.txt
+test -f a.ofn && test -f nosuch || echo caught > whole-list.txt
+false || false || echo third > twice.txt
+test -f nosuch || echo one > goes-on.txt && echo two >> goes-on.txt || echo three >> goes-on.txt
+grep -q on flag && cp flag flagged.txt || echo absent > flagged.txt
+false; test -f a.ofn || echo caught > after-a-semicolon.txt; echo end >> after-a-semicolon.txt
+if [ -f a.ofn ]; then false; test -f nosuch || echo caught > in-an-if.txt; fi
+robot convert -i nosuch.ofn -o replaced.ofn || cp a.ofn replaced.ofn
+robot convert -i a.ofn -o kept.ofn || echo failed > kept.ofn
+robot convert -i a.ofn -o beside.ofn
+robot convert -i nosuch.ofn -o beside-side.ofn || echo failed > beside.txt
+robot merge -i a.ofn -i b.ofn -o staged.tmp.ofn && robot convert -i nosuch.ofn -o staged.ofn || cp staged.tmp.ofn staged.ofn
+robot merge -i a.ofn -o edited.ofn
+grep -q nosuch edited.ofn || sed -i s/example.org/example.com/g edited.ofn
+robot merge -i a.ofn -o merged.ofn || touch merged.txt
+robot merge -i merged.ofn -i b.ofn -o merged.ofn
+robot validate-profile --profile DL -i a.ofn -o reported.txt || { cat reported.txt && exit 1; }
+robot merge -i a.ofn -o copied.ofn
+test -f nosuch || cp b.ofn copied.ofn
+robot merge -i a.ofn -o copied-and-annotated.ofn
+test -f nosuch || cp b.ofn copied-and-annotated.ofn
+robot annotate -i copied-and-annotated.ofn --ontology-iri http://example.org/annotated.owl -o copied-and-annotated.ofn
+robot merge -i a.ofn -o not-copied.ofn
+cp nosuch.ofn not-copied.ofn || echo no > not-copied.txt

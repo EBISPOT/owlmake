@@ -1,0 +1,59 @@
+Prefix(:=<http://ontology.invalid/in.owl#>)
+Prefix(x:=<http://ontology.invalid/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ontology.invalid/in.owl>
+
+Declaration(Class(x:A))
+Declaration(Class(x:B))
+Declaration(ObjectProperty(x:p))
+Declaration(NamedIndividual(x:i))
+Declaration(NamedIndividual(x:j))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: x:p (part)
+
+AnnotationAssertion(rdfs:label x:p "part")
+
+
+
+############################
+#   Classes
+############################
+
+# Class: x:A (a)
+
+AnnotationAssertion(rdfs:label x:A "a")
+SubClassOf(x:A ObjectExactCardinality(0 x:p ObjectIntersectionOf(x:B ObjectComplementOf(x:A))))
+SubClassOf(x:A ObjectMaxCardinality(3 x:p))
+
+# Class: x:B (b)
+
+AnnotationAssertion(rdfs:label x:B "b")
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: x:i (x:i)
+
+ClassAssertion(x:A x:i)
+ObjectPropertyAssertion(x:p x:i _:genid2147483657)
+
+# Individual: x:j (x:j)
+
+ObjectPropertyAssertion(x:p x:j _:genid2147483649)
+
+
+ClassAssertion(x:B _:genid2147483649)
+ClassAssertion(x:B _:genid2147483657)
+)

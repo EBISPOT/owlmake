@@ -1,0 +1,31 @@
+exit 0
+touch -d '2024-01-01 00:00' old.in other.in
+echo logged > log.txt
+touch -d '2024-01-02 00:00' log.txt
+touch -d '2024-01-03 00:00' new.in
+echo "first old.in old.in old.in" >> log.txt
+echo "second old.in old.in new.in old.in new.in" >> log.txt
+mkdir dir
+echo "third other.in other.in new.in other.in new.in dir" >> log.txt
+cp old.in one.mid
+cat one.mid >> made.txt
+echo told > told.txt
+cat told.txt > two.mid
+cat two.mid >> made.txt
+echo first > first.mid
+cat first.mid old.in >> always.txt
+echo "each time" >> always.txt
+cat parts/x.in parts/y.in >> listed.txt
+echo "opens old.in" >> listed.txt
+echo "x from parts/x.in" >> x.part
+echo "part too, from old.in" >> x.part
+echo "y from parts/y.in" >> y.part
+echo "own $AT old, changed" >> own.txt
+echo "own $AT other" >> own.txt
+echo test-one >> test.log
+echo one >> test.log
+echo test-two >> test.log
+echo two >> test.log
+echo test-three >> test.log
+echo three >> test.log
+cat log.txt made.txt always.txt listed.txt x.part y.part own.txt test.log > out.txt

@@ -1,0 +1,51 @@
+?c	?p	?v
+<http://example.org/r#C13>	<http://www.w3.org/2000/01/rdf-schema#comment>	"About alpha."
+<http://example.org/r#C25>	<http://www.w3.org/2000/01/rdf-schema#comment>	"About alpha."
+<http://example.org/r#C16>	<http://www.w3.org/2000/01/rdf-schema#comment>	"About delta."
+<http://example.org/r#C19>	<http://www.w3.org/2000/01/rdf-schema#comment>	"About alpha."
+<http://example.org/r#C7>	<http://www.w3.org/2000/01/rdf-schema#comment>	"About alpha."
+<http://example.org/r#C22>	<http://www.w3.org/2000/01/rdf-schema#comment>	"About delta."
+<http://example.org/r#C4>	<http://www.w3.org/2000/01/rdf-schema#comment>	"About delta."
+<http://example.org/r#C10>	<http://www.w3.org/2000/01/rdf-schema#comment>	"About delta."
+<http://example.org/r#C1>	<http://www.w3.org/2000/01/rdf-schema#comment>	"About alpha."
+<http://example.org/r#C28>	<http://www.w3.org/2000/01/rdf-schema#comment>	"About delta."
+<http://example.org/r#C18>	<http://www.w3.org/2000/01/rdf-schema#label>	"sigma 5"
+<http://example.org/r#C22>	<http://www.w3.org/2000/01/rdf-schema#label>	"beta 7"
+<http://example.org/r#C29>	<http://www.w3.org/2000/01/rdf-schema#label>	"epsilon"@en
+<http://example.org/r#C5>	<http://www.w3.org/2000/01/rdf-schema#label>	"nu"@en
+<http://example.org/r#C28>	<http://www.w3.org/2000/01/rdf-schema#label>	"theta 9"
+<http://example.org/r#C19>	<http://www.w3.org/2000/01/rdf-schema#label>	"tau 6"
+<http://example.org/r#C16>	<http://www.w3.org/2000/01/rdf-schema#label>	"pi 5"
+<http://example.org/r#C9>	<http://www.w3.org/2000/01/rdf-schema#label>	"epsilon"@en
+<http://example.org/r#C8>	<http://www.w3.org/2000/01/rdf-schema#label>	"theta 2"
+<http://example.org/r#C26>	<http://www.w3.org/2000/01/rdf-schema#label>	"zeta 8"
+<http://example.org/r#C9>	<http://www.w3.org/2000/01/rdf-schema#label>	"iota 2"
+<http://example.org/r#C10>	<http://www.w3.org/2000/01/rdf-schema#label>	"kappa 3"
+<http://example.org/r#C25>	<http://www.w3.org/2000/01/rdf-schema#label>	"epsilon 8"
+<http://example.org/r#C3>	<http://www.w3.org/2000/01/rdf-schema#label>	"gamma 0"
+<http://example.org/r#C29>	<http://www.w3.org/2000/01/rdf-schema#label>	"iota 9"
+<http://example.org/r#C11>	<http://www.w3.org/2000/01/rdf-schema#label>	"lambda 3"
+<http://example.org/r#C17>	<http://www.w3.org/2000/01/rdf-schema#label>	"iota"@en
+<http://example.org/r#C2>	<http://www.w3.org/2000/01/rdf-schema#label>	"beta 0"
+<http://example.org/r#C30>	<http://www.w3.org/2000/01/rdf-schema#label>	"kappa 9"
+<http://example.org/r#C24>	<http://www.w3.org/2000/01/rdf-schema#label>	"delta 7"
+<http://example.org/r#C21>	<http://www.w3.org/2000/01/rdf-schema#label>	"alpha"@en
+<http://example.org/r#C17>	<http://www.w3.org/2000/01/rdf-schema#label>	"rho 5"
+<http://example.org/r#C12>	<http://www.w3.org/2000/01/rdf-schema#label>	"mu 3"
+<http://example.org/r#C25>	<http://www.w3.org/2000/01/rdf-schema#label>	"nu"@en
+<http://example.org/r#C14>	<http://www.w3.org/2000/01/rdf-schema#label>	"xi 4"
+<http://example.org/r#C23>	<http://www.w3.org/2000/01/rdf-schema#label>	"gamma 7"
+<http://example.org/r#C7>	<http://www.w3.org/2000/01/rdf-schema#label>	"eta 2"
+<http://example.org/r#C5>	<http://www.w3.org/2000/01/rdf-schema#label>	"epsilon 1"
+<http://example.org/r#C1>	<http://www.w3.org/2000/01/rdf-schema#label>	"alpha"@en
+<http://example.org/r#C4>	<http://www.w3.org/2000/01/rdf-schema#label>	"delta 1"
+<http://example.org/r#C1>	<http://www.w3.org/2000/01/rdf-schema#label>	"alpha 0"
+<http://example.org/r#C15>	<http://www.w3.org/2000/01/rdf-schema#label>	"omicron 4"
+<http://example.org/r#C21>	<http://www.w3.org/2000/01/rdf-schema#label>	"alpha 6"
+<http://example.org/r#C13>	<http://www.w3.org/2000/01/rdf-schema#label>	"rho"@en
+<http://example.org/r#C6>	<http://example.org/r#note>	1
+<http://example.org/r#C26>	<http://example.org/r#note>	1
+<http://example.org/r#C21>	<http://example.org/r#note>	0
+<http://example.org/r#C16>	<http://example.org/r#note>	3
+<http://example.org/r#C11>	<http://example.org/r#note>	2
+<http://example.org/r#C1>	<http://example.org/r#note>	0

@@ -1,0 +1,4 @@
+id: gzm
+title: "A gzipped copy asked for as earlier releases ask for it"
+gzip_main: true
+export_formats: [ttl, db, obo]

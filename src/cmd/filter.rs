@@ -2,7 +2,7 @@
 //! terms and `--select` groups choose objects, and how an axiom is judged
 //! against them, is [`crate::cmd::objects`].
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use anyhow::Result;
@@ -102,6 +102,7 @@ impl Args {
             allow_punning: self.allow_punning.clone(),
             preserve_structure: self.preserve_structure.clone(),
             whole_ontology_without_terms: false,
+            ontology_iri: self.ontology_iri.clone(),
         }
     }
 }
@@ -126,14 +127,11 @@ pub fn step(
         &args.base_iri,
         &args.term_options(),
     )?;
-    if let Some(iri) = &args.ontology_iri {
-        set_ontology_iri(&mut kept, iri)?;
-    }
     crate::cmd::maybe_save(&mut kept, args.output.as_deref(), args.format.as_deref())?;
     Ok(Some(kept))
 }
 
-/// In-process entry point (`extract`'s subset path and the in-memory API). With
+/// In-process entry point (the in-memory API). With
 /// `signature_opt == Some(true)` an axiom is kept when every IRI it names is
 /// selected; otherwise when any of its objects is.
 pub fn filter(
@@ -200,8 +198,7 @@ pub fn filter_with(
 
     let mut kept: Vec<AnnotatedComponent<RcStr>> = Vec::new();
     let mut bridges: Vec<Component<RcStr>> = Vec::new();
-    let mut span_shared = HashMap::new();
-    let mut cross_add = HashMap::new();
+    let mut relinks = crate::cmd::remove::Relinks::default();
     {
         let sel = Selection::new(&model);
         let request = Request {
@@ -225,7 +222,7 @@ pub fn filter_with(
             };
             kept = objects::judge_axioms(sel.axioms(), &chosen, &judge)?;
             if Switch::read(opts.preserve_structure.as_ref(), "preserve-structure", true)? {
-                bridges = span_kept(&model, &chosen, &axiom_selectors, &base, &mut span_shared, &mut cross_add);
+                bridges = span_kept(&model, &chosen, &axiom_selectors, &base, &mut relinks);
             }
             if annotations {
                 kept.extend(sel.annotation_axioms(&chosen));
@@ -234,8 +231,7 @@ pub fn filter_with(
     }
 
     let mut model = model;
-    model.cross_shared.extend(cross_add);
-    model.span_shared.extend(span_shared);
+    model.span_shared.extend(relinks.shared());
     let mut kept = {
         use horned_owl::model::MutableOntology;
         use horned_owl::ontology::set::SetOntology;
@@ -272,16 +268,7 @@ pub fn filter_with(
         for b in bridges {
             ont.insert(b);
         }
-        if keep_imports {
-            for iri in &model.inlined_imports {
-                ont.insert(Component::Import(horned_owl::model::Import(model.build.iri(iri.as_str()))));
-            }
-        }
-        let mut out = crate::model::Model::from_parts(ont, model.prefixes);
-        // The banner labels are NOT carried: a filter keeps a subset, and a
-        // label it dropped is not one the written document has. The writer
-        // names each section from what it writes, and from the closure where
-        // imports remain.
+        let mut out = crate::model::Model::of_axioms(ont, &model);
         out.import_order = model.import_order;
         // NOT the document format's prefix map. `filter` builds a NEW ontology from
         // the retained axioms, and a new ontology has a fresh format — so its
@@ -295,14 +282,19 @@ pub fn filter_with(
         // two `xmlns:`/`idspace:` lines to `mondo-simple.owl` and
         // `mondo-simple.obo`.
         out.explicit_prefixes = model.explicit_prefixes;
-        out.format_prefixes_cleared = true;
+        out.opened = model.opened;
+        out.new_document_format();
         // What the command line binds and adds is the command's, not the
         // document's: the new ontology is written with the prefixes it adds.
         out.context = model.context;
         out.added_prefixes = model.added_prefixes;
         out.owl_genid_refs = model.owl_genid_refs;
         out.owl_label_order = model.owl_label_order;
-        out.imports_closure = model.imports_closure;
+        // What the new ontology says it imports is a declaration it is given, and no
+        // document has been read for it: whatever it names and does not declare, it
+        // states the type of.
+        out.leave_imports_unread();
+        out.imports_from = model.imports_from;
         out.shared_anon = model.shared_anon;
         // The `spanGaps` groups computed above: without them the rebuilt model
         // loses the fact that a set of re-links is one object, and the numbering
@@ -314,6 +306,12 @@ pub fn filter_with(
     };
 
     drops.apply(&mut kept)?;
+    if let Some(iri) = &opts.ontology_iri {
+        set_ontology_iri(&mut kept, iri)?;
+    }
+    // A label the filter dropped, or one an import gives, is not one the new
+    // ontology has.
+    crate::cmd::stand_alone(&mut kept);
     Ok(kept)
 }
 
@@ -327,11 +325,10 @@ fn span_kept(
     chosen: &HashSet<objects::Obj>,
     axiom_selectors: &[String],
     base: &[String],
-    shared: &mut HashMap<String, u64>,
-    cross: &mut HashMap<String, u64>,
+    relinks: &mut crate::cmd::remove::Relinks,
 ) -> Vec<Component<RcStr>> {
     let root = crate::cmd::remove::own_ontology(model);
-    let bridges = crate::cmd::remove::span_gaps(root.as_ref().unwrap_or(model), chosen, shared, cross);
+    let bridges = crate::cmd::remove::span_gaps(root.as_ref().unwrap_or(model), chosen, relinks);
     let (internal, external) = objects::namespace_flags(axiom_selectors);
     bridges.into_iter().filter(|b| objects::in_namespace(b, internal, external, base)).collect()
 }

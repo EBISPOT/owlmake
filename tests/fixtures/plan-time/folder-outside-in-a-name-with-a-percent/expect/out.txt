@@ -1,0 +1,8 @@
+a now
+k
+a a.txt
+b
+k
+b b.txt
+ro
+a.cp b.cp

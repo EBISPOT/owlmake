@@ -1,0 +1,3 @@
+@prefix : <http://x.org/> .
+:c :q :a , [] , [ :r 1 ] .
+:a :r "tag"@en-gb , "Hans"@zh-hans .

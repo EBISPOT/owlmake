@@ -1,0 +1,7 @@
+format-version: 1.2
+ontology: patch
+
+[Term]
+id: EX:0000003
+name: three
+is_a: EX:0000001 ! one

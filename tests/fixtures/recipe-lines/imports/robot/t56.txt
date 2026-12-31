@@ -1,0 +1,5 @@
+OWL 2 DL Profile Report: Ontology and imports closure NOT in profile. The following violations are present:
+Use of undeclared annotation property: <http://e.org/x#note> in annotation [Annotation(<http://e.org/x#note> "a note") in AnnotationAssertion(<http://e.org/x#note> <http://e.org/x#A> "a note")]
+Use of undeclared class: <http://e.org/x#B> [SubClassOf(<http://e.org/x#A> <http://e.org/x#B>) in OntologyID(OntologyIRI(<http://e.org/bare.owl>) VersionIRI(<null>))]
+Use of undeclared class: <http://e.org/x#B> [SubClassOf(<http://e.org/x#B> ObjectSomeValuesFrom(<http://e.org/x#p> <http://e.org/x#A>)) in OntologyID(OntologyIRI(<http://e.org/bare.owl>) VersionIRI(<null>))]
+Use of undeclared object property: <http://e.org/x#p> [SubClassOf(<http://e.org/x#B> ObjectSomeValuesFrom(<http://e.org/x#p> <http://e.org/x#A>)) in OntologyID(OntologyIRI(<http://e.org/bare.owl>) VersionIRI(<null>))]

@@ -1,0 +1,17 @@
+Makefile
+chosen.mid.gen
+chosen.out
+chosen.src
+extra.txt
+kept.mid.gen
+kept.out
+made.txt
+made.txt.gen
+more.txt
+more.txt.raw
+second.txt
+second.txt.raw
+source.txt
+source.txt.copy
+sub/source.txt
+sub/source.txt.copy

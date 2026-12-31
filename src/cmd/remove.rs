@@ -120,6 +120,8 @@ pub struct TermOptions {
     /// `remove` takes every axiom. Off, a caller removing a list of its own
     /// removes nothing when the list is empty.
     pub whole_ontology_without_terms: bool,
+    /// The IRI of the ontology a `filter` makes, in place of the one it was made from.
+    pub ontology_iri: Option<String>,
 }
 
 impl Args {
@@ -136,6 +138,7 @@ impl Args {
             allow_punning: self.allow_punning.clone(),
             preserve_structure: self.preserve_structure.clone(),
             whole_ontology_without_terms: true,
+            ontology_iri: None,
         }
     }
 }
@@ -213,18 +216,21 @@ pub fn remove_with(
         let mut group = objects::split_selects(value);
         // `--select imports` hands on the ontology without its closure: the
         // axioms the imports lent go, and the `owl:imports` declarations with
-        // them.
+        // them. An ontology whose closure outlives its imports has none to take
+        // out, and keeps the closure.
         if let Some(i) = group.iter().position(|s| s == "imports") {
-            let lent: Vec<_> = model
-                .ont
-                .iter()
-                .filter(|ac| model.imported_components.contains(*ac) || matches!(ac.component, Component::Import(_)))
-                .cloned()
-                .collect();
-            for ac in lent {
-                model.ont.remove(&ac);
+            if !model.outlives_imports() {
+                let lent: Vec<_> = model
+                    .ont
+                    .iter()
+                    .filter(|ac| model.imported_components.contains(*ac) || matches!(ac.component, Component::Import(_)))
+                    .cloned()
+                    .collect();
+                for ac in lent {
+                    model.ont.remove(&ac);
+                }
+                model.detach_import_closure();
             }
-            model.detach_import_closure();
             group.remove(i);
         }
         if let Some(i) = group.iter().position(|s| s == "ontology") {
@@ -252,8 +258,7 @@ pub fn remove_with(
         let axiom_selectors = objects::axiom_selectors(axioms);
         let base = objects::base_namespaces(&model, base_iri);
         let plain = objects::plain_datatype(&model);
-        let mut span_shared: HashMap<String, u64> = HashMap::new();
-        let mut cross_add: HashMap<String, u64> = HashMap::new();
+        let mut relinks = Relinks::default();
         let (doomed, bridges) = {
             let sel = Selection::new(&model);
             let allow_punning = Switch::read(opts.allow_punning.as_ref(), "allow-punning", false)?;
@@ -292,7 +297,7 @@ pub fn remove_with(
                     }
                     let root = own_ontology(&model);
                     let (internal, external) = objects::namespace_flags(&axiom_selectors);
-                    span_gaps(root.as_ref().unwrap_or(&model), &surviving, &mut span_shared, &mut cross_add)
+                    span_gaps(root.as_ref().unwrap_or(&model), &surviving, &mut relinks)
                     .into_iter()
                     .filter(|b| !(anonymous && matches!(b, Component::SubClassOf(sc) if !matches!(sc.sup, CE::Class(_)))))
                     .filter(|b| objects::in_namespace(b, internal, external, &base))
@@ -307,10 +312,9 @@ pub fn remove_with(
             model.ont.remove(ac);
         }
         for b in bridges {
-            model.ont.insert(b);
+            model.assert_own(b);
         }
-        model.span_shared.extend(span_shared);
-        model.cross_shared.extend(cross_add);
+        model.span_shared.extend(relinks.shared());
     }
     drops.apply(&mut model)?;
     Ok(model)
@@ -331,6 +335,26 @@ pub(crate) fn own_ontology(model: &Model) -> Option<Model> {
 
 type Rc = horned_owl::model::RcStr;
 
+/// The anonymous superclass expressions [`span_gaps`] has re-linked, each as its
+/// `owner\u{1}signature` with the source expression it came from. The expression first
+/// re-linked to a class stays when another walk, or a later pass over the same
+/// ontology, reaches an equal one from another source.
+#[derive(Default)]
+pub(crate) struct Relinks(std::collections::BTreeMap<String, (String, String)>);
+
+impl Relinks {
+    /// The re-links that are one object with another, by group: those made from one
+    /// source expression, whichever pass made them.
+    pub(crate) fn shared(self) -> HashMap<String, u64> {
+        let mut by_source: std::collections::BTreeMap<(String, String), Vec<String>> = Default::default();
+        for (relink, source) in self.0 {
+            by_source.entry(source).or_default().push(relink);
+        }
+        let shared = by_source.into_values().filter(|relinks| relinks.len() > 1);
+        (1..).zip(shared).flat_map(|(group, relinks)| relinks.into_iter().map(move |r| (r, group))).collect()
+    }
+}
+
 /// The axioms that re-assert the hierarchy among `surviving` across what is not
 /// in it. Each class of `surviving` is linked to each superclass expression
 /// every entity of which is in `surviving` (an expression's datatypes
@@ -346,8 +370,7 @@ type Rc = horned_owl::model::RcStr;
 pub(crate) fn span_gaps(
     model: &Model,
     surviving: &HashSet<objects::Obj>,
-    shared_out: &mut HashMap<String, u64>,
-    cross_out: &mut HashMap<String, u64>,
+    relinks: &mut Relinks,
 ) -> Vec<Component<Rc>> {
     use horned_owl::model::SubClassOf;
     let plain = objects::plain_datatype(model);
@@ -487,18 +510,12 @@ pub(crate) fn span_gaps(
         with_bucket.into_iter().map(|(_, _, k)| k.clone()).collect()
     };
     let mut out: Vec<Component<Rc>> = Vec::new();
-    // signature -> the source expressions every re-link with that signature came from
-    // source expression -> the `owner\u{1}signature` keys of the re-links made from it
-    let mut by_sig: HashMap<(String, String), Vec<String>> = HashMap::new();
-    let mut cross_add: HashMap<String, u64> = HashMap::new();
     // The `SubClassOf` axioms the model ALREADY holds, by `subject + super`. A
     // bridge equal to one of them is absorbed — axiom equality is structural and
     // the ontology is a set — so it costs no blank node, and neither should the
     // grouping. Six of UBERON's bridges are absorbed this way, which is why gap
     // spanning costs it nothing at all there.
     let mut already: HashSet<String> = HashSet::new();
-    let mut bridge_dbg = String::new();
-    let span_log = std::env::var("OM_SPAN_LOG").is_ok();
     // The run-wide set of (subject, superclass) pairs, compared structurally, which
     // both dedupes re-links and gates the recursion.
     let mut class_pairs: HashSet<String> = HashSet::new();
@@ -556,11 +573,8 @@ pub(crate) fn span_gaps(
                 }
                 if !matches!(sc, CE::Class(_)) {
                     let bkey = format!("{}\u{1}{}", c, sig);
-                    if span_log {
-                        bridge_dbg.push_str(&format!("BR\t{}\t{}.{}\t{}\n", c, src.0, src.1, sig));
-                    }
                     if !already.contains(&bkey) {
-                        by_sig.entry(src.clone()).or_insert_with(Vec::new).push(bkey);
+                        relinks.0.entry(bkey).or_insert(src);
                     }
                 }
                 out.push(Component::SubClassOf(SubClassOf { sub: csub.clone(), sup: sc }));
@@ -584,39 +598,6 @@ pub(crate) fn span_gaps(
     // object/data/annotation properties so retained sub-properties reconnect to
     // their nearest retained super-property.
     span_property_gaps(model, &removed, &mut out);
-    // A signature is one shared object only when EVERY re-link carrying it traces
-    // to the same source expression, and there is more than one of them.
-    // Every re-link made from one source expression is that one object: give them a
-    // group so the numbering pass can spend a single blank node on the set, without
-    // touching any other occurrence of the same structure.
-    // Deterministic order, and FIRST writer wins: the pair inserted first keeps the
-    // expression. Iterating the map directly would leave the winner up to Rust's
-    // randomised hash order whenever one (owner, structure) pair is reachable from
-    // two sources.
-    let mut group = 0u64;
-    let mut span_dbg = String::new();
-    let mut srcs: Vec<_> = by_sig.into_iter().collect();
-    srcs.sort_by(|a, b| a.0.cmp(&b.0));
-    for (_src, keys) in srcs {
-        if keys.len() > 1 {
-            group += 1;
-            if std::env::var("OM_SPAN_LOG").is_ok() {
-                span_dbg.push_str(&format!("group {group} source {:?} keys {}\n", _src, keys.len()));
-            }
-            for k in keys {
-                shared_out.entry(k).or_insert(group);
-            }
-        }
-    }
-    for (k, g) in cross_add {
-        cross_out.entry(k).or_insert(g);
-    }
-    if !span_dbg.is_empty() {
-        std::fs::write("/tmp/om_span_sources.txt", &span_dbg).ok();
-    }
-    if !bridge_dbg.is_empty() {
-        std::fs::write("/tmp/om_bridges.txt", &bridge_dbg).ok();
-    }
     out
 }
 

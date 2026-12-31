@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<catalog prefer="public" xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+    <uri id="a" name="http://purl.obolibrary.org/obo/tiny/other_import.owl" uri="imported-entities-import.ofn"/>
+</catalog>

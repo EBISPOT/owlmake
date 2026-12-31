@@ -1,0 +1,10 @@
+@prefix :      <http://example.org/> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+
+:Organ  :named  [ a       :Name ;
+                  :says   "organ & <tissue>"
+                ] .
+
+:Leaf   :named  [ a       :Name ;
+                  :says   "leaf"@en
+                ] .

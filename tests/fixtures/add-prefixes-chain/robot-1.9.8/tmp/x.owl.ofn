@@ -1,0 +1,42 @@
+Prefix(:=<http://purl.obolibrary.org/obo/x.owl#>)
+Prefix(EFO:=<http://www.ebi.ac.uk/efo/EFO_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(MESH:=<http://identifiers.org/mesh/>)
+Prefix(OMIM:=<https://omim.org/entry/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(skos:=<http://www.w3.org/2004/02/skos/core#>)
+Prefix(Orphanet:=<http://www.orpha.net/ORDO/Orphanet_>)
+Prefix(oboInOwl:=<http://www.geneontology.org/formats/oboInOwl#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/x.owl>
+<http://purl.obolibrary.org/obo/x/releases/2026-01-01/x.owl>
+
+Declaration(Class(obo:X_0000001))
+Declaration(Class(obo:X_0000002))
+Declaration(AnnotationProperty(skos:closeMatch))
+Declaration(AnnotationProperty(skos:exactMatch))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:X_0000001 (disease one)
+
+AnnotationAssertion(rdfs:label obo:X_0000001 "disease one")
+AnnotationAssertion(skos:closeMatch obo:X_0000001 MESH:D000001)
+AnnotationAssertion(skos:exactMatch obo:X_0000001 <https://omim.org/entry/100100>)
+
+# Class: obo:X_0000002 (disease two)
+
+AnnotationAssertion(rdfs:label obo:X_0000002 "disease two")
+AnnotationAssertion(skos:exactMatch obo:X_0000002 <http://www.orpha.net/ORDO/Orphanet_558>)
+SubClassOf(obo:X_0000002 obo:X_0000001)
+
+
+)

@@ -297,6 +297,10 @@ fn utf16_prefix(s: &str, n: usize) -> String {
 #[derive(Debug)]
 pub(crate) struct Regex {
     inner: fancy_regex::Regex,
+    /// The pattern for a text no line terminator ends, where it has a `$` or a `\Z` for
+    /// the text's end: each matches at the very end of such a text and nowhere else, which
+    /// takes no looking ahead.
+    unterminated: Option<fancy_regex::Regex>,
     groups: usize,
     names: HashMap<String, usize>,
 }
@@ -333,6 +337,8 @@ pub(crate) struct Modifiers {
     pub(crate) dotall: bool,
     /// The pattern is the text it matches, no character of it a construct.
     pub(crate) literal: bool,
+    /// Blanks and what follows a `#` in the pattern are none of it.
+    pub(crate) comments: bool,
 }
 
 impl Regex {
@@ -353,24 +359,20 @@ impl Regex {
         t.flags.unicode_case = modifiers.ignore_case;
         t.flags.multiline = modifiers.multiline;
         t.flags.dotall = modifiers.dotall;
+        t.flags.comments = modifiers.comments;
         t.translate()?;
-        let mut builder = fancy_regex::RegexBuilder::new(&t.out);
-        builder.backtrack_limit(10_000_000);
-        for callout in t.callouts {
-            match callout {
-                Callout::Grapheme => builder.callout(|text, at, _| Ok(grapheme::cluster_end(text, at))),
-                Callout::GraphemeBoundary => {
-                    builder.zero_width_callout(|text, at, _| grapheme::is_boundary(text, at, LAST_END.get()))
-                }
-                Callout::From(units) => builder.zero_width_callout(move |text, at, _| Ok(utf16_len(&text[..at]) >= units)),
-                Callout::Backref { group, unicode_case } => builder.callout(move |text, at, span| {
-                    Ok(span(group).and_then(|(lo, hi)| backref_end(text, at, text.get(lo..hi)?, unicode_case)))
-                }),
-            };
+        let inner = t.built(&t.out).map_err(|e| format!("`{pattern}` is not a regular expression this reads: {e}"))?;
+        let plain = FINAL_ENDS.iter().fold(t.out.clone(), |out, end| out.replace(end, r"\z"));
+        let unterminated = if plain == t.out { None } else { t.built(&plain).ok() };
+        Ok(Regex { inner, unterminated, groups: t.groups, names: t.names })
+    }
+
+    /// The pattern as it is matched in `text`.
+    fn for_text(&self, text: &str) -> &fancy_regex::Regex {
+        match &self.unterminated {
+            Some(plain) if !text.ends_with(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}']) => plain,
+            _ => &self.inner,
         }
-        let inner =
-            builder.build().map_err(|e| format!("`{pattern}` is not a regular expression this reads: {e}"))?;
-        Ok(Regex { inner, groups: t.groups, names: t.names })
     }
 
     /// The number of capturing groups.
@@ -386,7 +388,7 @@ impl Regex {
     /// Whether `text` holds a match.
     pub(crate) fn is_match(&self, text: &str) -> Result<bool, String> {
         LAST_END.set(0);
-        self.inner.is_match(text).map_err(|e| format!("matching `{text}`: {e}"))
+        self.for_text(text).is_match(text).map_err(|e| format!("matching `{text}`: {e}"))
     }
 
     /// The first match in `text`.
@@ -398,7 +400,7 @@ impl Regex {
     /// the matcher's previous match ended at byte `last`.
     fn find_from<'t>(&self, text: &'t str, from: usize, last: usize) -> Result<Option<Match<'t>>, String> {
         LAST_END.set(last);
-        let caps = self.inner.captures_from_pos(text, from).map_err(|e| format!("matching `{text}`: {e}"))?;
+        let caps = self.for_text(text).captures_from_pos(text, from).map_err(|e| format!("matching `{text}`: {e}"))?;
         Ok(caps.map(|c| Match {
             text,
             spans: (0..=self.groups).map(|i| c.get(i).map(|m| (m.start(), m.end()))).collect(),
@@ -437,6 +439,20 @@ impl Regex {
             Some(m) => format!("{}{}{}", &text[..m.start()], self.expand(&m, replacement)?, &text[m.end()..]),
             None => text.to_string(),
         })
+    }
+
+    /// `text` with each of its matches replaced by `replacement` (see
+    /// [`expand`](Self::expand)).
+    pub(crate) fn replace_all(&self, text: &str, replacement: &str) -> Result<String, String> {
+        let mut out = String::with_capacity(text.len());
+        let mut end = 0;
+        for m in self.find_all(text)? {
+            out.push_str(&text[end..m.start()]);
+            out.push_str(&self.expand(&m, replacement)?);
+            end = m.end();
+        }
+        out.push_str(&text[end..]);
+        Ok(out)
     }
 }
 
@@ -553,6 +569,7 @@ thread_local! {
 
 /// Matching a regular expression does not express, done by a callout
 /// (`(?C<n>)`, the n-th of a pattern's).
+#[derive(Clone, Copy)]
 enum Callout {
     /// `\X`: an extended grapheme cluster.
     Grapheme,
@@ -602,6 +619,11 @@ struct Translator {
 }
 
 const LINE_TERMINATORS: &str = r"\n\r\x{85}\x{2028}\x{2029}";
+
+/// The end of the text, or before a line terminator that ends it: any of them, and `\n`
+/// alone under `(?d)`.
+const FINAL_ENDS: [&str; 2] =
+    [r"(?:\z|(?=\r\n\z)|(?<!\r)(?=\n\z)|(?=[\r\x{85}\x{2028}\x{2029}]\z))", r"(?:\z|(?=\n\z))"];
 
 /// A class that holds no character.
 const NOTHING: &str = r"[^\x00-\x{10FFFF}]";
@@ -659,6 +681,25 @@ impl Translator {
             callouts: Vec::new(),
             frames: vec![Frame { kind: FrameKind::Pattern, alternatives: vec![Vec::new()], out_start: 0, src_start: 0 }],
         }
+    }
+
+    /// `translated`, what [`translate`](Self::translate) made of the pattern, ready to match.
+    fn built(&self, translated: &str) -> fancy_regex::Result<fancy_regex::Regex> {
+        let mut builder = fancy_regex::RegexBuilder::new(translated);
+        builder.backtrack_limit(10_000_000);
+        for callout in &self.callouts {
+            match *callout {
+                Callout::Grapheme => builder.callout(|text, at, _| Ok(grapheme::cluster_end(text, at))),
+                Callout::GraphemeBoundary => {
+                    builder.zero_width_callout(|text, at, _| grapheme::is_boundary(text, at, LAST_END.get()))
+                }
+                Callout::From(units) => builder.zero_width_callout(move |text, at, _| Ok(utf16_len(&text[..at]) >= units)),
+                Callout::Backref { group, unicode_case } => builder.callout(move |text, at, span| {
+                    Ok(span(group).and_then(|(lo, hi)| backref_end(text, at, text.get(lo..hi)?, unicode_case)))
+                }),
+            };
+        }
+        builder.build()
     }
 
     /// `node` added to the alternative being read.
@@ -783,10 +824,7 @@ impl Translator {
                     let start = self.out.len();
                     self.push_node(Node::Empty);
                     self.out.push_str(match (self.flags.multiline, self.flags.unix_lines) {
-                        (false, true) => r"(?:\z|(?=\n\z))",
-                        (false, false) => {
-                            r"(?:\z|(?=\r\n\z)|(?<!\r)(?=\n\z)|(?=[\r\x{85}\x{2028}\x{2029}]\z))"
-                        }
+                        (false, unix_lines) => FINAL_ENDS[usize::from(unix_lines)],
                         (true, true) => r"(?:\z|(?=\n))",
                         (true, false) => r"(?:\z|(?<!\r)(?=\n)|(?=[\r\x{85}\x{2028}\x{2029}]))",
                     });
@@ -1186,11 +1224,7 @@ impl Translator {
             // Matching starts where the text does, so the end of the previous
             // match is its start.
             'G' if !in_class => text(r"\A"),
-            'Z' if !in_class => text(if self.flags.unix_lines {
-                r"(?:\z|(?=\n\z))"
-            } else {
-                r"(?:\z|(?=\r\n\z)|(?<!\r)(?=\n\z)|(?=[\r\x{85}\x{2028}\x{2029}]\z))"
-            }),
+            'Z' if !in_class => text(FINAL_ENDS[usize::from(self.flags.unix_lines)]),
             'R' if !in_class => text(r"(?:\r\n|[\n\x0B\x0C\r\x{85}\x{2028}\x{2029}])"),
             'X' if !in_class => Escape::Callout(Callout::Grapheme),
             't' => Escape::Char(0x09),
@@ -1572,8 +1606,10 @@ fn ascii_upper(c: u32) -> u32 {
     }
 }
 
+/// `c` as the engine's pattern for that character alone. `<` and `>` stand as they are:
+/// behind a `\` they are the start and the end of a word.
 fn escape_char(c: char) -> String {
-    if c.is_ascii_punctuation() || c == ' ' {
+    if (c.is_ascii_punctuation() && !matches!(c, '<' | '>')) || c == ' ' {
         format!("\\{c}")
     } else if c.is_control() {
         format!(r"\x{{{:X}}}", c as u32)
@@ -2456,6 +2492,8 @@ mod tests {
         // Possessive quantifiers, lookaround and backreferences.
         assert!(Regex::new("a*+a").unwrap().find("aaa").unwrap().is_none());
         assert!(Regex::new(r"(?<=x)(a)\1").unwrap().find("xaa").unwrap().is_some());
+        assert_eq!(Regex::new("<ab+>").unwrap().find("ab <abb>").unwrap().map(|m| (m.start(), m.end())), Some((3, 8)));
+        assert!(Regex::new("[<>]a").unwrap().find("(a").unwrap().is_none());
         // ASCII-only case folding unless `u`.
         assert!(Regex::new("(?i)é").unwrap().find("É").unwrap().is_none());
         assert!(Regex::new("(?iu)é").unwrap().find("É").unwrap().is_some());
@@ -2598,6 +2636,34 @@ mod recorded {
         }
         assert!(patterns.len() > 3000, "only {} patterns", patterns.len());
         assert!(named.is_empty(), "{} translations name the regex crate's tables:\n{}", named.len(), named.join("\n"));
+    }
+
+    /// What a pattern with a `$` or a `\Z` is matched as in a text no line terminator ends
+    /// finds there what the pattern itself does, and a text one does end is not matched so.
+    #[test]
+    fn the_end_of_an_unterminated_text_is_its_very_end() {
+        let patterns = [
+            " $", "^$", "$", "a$|b", "(a|$)b?", "(?<=a$)", "(?m)a$", r"a\Z", "(?d)a$", "(?i)A$", r"(a)\1$", "(?!a$).", "$a",
+            r"[^.]$", "(?s).$", "a$$", r"\s+$",
+        ];
+        let texts = [
+            "", "a", "a ", " a", "aa", "b.", "a\nb", "a\n", "a\r", "a\r\n", "a \u{85}", "a\u{2028}", "a\u{2029}", "\n", "a\nA",
+        ];
+        for pattern in patterns {
+            let regex = Regex::new(pattern).unwrap();
+            assert_eq!(regex.unterminated.is_some(), pattern != "(?m)a$", "{pattern}");
+            let itself = Regex {
+                inner: regex.inner.clone(),
+                unterminated: None,
+                groups: regex.groups,
+                names: Default::default(),
+            };
+            for text in texts {
+                let spans = |r: &Regex| -> Vec<_> { r.find_all(text).unwrap().into_iter().map(|m| m.spans).collect() };
+                assert_eq!(spans(&regex), spans(&itself), "{pattern} in {text:?}");
+                assert_eq!(regex.is_match(text), itself.is_match(text), "{pattern} in {text:?}");
+            }
+        }
     }
 
     /// Every case scripts/gen_java_regex.sh recorded from `java.util.regex`

@@ -1,0 +1,7 @@
+exit 0
+cat source.txt > source.txt.copy
+cat sub/source.txt > sub/source.txt.copy
+mkdir -p ./ && cat made.txt.gen > made.txt
+cat second.txt.raw > second.txt
+cat more.txt.raw > more.txt
+cat chosen.src > chosen.out

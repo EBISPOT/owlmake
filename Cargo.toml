@@ -1,6 +1,6 @@
 [package]
 name = "owlmake"
-version = "0.4.27"
+version = "0.5.0"
 edition = "2021"
 description = "A complete ontology build stack in a single self-contained Rust binary: OWL I/O, reasoning, QC and releases."
 license = "Apache-2.0"
@@ -38,6 +38,8 @@ thiserror = "=1.0.69"
 # loader reads the XML itself. horned-owl depends on the same version on every
 # target, so the wasm build carries no second copy.
 quick-xml = "=0.37.5"
+# How many places of a terminal a cell takes, for the tables `babelon statistics` prints.
+unicode-width = "=0.2.2"
 # default-features disabled to drop the `rocksdb` feature: it pulls in
 # `oxrocksdb-sys`, which compiles a bundled RocksDB C++ library (cc + bindgen)
 # for oxigraph's on-disk persistent `Store`. We only ever use the in-memory
@@ -50,12 +52,18 @@ oxigraph = { version = "=0.5.8", default-features = false }
 # a feature oxigraph builds it with: it adds the LATERAL join, which the routing
 # walks like every other pattern.
 spargebra = { version = "=0.4.6", features = ["sep-0006"] }
+# The evaluator oxigraph hands a query to (the vendored copy below). An `ORDER BY` of
+# the query's own is sorted here with its comparisons (src/sparql/sorted.rs).
+spareval = "=0.2.6"
 serde = { version = "=1.0.228", features = ["derive"] }
 # `preserve_order` keeps a serialized plan in struct-declaration order (`id`,
 # `version`, … then `steps`) rather than alphabetical: the plan is written to be
 # read, and it round-trips through a `serde_json::Value` to rebase its paths.
 serde_json = { version = "=1.0.150", features = ["preserve_order"] }
 serde_yaml = "=0.9.34+deprecated"
+# The YAML events of an ODK configuration, which say whether a value is quoted.
+# The jq engine reads YAML with it too.
+saphyr-parser = "=0.0.6"
 # The path to the value a DOSDP pattern could not be decoded at, for a pattern
 # decoded from a resolved YAML document rather than from the parser's events.
 serde_path_to_error = "=0.1.20"
@@ -65,12 +73,14 @@ serde_path_to_error = "=0.1.20"
 schemars = "=0.8.22"
 jsonschema = { version = "=0.18.3", default-features = false }
 rustc-hash = "=2.1.2"
+# The statements of an ontology's graph are told apart by a hash of 128 bits.
+siphasher = "=1.0.3"
 # Used by `ubergraph` to apply ubergraph's biolink-model namespace rewrite
 # (`<…/vocab/PREFIX:LOCAL>` → `<…/obo/PREFIX_LOCAL>`); already in the dep tree.
 regex = "=1.12.3"
 # A pattern's regular expressions, matched with the semantics of the Java
 # engine its substitutions are written for (`dosdp::java`): backreferences,
-# lookaround and possessive quantifiers. Already in the tree through deps/sed.
+# lookaround and possessive quantifiers.
 fancy-regex = "=0.17.0"
 # ureq (HTTP client) is declared in the per-OS `[target.*.dependencies]` tables
 # below the dependency list, because its `native-certs` feature is enabled on
@@ -97,19 +107,13 @@ jaq-all = "=0.1.0"
 # one (macOS ships BSD `sed`/`comm`, whose dialect differs from the GNU one
 # recipes are written against). All pure Rust, so the no-C-toolchain /
 # single-binary property holds.
-#   * `sed`/`uu_comm` — uutils' POSIX/GNU `sed` and `comm`. uutils utilities
-#     expose a `uumain(args: impl uucore::Args) -> i32` entry (the
-#     `#[uucore::main]` proc-macro wraps their `UResult` body); driven from
-#     `src/util`. `sed` is BRE-compatible, which recipe `sed` scripts rely on.
-#     (Published `sed` 0.1.1 still pins `uucore` 0.5 while `uu_comm` is on 0.9,
-#     so two `uucore` copies link in — harmless: each utility uses its own, and
-#     both are pure Rust.)
-#   * grep is built in `src/util/grep.rs` on ripgrep's pure-Rust matcher/
-#     searcher/printer crates (`grep`, below) rather than uutils' `uu_grep`,
-#     which would drag in the Oniguruma C library and a second uucore.
-# These (and `grep`) are declared per-target below — they back the embedded CLI
-# tools (`src/util`, a binary-only concern) and are not part of the wasm core;
-# `sed` 0.1 also pulls a unix-only `assert_fs`, so they are excluded from wasm.
+#   * `sed` and `grep` are owlmake's own (`src/util/sed.rs`, `src/util/grep.rs`), on
+#     the regex engine's own parts.
+#   * `uu_comm` — uutils' `comm`. uutils utilities expose a
+#     `uumain(args: impl uucore::Args) -> i32` entry (the `#[uucore::main]` proc-macro
+#     wraps their `UResult` body); driven from `src/util`.
+# These are declared per-target below — they back the embedded CLI tools (`src/util`, a
+# binary-only concern) and are not part of the wasm core.
 # Thread-caching allocator (statically linked C, keeps the single-binary
 # property). Reasoning allocates and frees small graph/label structures very
 # heavily; the system malloc serializes on a global lock under the parallel
@@ -161,6 +165,8 @@ hermit-rs = { git = "https://github.com/EBISPOT/hermit-rs", rev = "49faccd24a19e
 # redirected by the root `[patch.crates-io]` so the object model is identical
 # across the boundary.
 whelk = { git = "https://github.com/EBISPOT/whelk-rs", rev = "7b28364c533e830ae5c6a434e3d39d01c0ce1068" }
+# The search for a byte that ends a line, of an OBO document and in `grep` and `sed`.
+memchr = "=2.8.1"
 
 # HTTP client. `native-certs` makes HTTPS trust the system CA store (works behind
 # a TLS-intercepting proxy, like git does), not just bundled roots. It is enabled
@@ -188,6 +194,9 @@ ureq = { version = "=2.12.1", default-features = false, features = ["tls"] }
 # crate is built on). See the note at the top of [dependencies].
 horned-owl = "=4.0.0"
 mimalloc = "=0.1.52"
+# The allocator's own calls, for src/main.rs. The library makes none of them: an
+# extension module with mimalloc in it cannot be loaded.
+libmimalloc-sys = { version = "=0.1.49", features = ["extended"] }
 # SQLite, the engine `sssom dosql` runs its queries on. The dialect is the
 # contract, not an implementation detail: type affinity, NULL handling, LIKE,
 # collation, and the fallback that reads a double-quoted word naming no column
@@ -219,10 +228,17 @@ parquet = { version = "=53.4.1", default-features = false, features = ["arrow", 
 rayon = "=1.12.0"
 # Embedded GNU-compatible CLI tools backing `src/util` (binary-only); not part of
 # the wasm reasoning core.
-sed = "=0.1.1"
 uu_comm = "=0.9.0"
 uucore = "=0.9.0"
-grep = { version = "=0.4.1", default-features = false }
+# The regex engine's own parts, for how far a match of `sed` and `grep -o` goes.
+regex-automata = "=0.4.14"
+
+[target.'cfg(unix)'.dependencies]
+# `touch` dates a file with the time the system dates the files it writes with
+# (`utimensat` with no times), so a file written after it is never dated before
+# it. std sets only a time it is given, and the time a program reads is ahead of
+# the system's. Already in the tree through getrandom, memmap2 and others.
+libc = "=0.2.186"
 
 # wasm-only: enable getrandom's browser backend (RandomState pulls it in), and
 # `web-time` — a drop-in `Instant`/`SystemTime` that works on wasm where
@@ -250,6 +266,24 @@ jiff = { version = "=0.2.28", features = ["js"] }
 opt-level = 3
 lto = "thin"
 codegen-units = 1
+
+# Optimised like release, but compiled in parallel pieces and incrementally, so
+# a rebuild after a small change is quick. For local runs that need an
+# optimised binary (target/fast/om); releases are built with `release`.
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 256
+incremental = true
+
+# What CI builds and runs the tests with: as strict as `dev`, with its debug
+# assertions and overflow checks, and optimised, since the tests plan and build
+# hundreds of repositories. A profile of its own keeps `cargo build` and a test
+# run by name quick to rebuild.
+[profile.ci]
+inherits = "dev"
+opt-level = 1
+debug = false
 
 # Profiling build: identical codegen to release, plus line tables so
 # `perf record` resolves symbols in the saturation hot loop. Build with
@@ -291,12 +325,30 @@ sparopt = { path = "deps/sparopt" }
 # that appear in real query files and a repo's own QC query still runs. See
 # deps/spargebra/src/parser.rs.
 spargebra = { path = "deps/spargebra" }
-# sed (uutils' POSIX/GNU sed; embedded for recipe steps, see src/util/mod.rs).
-# Kept in-tree under deps/sed solely to drop sed 0.1.1's unused `sysinfo` dependency,
-# which on macOS pulls in the CoreFoundation/IOKit frameworks (objc2-io-kit) that
-# the Apple-SDK-free cargo-zigbuild release cross-build can't link. See the note
-# in deps/sed/Cargo.toml and .github/workflows/release.yml.
-sed = { path = "deps/sed" }
+# spareval (the SPARQL evaluator) — vendored for four things. The order `ORDER BY`, `MIN` and `MAX` put terms in
+# (`cmp_terms` in deps/spareval/src/eval.rs, which src/sparql/sorted.rs uses too): by value within one kind of
+# literal, as written across kinds (a plain string before a language-tagged one
+# before a typed one), sorted by a merge sort that takes a comparison which is
+# not a total order. `om arq` asks for the other order it has, in which the kind of a
+# literal comes first (`Dialect::Arq`). `GROUP_CONCAT` (`GroupConcatAccumulator`, there too), which
+# joins the text of an IRI or of any literal. And the spelling of a literal,
+# which whatever hands a term on unchanged keeps (`build_term_evaluator` in
+# deps/spareval/src/expression.rs). And the numbers a query computes: integers and decimals of
+# any size, how each number is written, and the casts between numbers and text
+# (deps/spareval/src/number.rs).
+spareval = { path = "deps/spareval" }
+# oxigraph (the triple store) — vendored to keep each literal as it is written.
+# Upstream holds a number or a date as its value, so `"01"^^xsd:integer` and
+# `"1"^^xsd:integer` are one term, `"1.50"` comes back as `1.5` and an
+# `xsd:short` as an `xsd:integer`. Here a literal is held as a value only where
+# the value is written the same way (`restores` in
+# deps/oxigraph/src/storage/numeric_encoder.rs). What a query's pattern finds
+# beside the literal it asks for is said when a store is made (`Matching` in
+# deps/oxigraph/src/storage/memory.rs): the same text with its language tag in other
+# letters (`Store::matching_language_tags`), or a literal under every spelling of
+# its value (`Store::matching_values`). RocksDB and HTTP, which owlmake does not
+# build, are kept as upstream has them.
+oxigraph = { path = "deps/oxigraph" }
 # fancy-regex (the backtracking engine under owlmake's reading of
 # java.util.regex) — kept in-tree under deps/fancy-regex for callouts: `(?C<n>)`
 # hands matching to a function the pattern's builder gives, which is how

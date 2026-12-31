@@ -1,0 +1,54 @@
+Prefix(:=<http://e.org/x#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/x>
+
+Declaration(Class(<http://e.org/2D_shapes#S>))
+Declaration(Class(<http://e.org/deep#C>))
+Declaration(Class(<http://e.org/imp#B>))
+Declaration(Class(<http://e.org/imp#E>))
+Declaration(Class(:A))
+Declaration(Class(:D))
+Declaration(ObjectProperty(<http://e.org/imp#p>))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://e.org/2D_shapes#S> (s)
+
+AnnotationAssertion(rdfs:label <http://e.org/2D_shapes#S> "s")
+
+# Class: <http://e.org/deep#C> (c)
+
+AnnotationAssertion(rdfs:label <http://e.org/deep#C> "c")
+
+# Class: <http://e.org/imp#B> (b)
+
+AnnotationAssertion(rdfs:label <http://e.org/imp#B> "b")
+SubClassOf(<http://e.org/imp#B> <http://e.org/deep#C>)
+
+# Class: <http://e.org/imp#E> (<http://e.org/imp#E>)
+
+EquivalentClasses(<http://e.org/imp#E> ObjectIntersectionOf(<http://e.org/imp#B> ObjectSomeValuesFrom(<http://e.org/imp#p> <http://e.org/deep#C>)))
+
+# Class: :A (:A)
+
+SubClassOf(:A ObjectSomeValuesFrom(<http://e.org/imp#p> <http://e.org/imp#B>))
+
+# Class: :D (d)
+
+AnnotationAssertion(rdfs:label :D "d")
+EquivalentClasses(:D ObjectIntersectionOf(<http://e.org/imp#B> ObjectSomeValuesFrom(<http://e.org/imp#p> :A)))
+SubClassOf(:D <http://e.org/imp#B>)
+SubClassOf(:D :A)
+
+
+)

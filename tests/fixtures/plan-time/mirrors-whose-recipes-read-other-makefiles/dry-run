@@ -1,0 +1,18 @@
+exit 0
+make -f sub.mk part.ofn
+cat own.ofn > part.ofn
+echo sub made part.ofn >> runs.txt
+cat part.ofn > mirror/a.owl
+cat mirror/a.owl > imports/a_import.owl
+make MIR=false imports/b_import.owl imports/c_import.owl
+make -f other.mk part-b.ofn
+cat other.ofn > part-b.ofn
+echo other made part-b.ofn >> runs.txt
+cat part-b.ofn > mirror/b.owl
+cat mirror/b.owl > imports/b_import.owl
+make -C diffs part.ofn
+cat ../small.ofn > part.ofn
+echo diffs made part.ofn >> ../runs.txt
+cat diffs/part.ofn > mirror/c.owl
+cat mirror/c.owl > imports/c_import.owl
+cat imports/*_import.owl runs.txt > out.txt

@@ -1,0 +1,3 @@
+505cd271c4cd3262ac5ccbfe52748b5c376906631f8e6e4c66af3e7909f1cea8  ref2/chebi_slim.obo
+ee5910a4f9d9dc792a552aa57ebda9bac5e103ac25859f0b5194feb8702f8d2d  ref2/chebi_slim.owl
+2560d8176c42f908a605accfdcaafc0a26b123ace0a044ebd0093d140b27e61d  ref2/mirror/chebi.owl

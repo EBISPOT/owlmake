@@ -1,0 +1,3 @@
+PREFIX : <http://example.org/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ("x"@en-GB AS ?a) ("x"@zh-Hans AS ?b) (LANG("x"@en-GB) AS ?c) (STRLANG("x", "en-GB") AS ?d) (UCASE("x"@en-GB) AS ?e) (IF(true, "x"@en-GB, 1) AS ?f) (SUBSTR("xyz"@en-GB, 2) AS ?g) (REPLACE("xyz"@en-GB, "y", "-") AS ?h) (LCASE("XYZ"@X-A-Tag-That-Is-Long) AS ?i) (STRLANG("x", "en_GB") AS ?j) (STRLANG("x", "") AS ?k) WHERE { }

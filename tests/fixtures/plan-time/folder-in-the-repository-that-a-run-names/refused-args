@@ -1,0 +1,2 @@
+DIR=data other :: `DIR=data other` names the folder of `{param:DIR}/a.txt`
+env DIR=./other :: give `DIR=other`

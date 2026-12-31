@@ -15,7 +15,7 @@ def convert(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = 
     Flags:
     input: (--input / -i) Input ontology path
     output: (--output / -o) Output ontology path
-    format: (--format / -f) Output format (overrides inference from the output extension)
+    format: (--format / -f) Output format: `obo`, `owl` (RDF/XML), `ttl` (Turtle), `owx` (OWL/XML), `omn` (Manchester), `ofn` (functional syntax), `json` (OBO Graphs) or `nt` (N-Triples). Without it the extension of the output names one of these
     check: (--check / -c) Check OBO document structure on write (`<bool>`, default true). When false, OBO-structure strictness is suppressed (the OBO writer is already lenient and never errors, so this controls only the OBO strictness gate)
     clean_obo: (--clean-obo) Options for clean OBO output, comma-separated. Recognized tokens: `true`, `drop-untranslatable-axioms`, `drop-gci-axioms`. When set and the output format is OBO, drop axioms that do not translate to OBO before writing
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
@@ -56,7 +56,7 @@ def _chain_convert(self, *, input: Optional[StrOrPath] = None, output: Optional[
     Flags:
     input: (--input / -i) Input ontology path
     output: (--output / -o) Output ontology path
-    format: (--format / -f) Output format (overrides inference from the output extension)
+    format: (--format / -f) Output format: `obo`, `owl` (RDF/XML), `ttl` (Turtle), `owx` (OWL/XML), `omn` (Manchester), `ofn` (functional syntax), `json` (OBO Graphs) or `nt` (N-Triples). Without it the extension of the output names one of these
     check: (--check / -c) Check OBO document structure on write (`<bool>`, default true). When false, OBO-structure strictness is suppressed (the OBO writer is already lenient and never errors, so this controls only the OBO strictness gate)
     clean_obo: (--clean-obo) Options for clean OBO output, comma-separated. Recognized tokens: `true`, `drop-untranslatable-axioms`, `drop-gci-axioms`. When set and the output format is OBO, drop axioms that do not translate to OBO before writing
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
@@ -191,16 +191,19 @@ def _chain_merge(self, *, input: Optional[Sequence[StrOrPath]] = None, inputs: O
 Chain.merge = _chain_merge
 
 
-def merge_equivalent_sets(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, set_prefix: Optional[Sequence[StrOrPath]] = None, label_prefix: Optional[Sequence[StrOrPath]] = None, definition_prefix: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def merge_equivalent_sets(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, iri_priority: Optional[Sequence[StrOrPath]] = None, label_priority: Optional[Sequence[StrOrPath]] = None, comment_priority: Optional[Sequence[StrOrPath]] = None, definition_priority: Optional[Sequence[StrOrPath]] = None, preserve: Optional[Sequence[StrOrPath]] = None, reasoner: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Collapse cliques of equivalent classes into a prefix-priority leader
 
     Flags:
     input: (--input / -i)
     output: (--output / -o)
     format: (--format / -f)
-    set_prefix: (--set-prefix / -s) Leader-selection priority `PREFIX=SCORE` (repeatable). Highest wins
-    label_prefix: (--label-prefix / -l) Label-source priority `PREFIX=SCORE` (repeatable)
-    definition_prefix: (--definition-prefix / -d) Definition-source priority `PREFIX=SCORE` (repeatable)
+    iri_priority: (--iri-priority / -s) Priority of the classes whose IRI has a prefix to be the one a set is merged into: `PREFIX=SCORE`, the highest first, or `PREFIX` alone, each before the next. Repeatable
+    label_priority: (--label-priority / -l) Priority of the classes the labels are taken from, as `--iri-priority`
+    comment_priority: (--comment-priority / -c) Priority of the classes the comments are taken from, as `--iri-priority`
+    definition_priority: (--definition-priority / -d) Priority of the classes the definitions are taken from, as `--iri-priority`
+    preserve: (--preserve / -p) Refuse to merge two classes whose IRIs both have this prefix. Repeatable
+    reasoner: (--reasoner / -r) Reasoner that finds the equivalent classes, as in `reason`
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -217,9 +220,12 @@ def merge_equivalent_sets(*, input: Optional[StrOrPath] = None, output: Optional
         "input": input,
         "output": output,
         "format": format,
-        "set_prefix": set_prefix,
-        "label_prefix": label_prefix,
-        "definition_prefix": definition_prefix,
+        "iri_priority": iri_priority,
+        "label_priority": label_priority,
+        "comment_priority": comment_priority,
+        "definition_priority": definition_priority,
+        "preserve": preserve,
+        "reasoner": reasoner,
         "input_iri": input_iri,
         "input_format": input_format,
         "prefixes": prefixes,
@@ -234,16 +240,19 @@ def merge_equivalent_sets(*, input: Optional[StrOrPath] = None, output: Optional
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_merge_equivalent_sets(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, set_prefix: Optional[Sequence[StrOrPath]] = None, label_prefix: Optional[Sequence[StrOrPath]] = None, definition_prefix: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+def _chain_merge_equivalent_sets(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, iri_priority: Optional[Sequence[StrOrPath]] = None, label_priority: Optional[Sequence[StrOrPath]] = None, comment_priority: Optional[Sequence[StrOrPath]] = None, definition_priority: Optional[Sequence[StrOrPath]] = None, preserve: Optional[Sequence[StrOrPath]] = None, reasoner: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
     """Collapse cliques of equivalent classes into a prefix-priority leader
 
     Flags:
     input: (--input / -i)
     output: (--output / -o)
     format: (--format / -f)
-    set_prefix: (--set-prefix / -s) Leader-selection priority `PREFIX=SCORE` (repeatable). Highest wins
-    label_prefix: (--label-prefix / -l) Label-source priority `PREFIX=SCORE` (repeatable)
-    definition_prefix: (--definition-prefix / -d) Definition-source priority `PREFIX=SCORE` (repeatable)
+    iri_priority: (--iri-priority / -s) Priority of the classes whose IRI has a prefix to be the one a set is merged into: `PREFIX=SCORE`, the highest first, or `PREFIX` alone, each before the next. Repeatable
+    label_priority: (--label-priority / -l) Priority of the classes the labels are taken from, as `--iri-priority`
+    comment_priority: (--comment-priority / -c) Priority of the classes the comments are taken from, as `--iri-priority`
+    definition_priority: (--definition-priority / -d) Priority of the classes the definitions are taken from, as `--iri-priority`
+    preserve: (--preserve / -p) Refuse to merge two classes whose IRIs both have this prefix. Repeatable
+    reasoner: (--reasoner / -r) Reasoner that finds the equivalent classes, as in `reason`
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -260,9 +269,12 @@ def _chain_merge_equivalent_sets(self, *, input: Optional[StrOrPath] = None, out
         "input": input,
         "output": output,
         "format": format,
-        "set_prefix": set_prefix,
-        "label_prefix": label_prefix,
-        "definition_prefix": definition_prefix,
+        "iri_priority": iri_priority,
+        "label_priority": label_priority,
+        "comment_priority": comment_priority,
+        "definition_priority": definition_priority,
+        "preserve": preserve,
+        "reasoner": reasoner,
         "input_iri": input_iri,
         "input_format": input_format,
         "prefixes": prefixes,
@@ -284,7 +296,7 @@ def unmerge(*, input: Optional[Sequence[StrOrPath]] = None, second_input: Option
     """Remove the axioms of a second ontology from the first
 
     Flags:
-    input: (--input / -i) Input ontology files (repeatable). The FIRST is the base; every subsequent input has its axioms subtracted from it. When a model is piped in, the piped model is the base and all `-i` inputs are subtracted
+    input: (--input / -i) Input ontology files (repeatable). The FIRST is the base; every subsequent input has its axioms, and those of what it imports, subtracted from it. When a model is piped in, the piped model is the base and all `-i` inputs are subtracted
     second_input: (--second-input) The ontology whose axioms are subtracted from the input (owlmake alias; equivalent to giving a second `-i`)
     inputs: (--inputs / -p) Subtract every ontology matching this glob pattern
     output: (--output / -o)
@@ -325,7 +337,7 @@ def _chain_unmerge(self, *, input: Optional[Sequence[StrOrPath]] = None, second_
     """Remove the axioms of a second ontology from the first
 
     Flags:
-    input: (--input / -i) Input ontology files (repeatable). The FIRST is the base; every subsequent input has its axioms subtracted from it. When a model is piped in, the piped model is the base and all `-i` inputs are subtracted
+    input: (--input / -i) Input ontology files (repeatable). The FIRST is the base; every subsequent input has its axioms, and those of what it imports, subtracted from it. When a model is piped in, the piped model is the base and all `-i` inputs are subtracted
     second_input: (--second-input) The ontology whose axioms are subtracted from the input (owlmake alias; equivalent to giving a second `-i`)
     inputs: (--inputs / -p) Subtract every ontology matching this glob pattern
     output: (--output / -o)
@@ -365,16 +377,22 @@ def _chain_unmerge(self, *, input: Optional[Sequence[StrOrPath]] = None, second_
 Chain.unmerge = _chain_unmerge
 
 
-def mint(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, temp_id_prefix: Optional[StrOrPath] = None, id_range_name: Optional[StrOrPath] = None, id_ranges: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
-    """Allocate definitive IDs for temporary ones from a named ID range (KGCL `kgcl:mint`; the `allocate-definitive-ids` target)
+def mint(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, temp_id_prefix: Optional[StrOrPath] = None, minted_id_prefix: Optional[StrOrPath] = None, min_id: Optional[StrOrPath] = None, max_id: Optional[StrOrPath] = None, pad_width: Optional[StrOrPath] = None, id_range_file: Optional[StrOrPath] = None, id_range_name: Optional[StrOrPath] = None, minted_from_property: Optional[StrOrPath] = None, keep_deprecated: bool = False, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+    """Allocate definitive IDs for temporary ones from a range of IDs (KGCL `kgcl:mint`; the `allocate-definitive-ids` target)
 
     Flags:
     input: (--input / -i)
     output: (--output / -o)
     format: (--format / -f)
-    temp_id_prefix: (--temp-id-prefix) [required] IRI prefix that marks a temporary ID (KGCL `--temp-id-prefix`), e.g. `http://purl.obolibrary.org/obo/CL_99`. Every entity whose IRI starts with this prefix is reassigned a definitive ID
-    id_range_name: (--id-range-name) [required] Name (the `allocatedto` owner) of the ID range to draw definitive IDs from, e.g. `Automation` (KGCL `--id-range-name`)
-    id_ranges: (--id-ranges) The `*-idranges.owl` file. Defaults to the single `*-idranges.owl` sitting next to the input file (or in the current directory when piped)
+    temp_id_prefix: (--temp-id-prefix) IRI prefix that marks a temporary ID, e.g. `http://purl.obolibrary.org/obo/CL_99`. Every entity whose IRI starts with this prefix is given a definitive ID
+    minted_id_prefix: (--minted-id-prefix) What the IRI of a definitive ID begins with, for a range that no ID policy states. Needs `--min-id`
+    min_id: (--min-id) The first number of the range that `--minted-id-prefix` is for
+    max_id: (--max-id) The number above the last one of that range (default: 1000 numbers)
+    pad_width: (--pad-width) How many digits an ID of that range has (default: 7)
+    id_range_file: (--id-range-file) The ID policy to draw definitive IDs from. Defaults to the one `*-idranges.owl` in the folder the command runs in
+    id_range_name: (--id-range-name) Name (the `allocatedto` owner) of the ID range of that policy, e.g. `Automation` (default: `auto-minter`)
+    minted_from_property: (--minted-from-property) The annotation property that links a definitive ID to the temporary one it replaces, as an IRI
+    keep_deprecated: (--keep-deprecated) Keep the temporary terms, as deprecated ones
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -392,8 +410,14 @@ def mint(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = Non
         "output": output,
         "format": format,
         "temp_id_prefix": temp_id_prefix,
+        "minted_id_prefix": minted_id_prefix,
+        "min_id": min_id,
+        "max_id": max_id,
+        "pad_width": pad_width,
+        "id_range_file": id_range_file,
         "id_range_name": id_range_name,
-        "id_ranges": id_ranges,
+        "minted_from_property": minted_from_property,
+        "keep_deprecated": keep_deprecated,
         "input_iri": input_iri,
         "input_format": input_format,
         "prefixes": prefixes,
@@ -408,16 +432,22 @@ def mint(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = Non
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_mint(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, temp_id_prefix: Optional[StrOrPath] = None, id_range_name: Optional[StrOrPath] = None, id_ranges: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
-    """Allocate definitive IDs for temporary ones from a named ID range (KGCL `kgcl:mint`; the `allocate-definitive-ids` target)
+def _chain_mint(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, temp_id_prefix: Optional[StrOrPath] = None, minted_id_prefix: Optional[StrOrPath] = None, min_id: Optional[StrOrPath] = None, max_id: Optional[StrOrPath] = None, pad_width: Optional[StrOrPath] = None, id_range_file: Optional[StrOrPath] = None, id_range_name: Optional[StrOrPath] = None, minted_from_property: Optional[StrOrPath] = None, keep_deprecated: bool = False, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+    """Allocate definitive IDs for temporary ones from a range of IDs (KGCL `kgcl:mint`; the `allocate-definitive-ids` target)
 
     Flags:
     input: (--input / -i)
     output: (--output / -o)
     format: (--format / -f)
-    temp_id_prefix: (--temp-id-prefix) [required] IRI prefix that marks a temporary ID (KGCL `--temp-id-prefix`), e.g. `http://purl.obolibrary.org/obo/CL_99`. Every entity whose IRI starts with this prefix is reassigned a definitive ID
-    id_range_name: (--id-range-name) [required] Name (the `allocatedto` owner) of the ID range to draw definitive IDs from, e.g. `Automation` (KGCL `--id-range-name`)
-    id_ranges: (--id-ranges) The `*-idranges.owl` file. Defaults to the single `*-idranges.owl` sitting next to the input file (or in the current directory when piped)
+    temp_id_prefix: (--temp-id-prefix) IRI prefix that marks a temporary ID, e.g. `http://purl.obolibrary.org/obo/CL_99`. Every entity whose IRI starts with this prefix is given a definitive ID
+    minted_id_prefix: (--minted-id-prefix) What the IRI of a definitive ID begins with, for a range that no ID policy states. Needs `--min-id`
+    min_id: (--min-id) The first number of the range that `--minted-id-prefix` is for
+    max_id: (--max-id) The number above the last one of that range (default: 1000 numbers)
+    pad_width: (--pad-width) How many digits an ID of that range has (default: 7)
+    id_range_file: (--id-range-file) The ID policy to draw definitive IDs from. Defaults to the one `*-idranges.owl` in the folder the command runs in
+    id_range_name: (--id-range-name) Name (the `allocatedto` owner) of the ID range of that policy, e.g. `Automation` (default: `auto-minter`)
+    minted_from_property: (--minted-from-property) The annotation property that links a definitive ID to the temporary one it replaces, as an IRI
+    keep_deprecated: (--keep-deprecated) Keep the temporary terms, as deprecated ones
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -435,8 +465,14 @@ def _chain_mint(self, *, input: Optional[StrOrPath] = None, output: Optional[Str
         "output": output,
         "format": format,
         "temp_id_prefix": temp_id_prefix,
+        "minted_id_prefix": minted_id_prefix,
+        "min_id": min_id,
+        "max_id": max_id,
+        "pad_width": pad_width,
+        "id_range_file": id_range_file,
         "id_range_name": id_range_name,
-        "id_ranges": id_ranges,
+        "minted_from_property": minted_from_property,
+        "keep_deprecated": keep_deprecated,
         "input_iri": input_iri,
         "input_format": input_format,
         "prefixes": prefixes,
@@ -552,8 +588,8 @@ def mirror(*, input: Optional[StrOrPath] = None, directory: Optional[StrOrPath] 
 
     Flags:
     input: (--input / -i)
-    directory: (--directory / -d) Directory to write mirrored imports into
-    output: (--output / -o) Output catalog path (XML catalog v001)
+    directory: (--directory / -d) Directory to write the ontology and its imports into
+    output: (--output / -o) Catalog to write (`catalog-v001.xml` in the directory if it is not given)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -589,8 +625,8 @@ def _chain_mirror(self, *, input: Optional[StrOrPath] = None, directory: Optiona
 
     Flags:
     input: (--input / -i)
-    directory: (--directory / -d) Directory to write mirrored imports into
-    output: (--output / -o) Output catalog path (XML catalog v001)
+    directory: (--directory / -d) Directory to write the ontology and its imports into
+    output: (--output / -o) Catalog to write (`catalog-v001.xml` in the directory if it is not given)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -720,10 +756,10 @@ def reason(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = N
     input: (--input / -i) Input ontology path
     output: (--output / -o) Output ontology path
     format: (--format / -f) Output format (overrides inference from the output extension)
-    reasoner: (--reasoner / -r) Reasoner to use. `elk` uses the built-in EL reasoner, and is what CL, UBERON and MONDO classify their releases with; `structural`/`emr` likewise. `owlmake` is that same reasoner with sound union-elimination, which is more complete on disjunctions. `whelk` uses the whelk-rs EL reasoner. `hermit`/`jfact` use the hermit-rs OWL 2 DL reasoner (full SROIQ(D), for non-EL inputs)
+    reasoner: (--reasoner / -r) Reasoner to use. `elk` uses the built-in EL reasoner, and is what CL, UBERON and MONDO classify their releases with. `emr` is that reasoner over superclass expressions too: with the `SubClass` axioms it asserts each class's inferred `p some C` superclasses. `owlmake` is it with sound union-elimination, which is more complete on disjunctions. `structural` takes the hierarchy as it is asserted. `whelk` uses the whelk-rs EL reasoner. `hermit`/`jfact` use the hermit-rs OWL 2 DL reasoner (full SROIQ(D), for non-EL inputs)
     annotate_inferred_axioms: (--annotate-inferred-axioms / -a) Annotate asserted inferred axioms with `is_inferred true` (`true` or `yes` in any case)
-    axiom_generators: (--axiom-generators / -A) Inference types to assert: `SubClass`, `EquivalentClass`, `ClassAssertion`, `PropertyAssertion`. Repeatable / comma-separated. Default: `SubClass`
-    properties: (--properties) The object properties whose inferred assertions the `PropertyAssertion` generator asserts, as IRIs or CURIEs. Repeatable / comma-separated. Default: every named object property in the signature
+    axiom_generators: (--axiom-generators / -A) Inference types to assert: `SubClass`, `EquivalentClass`, `ClassAssertion`, `PropertyAssertion`, separated by spaces or commas. The first list given is the one read. Default: `SubClass`
+    properties: (--properties) The properties whose inferred assertions the `PropertyAssertion` generator asserts, as IRIs or CURIEs. Repeatable / comma-separated. Default: every named property in the signature. `elk` and `emr` infer no assertion of a property; `owlmake`, `whelk`, `hermit` and `jfact` do
     include_indirect: (--include-indirect / -d) Assert all (indirect) subsumptions, not just the direct ones (`true` or `yes` in any case)
     equivalent_classes_allowed: (--equivalent-classes-allowed / -e) Equivalent-class policy: `all` (allow), `none` (error on any inferred equivalence) or `asserted-only` (error only on an inferred equivalence that is not already asserted). `true`/`false` alias `all`/`none`
     create_new_ontology: (--create-new-ontology / -n) Output a NEW ontology containing only the inferred axioms (`true` or `yes` in any case)
@@ -789,10 +825,10 @@ def _chain_reason(self, *, input: Optional[StrOrPath] = None, output: Optional[S
     input: (--input / -i) Input ontology path
     output: (--output / -o) Output ontology path
     format: (--format / -f) Output format (overrides inference from the output extension)
-    reasoner: (--reasoner / -r) Reasoner to use. `elk` uses the built-in EL reasoner, and is what CL, UBERON and MONDO classify their releases with; `structural`/`emr` likewise. `owlmake` is that same reasoner with sound union-elimination, which is more complete on disjunctions. `whelk` uses the whelk-rs EL reasoner. `hermit`/`jfact` use the hermit-rs OWL 2 DL reasoner (full SROIQ(D), for non-EL inputs)
+    reasoner: (--reasoner / -r) Reasoner to use. `elk` uses the built-in EL reasoner, and is what CL, UBERON and MONDO classify their releases with. `emr` is that reasoner over superclass expressions too: with the `SubClass` axioms it asserts each class's inferred `p some C` superclasses. `owlmake` is it with sound union-elimination, which is more complete on disjunctions. `structural` takes the hierarchy as it is asserted. `whelk` uses the whelk-rs EL reasoner. `hermit`/`jfact` use the hermit-rs OWL 2 DL reasoner (full SROIQ(D), for non-EL inputs)
     annotate_inferred_axioms: (--annotate-inferred-axioms / -a) Annotate asserted inferred axioms with `is_inferred true` (`true` or `yes` in any case)
-    axiom_generators: (--axiom-generators / -A) Inference types to assert: `SubClass`, `EquivalentClass`, `ClassAssertion`, `PropertyAssertion`. Repeatable / comma-separated. Default: `SubClass`
-    properties: (--properties) The object properties whose inferred assertions the `PropertyAssertion` generator asserts, as IRIs or CURIEs. Repeatable / comma-separated. Default: every named object property in the signature
+    axiom_generators: (--axiom-generators / -A) Inference types to assert: `SubClass`, `EquivalentClass`, `ClassAssertion`, `PropertyAssertion`, separated by spaces or commas. The first list given is the one read. Default: `SubClass`
+    properties: (--properties) The properties whose inferred assertions the `PropertyAssertion` generator asserts, as IRIs or CURIEs. Repeatable / comma-separated. Default: every named property in the signature. `elk` and `emr` infer no assertion of a property; `owlmake`, `whelk`, `hermit` and `jfact` do
     include_indirect: (--include-indirect / -d) Assert all (indirect) subsumptions, not just the direct ones (`true` or `yes` in any case)
     equivalent_classes_allowed: (--equivalent-classes-allowed / -e) Equivalent-class policy: `all` (allow), `none` (error on any inferred equivalence) or `asserted-only` (error only on an inferred equivalence that is not already asserted). `true`/`false` alias `all`/`none`
     create_new_ontology: (--create-new-ontology / -n) Output a NEW ontology containing only the inferred axioms (`true` or `yes` in any case)
@@ -961,7 +997,7 @@ def relax(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = No
     include_subclass_of: (--include-subclass-of / -s) Also relax asserted `SubClassOf(C, R exactly|min n F)` axioms to existentials (`<bool>`, default false). When false, only EquivalentClasses axioms are relaxed
     enforce_obo_format: (--enforce-obo-format) Only emit OBO-expressible relaxed superclasses (`<bool>`, default false): a named class, or `R some named`. Relaxed leaves that are not OBO-expressible are skipped
     exclude_named_classes: (--exclude-named-classes) Do not relax an EquivalentClasses axiom whose members are ALL named classes (`<bool>`, default false)
-    clean_self_genus: (--clean-self-genus) Suppress the degenerate self-subclass `C ⊑ C` that a self-referential genus `C ≡ C ⊓ X` otherwise relaxes to (`<bool>`, default false). The default emits the `C ⊑ C`, which `reduce` then collapses C's hierarchy to, because that is the shape released ontologies carry. Set true for the cleaner (and arguably more correct) output that keeps C's real parents
+    clean_self_genus: (--clean-self-genus) State nothing for the genus of a class defined by itself, `C ≡ C ⊓ X`, where it would be that `C` is below itself (`<bool>`, default true, and false in a build that emulates an ODK release)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -1006,7 +1042,7 @@ def _chain_relax(self, *, input: Optional[StrOrPath] = None, output: Optional[St
     include_subclass_of: (--include-subclass-of / -s) Also relax asserted `SubClassOf(C, R exactly|min n F)` axioms to existentials (`<bool>`, default false). When false, only EquivalentClasses axioms are relaxed
     enforce_obo_format: (--enforce-obo-format) Only emit OBO-expressible relaxed superclasses (`<bool>`, default false): a named class, or `R some named`. Relaxed leaves that are not OBO-expressible are skipped
     exclude_named_classes: (--exclude-named-classes) Do not relax an EquivalentClasses axiom whose members are ALL named classes (`<bool>`, default false)
-    clean_self_genus: (--clean-self-genus) Suppress the degenerate self-subclass `C ⊑ C` that a self-referential genus `C ≡ C ⊓ X` otherwise relaxes to (`<bool>`, default false). The default emits the `C ⊑ C`, which `reduce` then collapses C's hierarchy to, because that is the shape released ontologies carry. Set true for the cleaner (and arguably more correct) output that keeps C's real parents
+    clean_self_genus: (--clean-self-genus) State nothing for the genus of a class defined by itself, `C ≡ C ⊓ X`, where it would be that `C` is below itself (`<bool>`, default true, and false in a build that emulates an ODK release)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -1055,7 +1091,7 @@ def materialize(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath
     term_file: (--term-file / -T) Load properties to materialize over from a file, one per line. Blank lines and `#` comments are ignored
     reasoner: (--reasoner / -r) Reasoner the ontology is checked and classified with: `elk`, `hermit`, `jfact`, `whelk`, `structural`, or `owlmake` (the built-in EL reasoner with union-elimination)
     annotate_inferred_axioms: (--annotate-inferred-axioms / -a) Any value. Changes nothing: what materialize asserts is never annotated
-    create_new_ontology: (--create-new-ontology / -n) `true` or `yes` in any case: put the materialized axioms in an ontology of their own, which is not written: what is written is the input as it was
+    create_new_ontology: (--create-new-ontology / -n) Output a NEW ontology containing only the materialized axioms (`true` or `yes` in any case)
     remove_redundant_subclass_axioms: (--remove-redundant-subclass-axioms / -s) Any value. Changes nothing: materialize removes no axiom
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -1104,7 +1140,7 @@ def _chain_materialize(self, *, input: Optional[StrOrPath] = None, output: Optio
     term_file: (--term-file / -T) Load properties to materialize over from a file, one per line. Blank lines and `#` comments are ignored
     reasoner: (--reasoner / -r) Reasoner the ontology is checked and classified with: `elk`, `hermit`, `jfact`, `whelk`, `structural`, or `owlmake` (the built-in EL reasoner with union-elimination)
     annotate_inferred_axioms: (--annotate-inferred-axioms / -a) Any value. Changes nothing: what materialize asserts is never annotated
-    create_new_ontology: (--create-new-ontology / -n) `true` or `yes` in any case: put the materialized axioms in an ontology of their own, which is not written: what is written is the input as it was
+    create_new_ontology: (--create-new-ontology / -n) Output a NEW ontology containing only the materialized axioms (`true` or `yes` in any case)
     remove_redundant_subclass_axioms: (--remove-redundant-subclass-axioms / -s) Any value. Changes nothing: materialize removes no axiom
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -1145,17 +1181,19 @@ def _chain_materialize(self, *, input: Optional[StrOrPath] = None, output: Optio
 Chain.materialize = _chain_materialize
 
 
-def normalize(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, base_iri: Optional[Sequence[StrOrPath]] = None, subset_decls: Optional[bool] = None, synonym_decls: Optional[bool] = None, add_source: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def normalize(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, base_iri: Optional[Sequence[StrOrPath]] = None, subset_decls: Optional[bool] = None, synonym_decls: Optional[bool] = None, merge_axioms: Optional[bool] = None, add_source: Optional[bool] = None, all: bool = False, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Inject subset / synonym-type subproperty declarations (`odk:normalize`)
 
     Flags:
     input: (--input / -i)
     output: (--output / -o)
     format: (--format / -f)
-    base_iri: (--base-iri) IRI namespace(s) whose properties get declarations (repeatable). Each one is ADDED to the built-in OBO / EFO / Biolink namespaces rather than replacing them, so naming one namespace does not stop the others being declared
-    subset_decls: (--subset-decls) Inject `SubAnnotationPropertyOf(.., oboInOwl:SubsetProperty)` for subset properties (`<bool>`, default true)
-    synonym_decls: (--synonym-decls) Inject `SubAnnotationPropertyOf(.., oboInOwl:SynonymTypeProperty)` for synonym-type properties (`<bool>`, default true)
+    base_iri: (--base-iri) A namespace whose properties get declarations (repeatable), as an IRI or a CURIE. Each one is ADDED to the built-in OBO and EFO namespaces rather than replacing them, so naming one namespace does not stop the others being declared
+    subset_decls: (--subset-decls) Inject `SubAnnotationPropertyOf(.., oboInOwl:SubsetProperty)` for subset properties (`<bool>`, default false)
+    synonym_decls: (--synonym-decls) Inject `SubAnnotationPropertyOf(.., oboInOwl:SynonymTypeProperty)` for synonym-type properties (`<bool>`, default false)
+    merge_axioms: (--merge-axioms) Merge the axioms that are the same but for their annotations (`<bool>`, default false)
     add_source: (--add-source) Annotate the ontology with `dc:source <its version IRI>` (`<bool>`, default false). A no-op when the ontology has no version IRI
+    all: (--all / -a) Merge axioms and inject both kinds of declarations, but for any of these that is given `false`
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -1175,7 +1213,9 @@ def normalize(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] 
         "base_iri": base_iri,
         "subset_decls": subset_decls,
         "synonym_decls": synonym_decls,
+        "merge_axioms": merge_axioms,
         "add_source": add_source,
+        "all": all,
         "input_iri": input_iri,
         "input_format": input_format,
         "prefixes": prefixes,
@@ -1190,17 +1230,19 @@ def normalize(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] 
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_normalize(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, base_iri: Optional[Sequence[StrOrPath]] = None, subset_decls: Optional[bool] = None, synonym_decls: Optional[bool] = None, add_source: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+def _chain_normalize(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, base_iri: Optional[Sequence[StrOrPath]] = None, subset_decls: Optional[bool] = None, synonym_decls: Optional[bool] = None, merge_axioms: Optional[bool] = None, add_source: Optional[bool] = None, all: bool = False, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
     """Inject subset / synonym-type subproperty declarations (`odk:normalize`)
 
     Flags:
     input: (--input / -i)
     output: (--output / -o)
     format: (--format / -f)
-    base_iri: (--base-iri) IRI namespace(s) whose properties get declarations (repeatable). Each one is ADDED to the built-in OBO / EFO / Biolink namespaces rather than replacing them, so naming one namespace does not stop the others being declared
-    subset_decls: (--subset-decls) Inject `SubAnnotationPropertyOf(.., oboInOwl:SubsetProperty)` for subset properties (`<bool>`, default true)
-    synonym_decls: (--synonym-decls) Inject `SubAnnotationPropertyOf(.., oboInOwl:SynonymTypeProperty)` for synonym-type properties (`<bool>`, default true)
+    base_iri: (--base-iri) A namespace whose properties get declarations (repeatable), as an IRI or a CURIE. Each one is ADDED to the built-in OBO and EFO namespaces rather than replacing them, so naming one namespace does not stop the others being declared
+    subset_decls: (--subset-decls) Inject `SubAnnotationPropertyOf(.., oboInOwl:SubsetProperty)` for subset properties (`<bool>`, default false)
+    synonym_decls: (--synonym-decls) Inject `SubAnnotationPropertyOf(.., oboInOwl:SynonymTypeProperty)` for synonym-type properties (`<bool>`, default false)
+    merge_axioms: (--merge-axioms) Merge the axioms that are the same but for their annotations (`<bool>`, default false)
     add_source: (--add-source) Annotate the ontology with `dc:source <its version IRI>` (`<bool>`, default false). A no-op when the ontology has no version IRI
+    all: (--all / -a) Merge axioms and inject both kinds of declarations, but for any of these that is given `false`
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -1220,7 +1262,9 @@ def _chain_normalize(self, *, input: Optional[StrOrPath] = None, output: Optiona
         "base_iri": base_iri,
         "subset_decls": subset_decls,
         "synonym_decls": synonym_decls,
+        "merge_axioms": merge_axioms,
         "add_source": add_source,
+        "all": all,
         "input_iri": input_iri,
         "input_format": input_format,
         "prefixes": prefixes,
@@ -1363,12 +1407,12 @@ def _chain_check_align(self, *, input: Optional[StrOrPath] = None, output: Optio
 Chain.check_align = _chain_check_align
 
 
-def babelon(*, subcommand: Optional[StrOrPath] = None, inputs: Optional[Sequence[StrOrPath]] = None, oak_adapter: Optional[StrOrPath] = None, language_code: Optional[StrOrPath] = None, field: Optional[Sequence[StrOrPath]] = None, term_list: Optional[StrOrPath] = None, output_source_changed: Optional[StrOrPath] = None, output_not_translated: Optional[StrOrPath] = None, include_not_translated: Optional[bool] = None, update_translation_status: Optional[bool] = None, sort_tables: Optional[bool] = None, drop_unknown_columns: Optional[bool] = None, update_translations: Optional[bool] = None, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, output_format: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def babelon(*, subcommand: Optional[StrOrPath] = None, inputs: Optional[Sequence[StrOrPath]] = None, oak_adapter: Optional[StrOrPath] = None, language_code: Optional[StrOrPath] = None, field: Optional[Sequence[StrOrPath]] = None, term_list: Optional[StrOrPath] = None, output_source_changed: Optional[StrOrPath] = None, output_not_translated: Optional[StrOrPath] = None, include_not_translated: Optional[StrOrPath] = None, update_translation_status: Optional[StrOrPath] = None, sort_tables: Optional[StrOrPath] = None, drop_unknown_columns: Optional[StrOrPath] = None, update_translations: Optional[StrOrPath] = None, update_existing: Optional[StrOrPath] = None, model: Optional[StrOrPath] = None, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, output_format: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Convert a Babelon translation TSV into OWL annotation axioms
 
     Flags:
-    subcommand: Subcommand: `convert` (the default), `merge` or `prepare-translation`. Accepted positionally so an existing recipe line replays verbatim
-    inputs: Positional inputs (`merge` takes several; `prepare-translation` one)
+    subcommand: Subcommand: `convert` (the default), `merge`, `parse`, `prepare-translation`, `statistics` or `translate`. Accepted positionally so an existing recipe line replays verbatim
+    inputs: Positional inputs (`merge` takes several, every other command one)
     oak_adapter: (--oak-adapter) `prepare-translation`: adapter handle for the ontology (`pronto:hp.obo`)
     language_code: (--language-code) `prepare-translation`: the language being translated into
     field: (--field) `prepare-translation`: predicate to translate. Repeatable
@@ -1380,9 +1424,11 @@ def babelon(*, subcommand: Optional[StrOrPath] = None, inputs: Optional[Sequence
     sort_tables: (--sort-tables) Sort output tables (babelon default: true)
     drop_unknown_columns: (--drop-unknown-columns) Drop columns outside the babelon schema (babelon default: false)
     update_translations: (--update-translations) Merge duplicate translations, later files winning (babelon default: false)
+    update_existing: (--update-existing) `translate`: translate again what has a translation (babelon default: false)
+    model: (--model) `translate`: the model of the service to ask
     input: (--input / -i) The Babelon translation TSV to convert
     output: (--output / -o) Output file
-    output_format: (--output-format) Output format (accepted for babelon-CLI compatibility; only `owl` is emitted)
+    output_format: (--output-format / -t) `convert`: `json`, the Babelon profile, or `owl`, an ontology in Turtle. With neither the ontology is in the format the name of the output says
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -1409,6 +1455,8 @@ def babelon(*, subcommand: Optional[StrOrPath] = None, inputs: Optional[Sequence
         "sort_tables": sort_tables,
         "drop_unknown_columns": drop_unknown_columns,
         "update_translations": update_translations,
+        "update_existing": update_existing,
+        "model": model,
         "input": input,
         "output": output,
         "output_format": output_format,
@@ -1426,12 +1474,12 @@ def babelon(*, subcommand: Optional[StrOrPath] = None, inputs: Optional[Sequence
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_babelon(self, *, subcommand: Optional[StrOrPath] = None, inputs: Optional[Sequence[StrOrPath]] = None, oak_adapter: Optional[StrOrPath] = None, language_code: Optional[StrOrPath] = None, field: Optional[Sequence[StrOrPath]] = None, term_list: Optional[StrOrPath] = None, output_source_changed: Optional[StrOrPath] = None, output_not_translated: Optional[StrOrPath] = None, include_not_translated: Optional[bool] = None, update_translation_status: Optional[bool] = None, sort_tables: Optional[bool] = None, drop_unknown_columns: Optional[bool] = None, update_translations: Optional[bool] = None, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, output_format: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+def _chain_babelon(self, *, subcommand: Optional[StrOrPath] = None, inputs: Optional[Sequence[StrOrPath]] = None, oak_adapter: Optional[StrOrPath] = None, language_code: Optional[StrOrPath] = None, field: Optional[Sequence[StrOrPath]] = None, term_list: Optional[StrOrPath] = None, output_source_changed: Optional[StrOrPath] = None, output_not_translated: Optional[StrOrPath] = None, include_not_translated: Optional[StrOrPath] = None, update_translation_status: Optional[StrOrPath] = None, sort_tables: Optional[StrOrPath] = None, drop_unknown_columns: Optional[StrOrPath] = None, update_translations: Optional[StrOrPath] = None, update_existing: Optional[StrOrPath] = None, model: Optional[StrOrPath] = None, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, output_format: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
     """Convert a Babelon translation TSV into OWL annotation axioms
 
     Flags:
-    subcommand: Subcommand: `convert` (the default), `merge` or `prepare-translation`. Accepted positionally so an existing recipe line replays verbatim
-    inputs: Positional inputs (`merge` takes several; `prepare-translation` one)
+    subcommand: Subcommand: `convert` (the default), `merge`, `parse`, `prepare-translation`, `statistics` or `translate`. Accepted positionally so an existing recipe line replays verbatim
+    inputs: Positional inputs (`merge` takes several, every other command one)
     oak_adapter: (--oak-adapter) `prepare-translation`: adapter handle for the ontology (`pronto:hp.obo`)
     language_code: (--language-code) `prepare-translation`: the language being translated into
     field: (--field) `prepare-translation`: predicate to translate. Repeatable
@@ -1443,9 +1491,11 @@ def _chain_babelon(self, *, subcommand: Optional[StrOrPath] = None, inputs: Opti
     sort_tables: (--sort-tables) Sort output tables (babelon default: true)
     drop_unknown_columns: (--drop-unknown-columns) Drop columns outside the babelon schema (babelon default: false)
     update_translations: (--update-translations) Merge duplicate translations, later files winning (babelon default: false)
+    update_existing: (--update-existing) `translate`: translate again what has a translation (babelon default: false)
+    model: (--model) `translate`: the model of the service to ask
     input: (--input / -i) The Babelon translation TSV to convert
     output: (--output / -o) Output file
-    output_format: (--output-format) Output format (accepted for babelon-CLI compatibility; only `owl` is emitted)
+    output_format: (--output-format / -t) `convert`: `json`, the Babelon profile, or `owl`, an ontology in Turtle. With neither the ontology is in the format the name of the output says
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -1472,6 +1522,8 @@ def _chain_babelon(self, *, subcommand: Optional[StrOrPath] = None, inputs: Opti
         "sort_tables": sort_tables,
         "drop_unknown_columns": drop_unknown_columns,
         "update_translations": update_translations,
+        "update_existing": update_existing,
+        "model": model,
         "input": input,
         "output": output,
         "output_format": output_format,
@@ -1612,9 +1664,9 @@ def diff(*, left: Optional[StrOrPath] = None, right: Optional[StrOrPath] = None,
     left_catalog: (--left-catalog) Catalog for resolving the left ontology's imports
     right_catalog: (--right-catalog) Catalog for resolving the right ontology's imports
     output: (--output / -o) Output file for the diff report (defaults to stdout)
-    format: (--format / -f) Diff output format: plain (default), pretty, or markdown. (html is accepted but rendered as markdown.)
+    format: (--format / -f) Diff output format: plain (default), pretty, markdown or html
     label_langs_priority: (--label-langs-priority) Comma-separated language tags, in priority order, for choosing the label a `pretty` report names an entity by (e.g. `en-GB,en,none`); `none` stands for a label with no language tag and `*` for any
-    input: (--input / -i) The ontology to diff as the LEFT side when `--left`/`--left-iri` is absent. `diff` is chainable — `om merge -i a.owl diff --right b.owl` compares the merged ontology against `b.owl` — so the piped or `--input` ontology stands in for the left. Accepted and unused when `--left` is given, which is how a release diff invokes it
+    input: (--input / -i) The ontology to diff as the LEFT side when `--left`/`--left-iri` is absent. Accepted and unused when either is given, which is how a release diff invokes it. `diff` is chainable — `om merge -i a.owl diff --right b.owl` compares the merged ontology against `b.owl` — and an ontology handed on by the command before it is the left side whatever these options say
     labels: (--labels) Write the report in the `pretty` format, which names entities by their labels, where the `plain` format would be written (`true` or `yes` in any case)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -1665,9 +1717,9 @@ def _chain_diff(self, *, left: Optional[StrOrPath] = None, right: Optional[StrOr
     left_catalog: (--left-catalog) Catalog for resolving the left ontology's imports
     right_catalog: (--right-catalog) Catalog for resolving the right ontology's imports
     output: (--output / -o) Output file for the diff report (defaults to stdout)
-    format: (--format / -f) Diff output format: plain (default), pretty, or markdown. (html is accepted but rendered as markdown.)
+    format: (--format / -f) Diff output format: plain (default), pretty, markdown or html
     label_langs_priority: (--label-langs-priority) Comma-separated language tags, in priority order, for choosing the label a `pretty` report names an entity by (e.g. `en-GB,en,none`); `none` stands for a label with no language tag and `*` for any
-    input: (--input / -i) The ontology to diff as the LEFT side when `--left`/`--left-iri` is absent. `diff` is chainable — `om merge -i a.owl diff --right b.owl` compares the merged ontology against `b.owl` — so the piped or `--input` ontology stands in for the left. Accepted and unused when `--left` is given, which is how a release diff invokes it
+    input: (--input / -i) The ontology to diff as the LEFT side when `--left`/`--left-iri` is absent. Accepted and unused when either is given, which is how a release diff invokes it. `diff` is chainable — `om merge -i a.owl diff --right b.owl` compares the merged ontology against `b.owl` — and an ontology handed on by the command before it is the left side whatever these options say
     labels: (--labels) Write the report in the `pretty` format, which names entities by their labels, where the `plain` format would be written (`true` or `yes` in any case)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -1721,7 +1773,7 @@ def annotate(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] =
     version_iri: (--version-iri / -V) Set the version IRI
     annotation: (--annotation / --annotate / -a) Add an ontology annotation as `PROP VALUE` (literal value). May be repeated. (Also spelled `--annotate`.)
     link_annotation: (--link-annotation / -k) Add an ontology annotation as `PROP IRI` (IRI value). May be repeated
-    axiom_annotation: (--axiom-annotation / -x) Annotate the axioms with `PROP VALUE` (literal value). Each occurrence takes three values, and the values of every occurrence are read in `PROP VALUE` pairs. Each pair replaces the annotations of every `SubClassOf`; an ontology with an axiom of any other type is refused
+    axiom_annotation: (--axiom-annotation / -x) Annotate every axiom with `PROP VALUE` (literal value), beside the annotations it has. May be repeated: the values of all are read in pairs, so that one may be given the property of the next as a third
     language_annotation: (--language-annotation / -l) Add an ontology annotation with a language-tagged literal as `PROP VALUE LANG`. May be repeated
     typed_annotation: (--typed-annotation / -t) Add an ontology annotation with a typed literal as `PROP VALUE TYPE` (TYPE is a datatype CURIE/IRI). May be repeated
     annotation_file: (--annotation-file / -A) Merge the axioms and ontology annotations of an ontology file, but not its imports. May be repeated
@@ -1782,7 +1834,7 @@ def _chain_annotate(self, *, input: Optional[StrOrPath] = None, output: Optional
     version_iri: (--version-iri / -V) Set the version IRI
     annotation: (--annotation / --annotate / -a) Add an ontology annotation as `PROP VALUE` (literal value). May be repeated. (Also spelled `--annotate`.)
     link_annotation: (--link-annotation / -k) Add an ontology annotation as `PROP IRI` (IRI value). May be repeated
-    axiom_annotation: (--axiom-annotation / -x) Annotate the axioms with `PROP VALUE` (literal value). Each occurrence takes three values, and the values of every occurrence are read in `PROP VALUE` pairs. Each pair replaces the annotations of every `SubClassOf`; an ontology with an axiom of any other type is refused
+    axiom_annotation: (--axiom-annotation / -x) Annotate every axiom with `PROP VALUE` (literal value), beside the annotations it has. May be repeated: the values of all are read in pairs, so that one may be given the property of the next as a third
     language_annotation: (--language-annotation / -l) Add an ontology annotation with a language-tagged literal as `PROP VALUE LANG`. May be repeated
     typed_annotation: (--typed-annotation / -t) Add an ontology annotation with a typed literal as `PROP VALUE TYPE` (TYPE is a datatype CURIE/IRI). May be repeated
     annotation_file: (--annotation-file / -A) Merge the axioms and ontology annotations of an ontology file, but not its imports. May be repeated
@@ -2122,13 +2174,13 @@ def extract(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = 
     branch_from_term: (--branch-from-term / -b) MIREOT branch term (repeatable): its descendants are extracted
     branch_from_terms: (--branch-from-terms / -B) File(s) of branch root terms (repeatable)
     copy_ontology_annotations: (--copy-ontology-annotations / -c) Copy the source ontology's ontology-level annotations into the module (`<bool>`, default false)
-    annotate_with_source: (--annotate-with-source / -a) Annotate extracted terms with rdfs:isDefinedBy / oboInOwl:source = their source ontology IRI (`true` or `yes` in any case; default false)
+    annotate_with_source: (--annotate-with-source / -a) State with rdfs:isDefinedBy which ontology defines each entity of the module, by its IRI (`true` or `yes` in any case; default false)
     individuals: (--individuals / -n) Handle individuals: include|minimal|definitions|exclude
-    imports: (--imports / -M) Handle imports: include|exclude. owlmake operates on the already-merged input (it does not follow owl:imports during extract), so `include` is a no-op and `exclude` drops any owl:imports declarations
+    imports: (--imports / -M) Handle imports: `include` takes the module from the document and everything it imports, `exclude` from the document alone
     intermediates: (--intermediates / -N) Handle intermediate terms: all|minimal|none
-    sources: (--sources / -s) Mapping file of term→source ontology IRI, one `TERM<tab/space>SOURCE_IRI` per line, used by --annotate-with-source
+    sources: (--sources / -s) A .tsv or .csv table with a header, of entities and the ontology that defines each, a prefix or an IRI, for --annotate-with-source
     force: (--force / -f) Extract even when the ontology names none of the terms (`true` or `yes` in any case; default false)
-    output_iri: (--output-iri / -O) Set the module's ontology IRI
+    output_iri: (--output-iri / -O) The module's IRI. A MIREOT module keeps the ontology's, and `diff` says that it was loaded from this one
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -2193,13 +2245,13 @@ def _chain_extract(self, *, input: Optional[StrOrPath] = None, output: Optional[
     branch_from_term: (--branch-from-term / -b) MIREOT branch term (repeatable): its descendants are extracted
     branch_from_terms: (--branch-from-terms / -B) File(s) of branch root terms (repeatable)
     copy_ontology_annotations: (--copy-ontology-annotations / -c) Copy the source ontology's ontology-level annotations into the module (`<bool>`, default false)
-    annotate_with_source: (--annotate-with-source / -a) Annotate extracted terms with rdfs:isDefinedBy / oboInOwl:source = their source ontology IRI (`true` or `yes` in any case; default false)
+    annotate_with_source: (--annotate-with-source / -a) State with rdfs:isDefinedBy which ontology defines each entity of the module, by its IRI (`true` or `yes` in any case; default false)
     individuals: (--individuals / -n) Handle individuals: include|minimal|definitions|exclude
-    imports: (--imports / -M) Handle imports: include|exclude. owlmake operates on the already-merged input (it does not follow owl:imports during extract), so `include` is a no-op and `exclude` drops any owl:imports declarations
+    imports: (--imports / -M) Handle imports: `include` takes the module from the document and everything it imports, `exclude` from the document alone
     intermediates: (--intermediates / -N) Handle intermediate terms: all|minimal|none
-    sources: (--sources / -s) Mapping file of term→source ontology IRI, one `TERM<tab/space>SOURCE_IRI` per line, used by --annotate-with-source
+    sources: (--sources / -s) A .tsv or .csv table with a header, of entities and the ontology that defines each, a prefix or an IRI, for --annotate-with-source
     force: (--force / -f) Extract even when the ontology names none of the terms (`true` or `yes` in any case; default false)
-    output_iri: (--output-iri / -O) Set the module's ontology IRI
+    output_iri: (--output-iri / -O) The module's IRI. A MIREOT module keeps the ontology's, and `diff` says that it was loaded from this one
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -2250,7 +2302,7 @@ def _chain_extract(self, *, input: Optional[StrOrPath] = None, output: Optional[
 Chain.extract = _chain_extract
 
 
-def extract_strings(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, ontology_id: Optional[StrOrPath] = None, base_iri: Optional[Sequence[StrOrPath]] = None, preferred_prefix: Optional[StrOrPath] = None, label_property: Optional[Sequence[StrOrPath]] = None, names: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def extract_strings(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, ontology_id: Optional[StrOrPath] = None, base_iri: Optional[Sequence[StrOrPath]] = None, preferred_prefix: Optional[StrOrPath] = None, label_property: Optional[Sequence[StrOrPath]] = None, names: Optional[StrOrPath] = None, facts: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Extract per-entity label / exact-synonym strings for embedding, in the byte form an OLS4 index keys on (cl100k truncation + SHA-1 content hash). One row per string. `--names` also writes every name of every scope, with its scope and synonym type
 
     Flags:
@@ -2262,6 +2314,7 @@ def extract_strings(*, input: Optional[StrOrPath] = None, output: Optional[StrOr
     preferred_prefix: (--preferred-prefix) OBO preferred prefix (e.g. `ECTO`); adds `obo/<PREFIX>_` as a base IRI and is used for the shortForm fallback
     label_property: (--label-property) Annotation property IRI(s) to treat as labels. If given, **replaces** the default set (rdfs:label, dc:title, dcterms:title, skos:prefLabel), matching OLS `LabelAnnotator`. Repeatable
     names: (--names) Also write the names table to this file: every label and every synonym of every scope of each defining entity, one row per name, with its scope (`label`, `exact`, `related`, `broad`, `narrow`), synonym type and language
+    facts: (--facts) Also write the facts file to this path: what the ontology states about each entity besides declaring it, and about itself, as JSON Lines, one fact a line (`{iri, section, property, value, lang, kind}`; a typed literal's `datatype`, the number of `members` of an axiom of more than two, and the annotations of the axiom it comes from as its `qualifiers`): annotations, superclasses and types that are expressions, named parents whose axioms are annotated, equivalents, disjoints, domains, ranges, inverses, characteristics and chains of properties, and what individuals are related to
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -2283,6 +2336,7 @@ def extract_strings(*, input: Optional[StrOrPath] = None, output: Optional[StrOr
         "preferred_prefix": preferred_prefix,
         "label_property": label_property,
         "names": names,
+        "facts": facts,
         "input_iri": input_iri,
         "input_format": input_format,
         "prefixes": prefixes,
@@ -2297,7 +2351,7 @@ def extract_strings(*, input: Optional[StrOrPath] = None, output: Optional[StrOr
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_extract_strings(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, ontology_id: Optional[StrOrPath] = None, base_iri: Optional[Sequence[StrOrPath]] = None, preferred_prefix: Optional[StrOrPath] = None, label_property: Optional[Sequence[StrOrPath]] = None, names: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+def _chain_extract_strings(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, ontology_id: Optional[StrOrPath] = None, base_iri: Optional[Sequence[StrOrPath]] = None, preferred_prefix: Optional[StrOrPath] = None, label_property: Optional[Sequence[StrOrPath]] = None, names: Optional[StrOrPath] = None, facts: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
     """Extract per-entity label / exact-synonym strings for embedding, in the byte form an OLS4 index keys on (cl100k truncation + SHA-1 content hash). One row per string. `--names` also writes every name of every scope, with its scope and synonym type
 
     Flags:
@@ -2309,6 +2363,7 @@ def _chain_extract_strings(self, *, input: Optional[StrOrPath] = None, output: O
     preferred_prefix: (--preferred-prefix) OBO preferred prefix (e.g. `ECTO`); adds `obo/<PREFIX>_` as a base IRI and is used for the shortForm fallback
     label_property: (--label-property) Annotation property IRI(s) to treat as labels. If given, **replaces** the default set (rdfs:label, dc:title, dcterms:title, skos:prefLabel), matching OLS `LabelAnnotator`. Repeatable
     names: (--names) Also write the names table to this file: every label and every synonym of every scope of each defining entity, one row per name, with its scope (`label`, `exact`, `related`, `broad`, `narrow`), synonym type and language
+    facts: (--facts) Also write the facts file to this path: what the ontology states about each entity besides declaring it, and about itself, as JSON Lines, one fact a line (`{iri, section, property, value, lang, kind}`; a typed literal's `datatype`, the number of `members` of an axiom of more than two, and the annotations of the axiom it comes from as its `qualifiers`): annotations, superclasses and types that are expressions, named parents whose axioms are annotated, equivalents, disjoints, domains, ranges, inverses, characteristics and chains of properties, and what individuals are related to
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -2330,6 +2385,7 @@ def _chain_extract_strings(self, *, input: Optional[StrOrPath] = None, output: O
         "preferred_prefix": preferred_prefix,
         "label_property": label_property,
         "names": names,
+        "facts": facts,
         "input_iri": input_iri,
         "input_format": input_format,
         "prefixes": prefixes,
@@ -2676,21 +2732,19 @@ def _chain_lexmatch(self, *, input: Optional[StrOrPath] = None, add: Optional[Se
 Chain.lexmatch = _chain_lexmatch
 
 
-def kgx(*, action: Optional[StrOrPath] = None, input: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, output_format: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, list_delimiter: Optional[StrOrPath] = None, inputs: Optional[Sequence[StrOrPath]] = None, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def kgx(*, action: Optional[StrOrPath] = None, input_format: Optional[StrOrPath] = None, output_format: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, list_delimiter: Optional[StrOrPath] = None, inputs: Optional[Sequence[StrOrPath]] = None, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """KGX graph exchange (`kgx transform`): OBO Graph JSON → KGX node/edge TSV, a release's `<ont>_nodes.tsv` / `<ont>_edges.tsv` artefacts
 
     Flags:
     action: [required] kgx sub-command. Only `transform` is implemented — it is the only one the release path runs
-    input: (--input / -i) Input files (kgx takes them positionally after the flags)
-    input_format: (--input-format) Input serialization (`obojson`)
-    output_format: (--output-format) Output serialization (`tsv`)
+    input_format: (--input-format / -i) Input serialization (`obojson`)
+    output_format: (--output-format / -f) Output serialization (`tsv`)
     output: (--output / -o) Output BASE name: kgx writes `<base>_nodes.tsv` and `<base>_edges.tsv`
     list_delimiter: (--list-delimiter) Accepted for CLI compatibility; kgx defaults it to `|`
-    inputs: Positional input files
+    inputs: The OBO graphs to transform
     """
     return _rt.run_command('kgx', {
         "action": action,
-        "input": input,
         "input_format": input_format,
         "output_format": output_format,
         "output": output,
@@ -2699,21 +2753,19 @@ def kgx(*, action: Optional[StrOrPath] = None, input: Optional[Sequence[StrOrPat
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_kgx(self, *, action: Optional[StrOrPath] = None, input: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, output_format: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, list_delimiter: Optional[StrOrPath] = None, inputs: Optional[Sequence[StrOrPath]] = None) -> 'Chain':
+def _chain_kgx(self, *, action: Optional[StrOrPath] = None, input_format: Optional[StrOrPath] = None, output_format: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, list_delimiter: Optional[StrOrPath] = None, inputs: Optional[Sequence[StrOrPath]] = None) -> 'Chain':
     """KGX graph exchange (`kgx transform`): OBO Graph JSON → KGX node/edge TSV, a release's `<ont>_nodes.tsv` / `<ont>_edges.tsv` artefacts
 
     Flags:
     action: [required] kgx sub-command. Only `transform` is implemented — it is the only one the release path runs
-    input: (--input / -i) Input files (kgx takes them positionally after the flags)
-    input_format: (--input-format) Input serialization (`obojson`)
-    output_format: (--output-format) Output serialization (`tsv`)
+    input_format: (--input-format / -i) Input serialization (`obojson`)
+    output_format: (--output-format / -f) Output serialization (`tsv`)
     output: (--output / -o) Output BASE name: kgx writes `<base>_nodes.tsv` and `<base>_edges.tsv`
     list_delimiter: (--list-delimiter) Accepted for CLI compatibility; kgx defaults it to `|`
-    inputs: Positional input files
+    inputs: The OBO graphs to transform
     """
     return self._add('kgx', {
         "action": action,
-        "input": input,
         "input_format": input_format,
         "output_format": output_format,
         "output": output,
@@ -2731,9 +2783,9 @@ def measure(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = 
     Flags:
     input: (--input / -i)
     output: (--output / -o) Output file (defaults to stdout)
-    format: (--format / -f) Output format: tsv (default), csv, yaml, or json
-    metrics: (--metrics / -m) Which metric set to compute: `essential` (default, entity/axiom counts), `extended`, or `all` (also include the per-axiom-kind breakdown)
-    reasoner: (--reasoner / -r) Reasoner to use for reasoned metrics: `elk` (default), `structural`, `emr`, `owlmake`, `whelk`, `hermit`, `jfact`. Only the `extended`/`all` metric sets use the reasoner; they add an `inferred_subclass_axioms` count (the total number of inferred SubClassOf edges from classification)
+    format: (--format / -f) Output format: `tsv`, `csv`, `yaml`, `json` or `html`. By default the one the output file's extension names, and `tsv` where it names none
+    metrics: (--metrics / -m) What to measure: `essential` (entity and axiom counts, OWL 2 profiles), `extended` (also counts by kind, the expressivity, the namespaces used) or `all` (also the shape of the class hierarchy). Each with `-reasoner` behind it adds whether the ontology is consistent, and how many of its classes are unsatisfiable
+    reasoner: (--reasoner / -r) The reasoner a `-reasoner` set of metrics asks: `elk`, `structural`, `emr`, `owlmake`, `whelk`, `hermit` or `jfact`
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -2772,9 +2824,9 @@ def _chain_measure(self, *, input: Optional[StrOrPath] = None, output: Optional[
     Flags:
     input: (--input / -i)
     output: (--output / -o) Output file (defaults to stdout)
-    format: (--format / -f) Output format: tsv (default), csv, yaml, or json
-    metrics: (--metrics / -m) Which metric set to compute: `essential` (default, entity/axiom counts), `extended`, or `all` (also include the per-axiom-kind breakdown)
-    reasoner: (--reasoner / -r) Reasoner to use for reasoned metrics: `elk` (default), `structural`, `emr`, `owlmake`, `whelk`, `hermit`, `jfact`. Only the `extended`/`all` metric sets use the reasoner; they add an `inferred_subclass_axioms` count (the total number of inferred SubClassOf edges from classification)
+    format: (--format / -f) Output format: `tsv`, `csv`, `yaml`, `json` or `html`. By default the one the output file's extension names, and `tsv` where it names none
+    metrics: (--metrics / -m) What to measure: `essential` (entity and axiom counts, OWL 2 profiles), `extended` (also counts by kind, the expressivity, the namespaces used) or `all` (also the shape of the class hierarchy). Each with `-reasoner` behind it adds whether the ontology is consistent, and how many of its classes are unsatisfiable
+    reasoner: (--reasoner / -r) The reasoner a `-reasoner` set of metrics asks: `elk`, `structural`, `emr`, `owlmake`, `whelk`, `hermit` or `jfact`
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -2819,8 +2871,8 @@ def information_content(*, input: Optional[StrOrPath] = None, output: Optional[S
     format: (--format / -f)
     property: (--property / -p) Annotation property IRI/CURIE to carry the IC score (default: `reasoner:normalizedInformationContent`)
     reasoner: (--reasoner / -r) Classify with this reasoner before computing IC, so the score reflects the *inferred* subclass hierarchy: e.g. `elk`, `structural`, `emr`, `owlmake`, `whelk`, `hermit`, or `jfact`. When omitted, IC is computed over the subclass axioms already in the ontology (chain `owlmake reason … information-content …` for the same effect with finer control)
-    relations: (--relations) Compute IC over the full **relation graph** rather than only the subclass hierarchy: materialize ubergraph's redundant existential-relation graph (every `SubClassOf C (R some D)` becomes an `R` edge, transitively closed) and count references across *all* edges, matching ubergraph's `normalizedInformationContent`. Implies EL reasoning, so `--reasoner` is ignored. Without this flag IC is the subclass-only structural measure
-    reference_count: (--reference-count) Also emit an integer `reasoner:referenceCount` per class — the size of its reflexive-transitive subclass set (or, with `--relations`, its total reference count across all relation edges)
+    relations: (--relations) Compute IC over the full **relation graph** rather than only the subclass hierarchy: materialize ubergraph's redundant existential-relation graph (every `SubClassOf C (R some D)` becomes an `R` edge, transitively closed) and count the classes that refer to each class by any edge, each of them once, matching ubergraph's `normalizedInformationContent`. Implies EL reasoning, so `--reasoner` is ignored. Without this flag IC is the subclass-only structural measure
+    reference_count: (--reference-count) Also emit an integer `reasoner:referenceCount` per class — the size of its reflexive-transitive subclass set (or, with `--relations`, the number of classes that refer to it by any relation, itself among them)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -2864,8 +2916,8 @@ def _chain_information_content(self, *, input: Optional[StrOrPath] = None, outpu
     format: (--format / -f)
     property: (--property / -p) Annotation property IRI/CURIE to carry the IC score (default: `reasoner:normalizedInformationContent`)
     reasoner: (--reasoner / -r) Classify with this reasoner before computing IC, so the score reflects the *inferred* subclass hierarchy: e.g. `elk`, `structural`, `emr`, `owlmake`, `whelk`, `hermit`, or `jfact`. When omitted, IC is computed over the subclass axioms already in the ontology (chain `owlmake reason … information-content …` for the same effect with finer control)
-    relations: (--relations) Compute IC over the full **relation graph** rather than only the subclass hierarchy: materialize ubergraph's redundant existential-relation graph (every `SubClassOf C (R some D)` becomes an `R` edge, transitively closed) and count references across *all* edges, matching ubergraph's `normalizedInformationContent`. Implies EL reasoning, so `--reasoner` is ignored. Without this flag IC is the subclass-only structural measure
-    reference_count: (--reference-count) Also emit an integer `reasoner:referenceCount` per class — the size of its reflexive-transitive subclass set (or, with `--relations`, its total reference count across all relation edges)
+    relations: (--relations) Compute IC over the full **relation graph** rather than only the subclass hierarchy: materialize ubergraph's redundant existential-relation graph (every `SubClassOf C (R some D)` becomes an `R` edge, transitively closed) and count the classes that refer to each class by any edge, each of them once, matching ubergraph's `normalizedInformationContent`. Implies EL reasoning, so `--reasoner` is ignored. Without this flag IC is the subclass-only structural measure
+    reference_count: (--reference-count) Also emit an integer `reasoner:referenceCount` per class — the size of its reflexive-transitive subclass set (or, with `--relations`, the number of classes that refer to it by any relation, itself among them)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -2980,29 +3032,37 @@ def _chain_validate_profile(self, *, input: Optional[StrOrPath] = None, profile:
 Chain.validate_profile = _chain_validate_profile
 
 
-def validate_id_ranges(*, files: Optional[Sequence[StrOrPath]] = None, input: Optional[Sequence[StrOrPath]] = None, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def validate_id_ranges(*, files: Optional[Sequence[StrOrPath]] = None, input: Optional[Sequence[StrOrPath]] = None, assume_manchester: bool = False, json: bool = False, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Check an OBO ID-policy file (`<ont>-idranges.owl`) — the ID-policy check a repo's `test` target runs
 
     Flags:
     files: The ID-policy file(s) to check (`<ont>-idranges.owl`)
     input: (--input / -i) Same, spelled as an option (`-i`), so the command reads like every other owlmake command in a recipe
+    assume_manchester: (--assume-manchester) Read each file as OWL Manchester syntax, whatever its name and first lines say it is
+    json: (--json) Print each policy that passes as one line of JSON on standard output: `file`, what it allocates for (`idsfor`), the IRI stem (`idprefix`), the digit width (`iddigits`) and its `ranges`, each with its `id`, its `owner` (the `allocatedto:` name) and its inclusive `low` and `high`. For a program that hands out IDs and must know where a range ends
     """
     return _rt.run_command('validate-id-ranges', {
         "files": files,
         "input": input,
+        "assume_manchester": assume_manchester,
+        "json": json,
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_validate_id_ranges(self, *, files: Optional[Sequence[StrOrPath]] = None, input: Optional[Sequence[StrOrPath]] = None) -> 'Chain':
+def _chain_validate_id_ranges(self, *, files: Optional[Sequence[StrOrPath]] = None, input: Optional[Sequence[StrOrPath]] = None, assume_manchester: bool = False, json: bool = False) -> 'Chain':
     """Check an OBO ID-policy file (`<ont>-idranges.owl`) — the ID-policy check a repo's `test` target runs
 
     Flags:
     files: The ID-policy file(s) to check (`<ont>-idranges.owl`)
     input: (--input / -i) Same, spelled as an option (`-i`), so the command reads like every other owlmake command in a recipe
+    assume_manchester: (--assume-manchester) Read each file as OWL Manchester syntax, whatever its name and first lines say it is
+    json: (--json) Print each policy that passes as one line of JSON on standard output: `file`, what it allocates for (`idsfor`), the IRI stem (`idprefix`), the digit width (`iddigits`) and its `ranges`, each with its `id`, its `owner` (the `allocatedto:` name) and its inclusive `low` and `high`. For a program that hands out IDs and must know where a range ends
     """
     return self._add('validate-id-ranges', {
         "files": files,
         "input": input,
+        "assume_manchester": assume_manchester,
+        "json": json,
     })
 
 
@@ -3169,6 +3229,21 @@ def _chain_odk_info(self, *, tools: bool = False) -> 'Chain':
 Chain.odk_info = _chain_odk_info
 
 
+def odk_mapping(*, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+    """Print how a command written for the ODK is run with `om` alone: its wrapper, `make`, `robot` and its plugins, and the other programs of the ODK's image
+    """
+    return _rt.run_command('odk-mapping', {}, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
+
+
+def _chain_odk_mapping(self) -> 'Chain':
+    """Print how a command written for the ODK is run with `om` alone: its wrapper, `make`, `robot` and its plugins, and the other programs of the ODK's image
+    """
+    return self._add('odk-mapping', {})
+
+
+Chain.odk_mapping = _chain_odk_mapping
+
+
 def query(*, input: Optional[StrOrPath] = None, query: Optional[Sequence[Sequence[StrOrPath]]] = None, query_string: Optional[StrOrPath] = None, construct: Optional[Sequence[Sequence[StrOrPath]]] = None, select: Optional[Sequence[Sequence[StrOrPath]]] = None, query_pair: Optional[Sequence[Sequence[StrOrPath]]] = None, queries: Optional[Sequence[StrOrPath]] = None, update: Optional[Sequence[StrOrPath]] = None, output: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, use_graphs: Optional[bool] = None, tdb: Optional[bool] = None, keep_tdb_mappings: Optional[bool] = None, tdb_directory: Optional[StrOrPath] = None, create_tdb: Optional[bool] = None, temporary_file: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Run a SPARQL SELECT/ASK/CONSTRUCT query over the ontology
 
@@ -3176,20 +3251,20 @@ def query(*, input: Optional[StrOrPath] = None, query: Optional[Sequence[Sequenc
     input: (--input / -i)
     query: (--query / -q) Run a SPARQL query. The two-value form takes a query `<FILE>` and an `<OUTPUT>` file (repeatable); a lone `--query <FILE>` writes the result to --output / stdout instead
     query_string: (--query-string) Inline SPARQL query string
-    construct: (--construct / -c) Run a SPARQL CONSTRUCT query (REPEATABLE), writing each constructed RDF graph to its OUTPUT (or, with a lone trailing FILE, to --output / stdout). The serialization format follows --format when it names an RDF syntax (ttl/turtle, nt/ntriples, rdfxml/owl, jsonld), else the OUTPUT extension, else Turtle
+    construct: (--construct / -c) Run a SPARQL CONSTRUCT query (REPEATABLE), writing each constructed RDF graph to its OUTPUT (or, with a lone trailing FILE, to --output / stdout). The serialization format follows --format (ttl, nt, nq, xml or jsonld), else the OUTPUT extension, else Turtle
     select: (--select / -s) Run a SPARQL SELECT query (REPEATABLE), writing each result table to its OUTPUT (or, with a lone trailing FILE, to --output / stdout). Equivalent to --query for a SELECT. EFO's `all_reports` and CL's `custom_reports` pass seven and five pairs
     query_pair: (--query-pair) Run one or more SPARQL queries `<FILE> <OUTPUT>` (repeatable). Each pair runs the query in FILE and writes its result table to OUTPUT in the chosen --format
-    queries: (--queries / -Q) Verify/run one or more SPARQL query files (repeatable). Results go to --output-dir (one file per query) or stdout
-    update: (--update / -u) Apply one or more SPARQL UPDATE files to the model before output (repeatable). The updated model is what gets passed along the chain and saved by --output
-    output: (--output / -o) Output file for a single query (defaults to stdout)
-    output_dir: (--output-dir / -O) Directory for query outputs. Used by --queries
-    format: (--format / -f) Result format: csv, tsv, json, txt, or an RDF syntax for CONSTRUCT. The default is EMPTY, meaning "not given": an absent `--format` means "derive it", from the OUTPUT file's extension and then from the query form (see [`resolve_result_format`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` — a typo whose `tmp/pre_seed.txt` is expected to come out as CSV
+    queries: (--queries / -Q) Run one or more SPARQL query files (repeatable). Each result goes to a file in --output-dir, or in the working directory, named for the query and its format
+    update: (--update / -u) Apply one or more SPARQL UPDATE files to the model before output (repeatable). The updated model is what gets passed along the chain and saved by --output. No query is run beside an update
+    output: (--output / -o) Output file for a single query (defaults to stdout), or for the ontology an --update leaves. With queries that each name their own OUTPUT, with --queries and with --create-tdb, nothing is written to it
+    output_dir: (--output-dir / -O) Directory for query outputs. Used by --queries. Without it, or with an empty name, they are written in the current one
+    format: (--format / -f) Result format: csv, tsv or sxml for a SELECT, and ttl, nt, nq, xml or jsonld for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it is. Any other name is csv for a SELECT and ttl for the triples of the others. With --update it names the format of the ontology that is saved. The default is EMPTY, meaning "not given": an absent `--format` means "derive it", from the OUTPUT file's extension and then from the query form (see [`format_name`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` — a typo whose `tmp/pre_seed.txt` is expected to come out as CSV
     use_graphs: (--use-graphs / -g) Load imports as named graphs and set the DEFAULT graph to the union of them all, so the query sees the root ontology plus its whole import closure; without the flag it sees only the root's own axioms. CL, UBERON and OBA all use `query -f tsv --use-graphs true` for their SPARQL exports
-    tdb: (--tdb / -t) Load RDF onto disk via TDB. Accepted for compatibility; owlmake always evaluates in memory
-    keep_tdb_mappings: (--keep-tdb-mappings / -k) Keep the TDB directory. No-op (no TDB)
-    tdb_directory: (--tdb-directory / -d) TDB directory. No-op (no TDB)
-    create_tdb: (--create-tdb / -C) Create a TDB directory without querying. Accepted for compatibility; owlmake always evaluates in memory and never creates a TDB store, so this is a no-op
-    temporary_file: (--temporary-file / -y) Store intermediate --update results in a temporary file to reduce heap usage. TDB-only; accepted for compatibility and a no-op in the in- memory engine
+    tdb: (--tdb / -t) Query the --input document as an on-disk dataset holds it: its statements as they stand, the rows of a SELECT with no ORDER BY in the order of the dataset's indexes, numbers and dates by their value. A dataset that is in the folder already is queried in its place. The next command is not given the ontology
+    keep_tdb_mappings: (--keep-tdb-mappings / -k) With --tdb or --tdb-directory, leave the ontology in the folder when the queries are done, for a later --tdb-directory to read
+    tdb_directory: (--tdb-directory / -d) A folder --create-tdb or --keep-tdb-mappings left an ontology in, which is queried in the place of the --input. What it holds is removed when the queries are done, unless --keep-tdb-mappings is given. For those two, the folder to make
+    create_tdb: (--create-tdb / -C) Leave the ontology in the folder --tdb-directory names (.tdb without it), and run no query
+    temporary_file: (--temporary-file / -y) Accepted for compatibility: an --update is applied in memory
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -3241,20 +3316,20 @@ def _chain_query(self, *, input: Optional[StrOrPath] = None, query: Optional[Seq
     input: (--input / -i)
     query: (--query / -q) Run a SPARQL query. The two-value form takes a query `<FILE>` and an `<OUTPUT>` file (repeatable); a lone `--query <FILE>` writes the result to --output / stdout instead
     query_string: (--query-string) Inline SPARQL query string
-    construct: (--construct / -c) Run a SPARQL CONSTRUCT query (REPEATABLE), writing each constructed RDF graph to its OUTPUT (or, with a lone trailing FILE, to --output / stdout). The serialization format follows --format when it names an RDF syntax (ttl/turtle, nt/ntriples, rdfxml/owl, jsonld), else the OUTPUT extension, else Turtle
+    construct: (--construct / -c) Run a SPARQL CONSTRUCT query (REPEATABLE), writing each constructed RDF graph to its OUTPUT (or, with a lone trailing FILE, to --output / stdout). The serialization format follows --format (ttl, nt, nq, xml or jsonld), else the OUTPUT extension, else Turtle
     select: (--select / -s) Run a SPARQL SELECT query (REPEATABLE), writing each result table to its OUTPUT (or, with a lone trailing FILE, to --output / stdout). Equivalent to --query for a SELECT. EFO's `all_reports` and CL's `custom_reports` pass seven and five pairs
     query_pair: (--query-pair) Run one or more SPARQL queries `<FILE> <OUTPUT>` (repeatable). Each pair runs the query in FILE and writes its result table to OUTPUT in the chosen --format
-    queries: (--queries / -Q) Verify/run one or more SPARQL query files (repeatable). Results go to --output-dir (one file per query) or stdout
-    update: (--update / -u) Apply one or more SPARQL UPDATE files to the model before output (repeatable). The updated model is what gets passed along the chain and saved by --output
-    output: (--output / -o) Output file for a single query (defaults to stdout)
-    output_dir: (--output-dir / -O) Directory for query outputs. Used by --queries
-    format: (--format / -f) Result format: csv, tsv, json, txt, or an RDF syntax for CONSTRUCT. The default is EMPTY, meaning "not given": an absent `--format` means "derive it", from the OUTPUT file's extension and then from the query form (see [`resolve_result_format`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` — a typo whose `tmp/pre_seed.txt` is expected to come out as CSV
+    queries: (--queries / -Q) Run one or more SPARQL query files (repeatable). Each result goes to a file in --output-dir, or in the working directory, named for the query and its format
+    update: (--update / -u) Apply one or more SPARQL UPDATE files to the model before output (repeatable). The updated model is what gets passed along the chain and saved by --output. No query is run beside an update
+    output: (--output / -o) Output file for a single query (defaults to stdout), or for the ontology an --update leaves. With queries that each name their own OUTPUT, with --queries and with --create-tdb, nothing is written to it
+    output_dir: (--output-dir / -O) Directory for query outputs. Used by --queries. Without it, or with an empty name, they are written in the current one
+    format: (--format / -f) Result format: csv, tsv or sxml for a SELECT, and ttl, nt, nq, xml or jsonld for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it is. Any other name is csv for a SELECT and ttl for the triples of the others. With --update it names the format of the ontology that is saved. The default is EMPTY, meaning "not given": an absent `--format` means "derive it", from the OUTPUT file's extension and then from the query form (see [`format_name`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` — a typo whose `tmp/pre_seed.txt` is expected to come out as CSV
     use_graphs: (--use-graphs / -g) Load imports as named graphs and set the DEFAULT graph to the union of them all, so the query sees the root ontology plus its whole import closure; without the flag it sees only the root's own axioms. CL, UBERON and OBA all use `query -f tsv --use-graphs true` for their SPARQL exports
-    tdb: (--tdb / -t) Load RDF onto disk via TDB. Accepted for compatibility; owlmake always evaluates in memory
-    keep_tdb_mappings: (--keep-tdb-mappings / -k) Keep the TDB directory. No-op (no TDB)
-    tdb_directory: (--tdb-directory / -d) TDB directory. No-op (no TDB)
-    create_tdb: (--create-tdb / -C) Create a TDB directory without querying. Accepted for compatibility; owlmake always evaluates in memory and never creates a TDB store, so this is a no-op
-    temporary_file: (--temporary-file / -y) Store intermediate --update results in a temporary file to reduce heap usage. TDB-only; accepted for compatibility and a no-op in the in- memory engine
+    tdb: (--tdb / -t) Query the --input document as an on-disk dataset holds it: its statements as they stand, the rows of a SELECT with no ORDER BY in the order of the dataset's indexes, numbers and dates by their value. A dataset that is in the folder already is queried in its place. The next command is not given the ontology
+    keep_tdb_mappings: (--keep-tdb-mappings / -k) With --tdb or --tdb-directory, leave the ontology in the folder when the queries are done, for a later --tdb-directory to read
+    tdb_directory: (--tdb-directory / -d) A folder --create-tdb or --keep-tdb-mappings left an ontology in, which is queried in the place of the --input. What it holds is removed when the queries are done, unless --keep-tdb-mappings is given. For those two, the folder to make
+    create_tdb: (--create-tdb / -C) Leave the ontology in the folder --tdb-directory names (.tdb without it), and run no query
+    temporary_file: (--temporary-file / -y) Accepted for compatibility: an --update is applied in memory
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -3308,7 +3383,7 @@ def verify(*, input: Optional[StrOrPath] = None, queries: Optional[Sequence[StrO
     Flags:
     input: (--input / -i)
     queries: (--queries / -q) [required] SPARQL constraint query files. Each must return no rows to pass
-    output_dir: (--output-dir / -O) Directory to write per-query violation reports
+    output_dir: (--output-dir / -O) Directory to write per-query violation reports. Without it, or with an empty name, they are written in the current one
     fail_on_violation: (--fail-on-violation / -F) If false, report violations without failing the command (`<bool>`, default true)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -3347,7 +3422,7 @@ def _chain_verify(self, *, input: Optional[StrOrPath] = None, queries: Optional[
     Flags:
     input: (--input / -i)
     queries: (--queries / -q) [required] SPARQL constraint query files. Each must return no rows to pass
-    output_dir: (--output-dir / -O) Directory to write per-query violation reports
+    output_dir: (--output-dir / -O) Directory to write per-query violation reports. Without it, or with an empty name, they are written in the current one
     fail_on_violation: (--fail-on-violation / -F) If false, report violations without failing the command (`<bool>`, default true)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -3397,8 +3472,8 @@ def report(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = N
     base_iri: (--base-iri) Base namespace for filtering. REPEATABLE — OBA passes two (`…/OBA_` and `…/oba`), and a violation is kept if its subject is under ANY of them
     limit: (--limit / -L) Limit the number of violations reported PER RULE
     tdb: (--tdb / -t) Load RDF onto disk via TDB. Accepted for compatibility; owlmake always evaluates the report in memory
-    tdb_directory: (--tdb-directory / -d) TDB directory. No-op (no TDB)
-    keep_tdb_mappings: (--keep-tdb-mappings / -k) Keep the TDB directory (`true` or `yes` in any case). No-op (no TDB)
+    tdb_directory: (--tdb-directory / -d) The folder `--keep-tdb-mappings` leaves a dataset in (`.tdb` without it)
+    keep_tdb_mappings: (--keep-tdb-mappings / -k) With `--tdb`, leave the ontology in a folder for a later `query --tdb-directory` (`true` or `yes` in any case)
     standalone: (--standalone) Wrap HTML output in a complete document (`true` or `yes` in any case; default true). Only affects `--format html`
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -3454,8 +3529,8 @@ def _chain_report(self, *, input: Optional[StrOrPath] = None, output: Optional[S
     base_iri: (--base-iri) Base namespace for filtering. REPEATABLE — OBA passes two (`…/OBA_` and `…/oba`), and a violation is kept if its subject is under ANY of them
     limit: (--limit / -L) Limit the number of violations reported PER RULE
     tdb: (--tdb / -t) Load RDF onto disk via TDB. Accepted for compatibility; owlmake always evaluates the report in memory
-    tdb_directory: (--tdb-directory / -d) TDB directory. No-op (no TDB)
-    keep_tdb_mappings: (--keep-tdb-mappings / -k) Keep the TDB directory (`true` or `yes` in any case). No-op (no TDB)
+    tdb_directory: (--tdb-directory / -d) The folder `--keep-tdb-mappings` leaves a dataset in (`.tdb` without it)
+    keep_tdb_mappings: (--keep-tdb-mappings / -k) With `--tdb`, leave the ontology in a folder for a later `query --tdb-directory` (`true` or `yes` in any case)
     standalone: (--standalone) Wrap HTML output in a complete document (`true` or `yes` in any case; default true). Only affects `--format html`
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -3500,17 +3575,17 @@ def _chain_report(self, *, input: Optional[StrOrPath] = None, output: Optional[S
 Chain.report = _chain_report
 
 
-def template(*, template: Optional[Sequence[StrOrPath]] = None, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, force: Optional[StrOrPath] = None, errors: Optional[StrOrPath] = None, external_template: Optional[Sequence[StrOrPath]] = None, ontology_iri: Optional[StrOrPath] = None, version_iri: Optional[StrOrPath] = None, merge_before: bool = False, merge_after: bool = False, ancestors: bool = False, include_annotations: Optional[bool] = None, collapse_import_closure: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def template(*, template: Optional[Sequence[StrOrPath]] = None, input: Optional[StrOrPath] = None, output: Optional[Sequence[StrOrPath]] = None, format: Optional[StrOrPath] = None, force: Optional[StrOrPath] = None, errors: Optional[StrOrPath] = None, external_template: Optional[Sequence[StrOrPath]] = None, ontology_iri: Optional[StrOrPath] = None, version_iri: Optional[StrOrPath] = None, merge_before: bool = False, merge_after: bool = False, ancestors: bool = False, include_annotations: Optional[bool] = None, collapse_import_closure: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Generate OWL from a template table (TSV/CSV)
 
     Flags:
     template: (--template / -t) Template table(s) (.tsv or.csv). Repeatable; all tables are applied into the same output ontology
     input: (--input / -i) Optional input ontology to merge the generated axioms into
-    output: (--output / -o)
+    output: (--output / -o) Where to write the ontology: under `--merge-after`, the generated axioms alone. Each `--output` names one file
     format: (--format) Output format. Long-only: `-f` is taken by `--force` on `template`
     force: (--force / -f) Log template errors and continue instead of aborting (`true` or `yes` in any case)
     errors: (--errors / -e) Write template errors to this file (TSV or CSV)
-    external_template: (--external-template / -E) Additional template file(s), treated exactly like `--template`
+    external_template: (--external-template / -E) The table that holds the row of template strings for every `--template`, under the same header row; the tables then hold only the header and data
     ontology_iri: (--ontology-iri / -O) Set the output ontology IRI
     version_iri: (--version-iri / -V) Set the output version IRI
     merge_before: (--merge-before / -m) Add the generated axioms to the input ontology, and write and go on with the input so merged
@@ -3559,17 +3634,17 @@ def template(*, template: Optional[Sequence[StrOrPath]] = None, input: Optional[
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_template(self, *, template: Optional[Sequence[StrOrPath]] = None, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, force: Optional[StrOrPath] = None, errors: Optional[StrOrPath] = None, external_template: Optional[Sequence[StrOrPath]] = None, ontology_iri: Optional[StrOrPath] = None, version_iri: Optional[StrOrPath] = None, merge_before: bool = False, merge_after: bool = False, ancestors: bool = False, include_annotations: Optional[bool] = None, collapse_import_closure: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+def _chain_template(self, *, template: Optional[Sequence[StrOrPath]] = None, input: Optional[StrOrPath] = None, output: Optional[Sequence[StrOrPath]] = None, format: Optional[StrOrPath] = None, force: Optional[StrOrPath] = None, errors: Optional[StrOrPath] = None, external_template: Optional[Sequence[StrOrPath]] = None, ontology_iri: Optional[StrOrPath] = None, version_iri: Optional[StrOrPath] = None, merge_before: bool = False, merge_after: bool = False, ancestors: bool = False, include_annotations: Optional[bool] = None, collapse_import_closure: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
     """Generate OWL from a template table (TSV/CSV)
 
     Flags:
     template: (--template / -t) Template table(s) (.tsv or.csv). Repeatable; all tables are applied into the same output ontology
     input: (--input / -i) Optional input ontology to merge the generated axioms into
-    output: (--output / -o)
+    output: (--output / -o) Where to write the ontology: under `--merge-after`, the generated axioms alone. Each `--output` names one file
     format: (--format) Output format. Long-only: `-f` is taken by `--force` on `template`
     force: (--force / -f) Log template errors and continue instead of aborting (`true` or `yes` in any case)
     errors: (--errors / -e) Write template errors to this file (TSV or CSV)
-    external_template: (--external-template / -E) Additional template file(s), treated exactly like `--template`
+    external_template: (--external-template / -E) The table that holds the row of template strings for every `--template`, under the same header row; the tables then hold only the header and data
     ontology_iri: (--ontology-iri / -O) Set the output ontology IRI
     version_iri: (--version-iri / -V) Set the output version IRI
     merge_before: (--merge-before / -m) Add the generated axioms to the input ontology, and write and go on with the input so merged
@@ -3632,7 +3707,7 @@ def rename(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = N
     mappings: (--mappings / -m) A table of `old`, `new` and optional `label` columns under a header row: TSV for a `.tsv` or `.txt` file, CSV for a `.csv` one
     allow_missing_entities: (--allow-missing-entities / -M) Allow mappings for entities that do not appear in the ontology (default false). `<bool>`
     allow_duplicates: (--allow-duplicates / -d) Allow two or more rows of the `--mappings` table to give the same new IRI (default false). `<bool>`
-    prefix_mappings: (--prefix-mappings / -r) A table of `old base`, `new base` columns under a header row: every entity whose IRI starts with an old base gets the IRI with each occurrence of that base replaced by the new one
+    prefix_mappings: (--prefix-mappings / -r) A table of `old base`, `new base` columns under a header row: every entity whose IRI starts with an old base gets the IRI that starts with the new one in its place
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -3679,7 +3754,7 @@ def _chain_rename(self, *, input: Optional[StrOrPath] = None, output: Optional[S
     mappings: (--mappings / -m) A table of `old`, `new` and optional `label` columns under a header row: TSV for a `.tsv` or `.txt` file, CSV for a `.csv` one
     allow_missing_entities: (--allow-missing-entities / -M) Allow mappings for entities that do not appear in the ontology (default false). `<bool>`
     allow_duplicates: (--allow-duplicates / -d) Allow two or more rows of the `--mappings` table to give the same new IRI (default false). `<bool>`
-    prefix_mappings: (--prefix-mappings / -r) A table of `old base`, `new base` columns under a header row: every entity whose IRI starts with an old base gets the IRI with each occurrence of that base replaced by the new one
+    prefix_mappings: (--prefix-mappings / -r) A table of `old base`, `new base` columns under a header row: every entity whose IRI starts with an old base gets the IRI that starts with the new one in its place
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -3718,7 +3793,7 @@ def _chain_rename(self, *, input: Optional[StrOrPath] = None, output: Optional[S
 Chain.rename = _chain_rename
 
 
-def export(*, input: Optional[StrOrPath] = None, export: Optional[StrOrPath] = None, header: Optional[StrOrPath] = None, sort: Optional[StrOrPath] = None, include: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, split: Optional[StrOrPath] = None, entity_format: Optional[StrOrPath] = None, entity_select: Optional[StrOrPath] = None, standalone: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def export(*, input: Optional[StrOrPath] = None, export: Optional[StrOrPath] = None, header: Optional[StrOrPath] = None, sort: Optional[StrOrPath] = None, include: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, split: Optional[StrOrPath] = None, entity_format: Optional[StrOrPath] = None, entity_select: Optional[StrOrPath] = None, relations: bool = False, declared: bool = False, standalone: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Export ontology entities as a table: TSV, CSV, HTML, JSON or an Excel workbook
 
     Flags:
@@ -3731,6 +3806,8 @@ def export(*, input: Optional[StrOrPath] = None, export: Optional[StrOrPath] = N
     split: (--split / -S) The separator between the values of one cell. Default: `|`
     entity_format: (--entity-format / -E) How a column with no tag renders entities: `NAME` (label, quoted inside expressions, else CURIE), `LABEL`, `ID` (CURIE) or `IRI`. Default: `NAME`
     entity_select: (--entity-select / -l) Which values a column with no tag holds: `ANY`, `NAMED` or `ANON`/`ANONYMOUS`. Default: `ANY`
+    relations: (--relations) Read a `Relations` header as the column of each class's relations: the `some` restrictions on a named object property among the conjuncts of its anonymous superclasses and equivalents. Without it, `Relations` is read as any other header
+    declared: (--declared) Give a row only to an entity the document or its imports declare, leaving out those the document uses undeclared (the `owl:versionInfo` of its header). Without it, every entity the document uses gets one
     standalone: (--standalone) For HTML: `true` or `yes` writes a whole page with its stylesheet link; anything else writes the table alone. Default: `true`
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -3754,6 +3831,8 @@ def export(*, input: Optional[StrOrPath] = None, export: Optional[StrOrPath] = N
         "split": split,
         "entity_format": entity_format,
         "entity_select": entity_select,
+        "relations": relations,
+        "declared": declared,
         "standalone": standalone,
         "input_iri": input_iri,
         "input_format": input_format,
@@ -3769,7 +3848,7 @@ def export(*, input: Optional[StrOrPath] = None, export: Optional[StrOrPath] = N
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_export(self, *, input: Optional[StrOrPath] = None, export: Optional[StrOrPath] = None, header: Optional[StrOrPath] = None, sort: Optional[StrOrPath] = None, include: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, split: Optional[StrOrPath] = None, entity_format: Optional[StrOrPath] = None, entity_select: Optional[StrOrPath] = None, standalone: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+def _chain_export(self, *, input: Optional[StrOrPath] = None, export: Optional[StrOrPath] = None, header: Optional[StrOrPath] = None, sort: Optional[StrOrPath] = None, include: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, split: Optional[StrOrPath] = None, entity_format: Optional[StrOrPath] = None, entity_select: Optional[StrOrPath] = None, relations: bool = False, declared: bool = False, standalone: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
     """Export ontology entities as a table: TSV, CSV, HTML, JSON or an Excel workbook
 
     Flags:
@@ -3782,6 +3861,8 @@ def _chain_export(self, *, input: Optional[StrOrPath] = None, export: Optional[S
     split: (--split / -S) The separator between the values of one cell. Default: `|`
     entity_format: (--entity-format / -E) How a column with no tag renders entities: `NAME` (label, quoted inside expressions, else CURIE), `LABEL`, `ID` (CURIE) or `IRI`. Default: `NAME`
     entity_select: (--entity-select / -l) Which values a column with no tag holds: `ANY`, `NAMED` or `ANON`/`ANONYMOUS`. Default: `ANY`
+    relations: (--relations) Read a `Relations` header as the column of each class's relations: the `some` restrictions on a named object property among the conjuncts of its anonymous superclasses and equivalents. Without it, `Relations` is read as any other header
+    declared: (--declared) Give a row only to an entity the document or its imports declare, leaving out those the document uses undeclared (the `owl:versionInfo` of its header). Without it, every entity the document uses gets one
     standalone: (--standalone) For HTML: `true` or `yes` writes a whole page with its stylesheet link; anything else writes the table alone. Default: `true`
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -3805,6 +3886,8 @@ def _chain_export(self, *, input: Optional[StrOrPath] = None, export: Optional[S
         "split": split,
         "entity_format": entity_format,
         "entity_select": entity_select,
+        "relations": relations,
+        "declared": declared,
         "standalone": standalone,
         "input_iri": input_iri,
         "input_format": input_format,
@@ -3985,7 +4068,7 @@ def _chain_release(self, *, input: Optional[StrOrPath] = None, output_dir: Optio
 Chain.release = _chain_release
 
 
-def ubergraph(*, input: Optional[Sequence[StrOrPath]] = None, mirror_dir: Optional[StrOrPath] = None, ontologies: Optional[StrOrPath] = None, unmerge: Optional[StrOrPath] = None, term: Optional[Sequence[StrOrPath]] = None, output_dir: Optional[StrOrPath] = None, offline: bool = False, graph_prefix: Optional[StrOrPath] = None, annotate_defined_by: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def ubergraph(*, input: Optional[Sequence[StrOrPath]] = None, mirror_dir: Optional[StrOrPath] = None, ontologies: Optional[StrOrPath] = None, unmerge: Optional[StrOrPath] = None, term: Optional[Sequence[StrOrPath]] = None, output_dir: Optional[StrOrPath] = None, offline: bool = False, graph_prefix: Optional[StrOrPath] = None, annotate_defined_by: Optional[bool] = None, created: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Build the Ubergraph data product (merged + redundant/non-redundant relation graphs + IC) as named-graph N-Quads
 
     Flags:
@@ -3998,6 +4081,7 @@ def ubergraph(*, input: Optional[Sequence[StrOrPath]] = None, mirror_dir: Option
     offline: (--offline) Skip products that need network access (biolink, opposites, prefixes)
     graph_prefix: (--graph-prefix) Base IRI for the ubergraph named graphs: `<prefix>/ontology`, `<prefix>/redundant`, `<prefix>/nonredundant`. Defaults to owlmake's own namespace; set e.g. `--graph-prefix http://reasoner.renci.org` to match the upstream ubergraph graphs
     annotate_defined_by: (--annotate-defined-by) Annotate every term with `rdfs:isDefinedBy = <its source ontology IRI>` during the merge, so each term is attributed to the ontology it actually came from (works for any IRI scheme, including non-OBO like EFO). Default true. Pass `--annotate-defined-by false` to fall back to the legacy post-hoc OBO-PURL heuristic (which silently drops non-OBO terms)
+    created: (--created) When the dataset was made, an `xsd:dateTime` such as `2026-01-31T09:00:00Z`: stated in `ubergraph.nq` as the ontology graph's `dcterms:created`. Without it the dataset states no creation time
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -4020,6 +4104,7 @@ def ubergraph(*, input: Optional[Sequence[StrOrPath]] = None, mirror_dir: Option
         "offline": offline,
         "graph_prefix": graph_prefix,
         "annotate_defined_by": annotate_defined_by,
+        "created": created,
         "input_iri": input_iri,
         "input_format": input_format,
         "prefixes": prefixes,
@@ -4034,7 +4119,7 @@ def ubergraph(*, input: Optional[Sequence[StrOrPath]] = None, mirror_dir: Option
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_ubergraph(self, *, input: Optional[Sequence[StrOrPath]] = None, mirror_dir: Optional[StrOrPath] = None, ontologies: Optional[StrOrPath] = None, unmerge: Optional[StrOrPath] = None, term: Optional[Sequence[StrOrPath]] = None, output_dir: Optional[StrOrPath] = None, offline: bool = False, graph_prefix: Optional[StrOrPath] = None, annotate_defined_by: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+def _chain_ubergraph(self, *, input: Optional[Sequence[StrOrPath]] = None, mirror_dir: Optional[StrOrPath] = None, ontologies: Optional[StrOrPath] = None, unmerge: Optional[StrOrPath] = None, term: Optional[Sequence[StrOrPath]] = None, output_dir: Optional[StrOrPath] = None, offline: bool = False, graph_prefix: Optional[StrOrPath] = None, annotate_defined_by: Optional[bool] = None, created: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
     """Build the Ubergraph data product (merged + redundant/non-redundant relation graphs + IC) as named-graph N-Quads
 
     Flags:
@@ -4047,6 +4132,7 @@ def _chain_ubergraph(self, *, input: Optional[Sequence[StrOrPath]] = None, mirro
     offline: (--offline) Skip products that need network access (biolink, opposites, prefixes)
     graph_prefix: (--graph-prefix) Base IRI for the ubergraph named graphs: `<prefix>/ontology`, `<prefix>/redundant`, `<prefix>/nonredundant`. Defaults to owlmake's own namespace; set e.g. `--graph-prefix http://reasoner.renci.org` to match the upstream ubergraph graphs
     annotate_defined_by: (--annotate-defined-by) Annotate every term with `rdfs:isDefinedBy = <its source ontology IRI>` during the merge, so each term is attributed to the ontology it actually came from (works for any IRI scheme, including non-OBO like EFO). Default true. Pass `--annotate-defined-by false` to fall back to the legacy post-hoc OBO-PURL heuristic (which silently drops non-OBO terms)
+    created: (--created) When the dataset was made, an `xsd:dateTime` such as `2026-01-31T09:00:00Z`: stated in `ubergraph.nq` as the ontology graph's `dcterms:created`. Without it the dataset states no creation time
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -4069,6 +4155,7 @@ def _chain_ubergraph(self, *, input: Optional[Sequence[StrOrPath]] = None, mirro
         "offline": offline,
         "graph_prefix": graph_prefix,
         "annotate_defined_by": annotate_defined_by,
+        "created": created,
         "input_iri": input_iri,
         "input_format": input_format,
         "prefixes": prefixes,
@@ -4086,26 +4173,30 @@ def _chain_ubergraph(self, *, input: Optional[Sequence[StrOrPath]] = None, mirro
 Chain.ubergraph = _chain_ubergraph
 
 
-def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = False, keep_going: bool = False, jobs: Optional[StrOrPath] = None, assume_new: Optional[Sequence[StrOrPath]] = None, directory: Optional[StrOrPath] = None, rebuild: Optional[Sequence[StrOrPath]] = None, keep: Optional[Sequence[StrOrPath]] = None, list_targets: bool = False, list_files: bool = False, plan_only: bool = False, plan_format: Optional[StrOrPath] = None, regenerate: bool = False, imports: Optional[StrOrPath] = None, patterns: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, artefact: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = False, keep_going: bool = False, no_keep_going: bool = False, ignore_errors: bool = False, dry_run: bool = False, jobs: Optional[StrOrPath] = None, assume_new: Optional[Sequence[StrOrPath]] = None, directory: Optional[StrOrPath] = None, file: Optional[Sequence[StrOrPath]] = None, rebuild: Optional[Sequence[StrOrPath]] = None, keep: Optional[Sequence[StrOrPath]] = None, list_targets: bool = False, list_files: bool = False, plan_only: bool = False, plan_format: Optional[StrOrPath] = None, regenerate: bool = False, imports: Optional[StrOrPath] = None, patterns: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, artefact: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Build an ontology's release artefacts: resolve the repo's plan (its `owlmake.yaml`, or one generated from its build configuration), then run the requested targets. Defaults to the current directory
 
     Flags:
     targets: Targets to build: e.g. `owlmake oba.owl oba-base.owl oba.obo`. As well as release artefacts (matched by filename `oba.owl`, artefact name `base`, or export format `obo`), the standard build targets are accepted here too (`refresh-imports`, `prepare-release`, `test`, …), as is any other target the repository defines. With no targets, every artefact configured in the repo is built
     always_make: (--always-make / -B) `-B`/`--always-make`: run every target's recipe even when its output is newer than its prerequisites. Execution applies the up-to-date test to recipe targets, so without this there is no way to force a rebuild (MONDO's CI passes `-B`)
     keep_going: (--keep-going / -k) `-k`/`--keep-going`: when a target fails, carry on with the targets that do not depend on it, then exit non-zero. A release with one unbuildable artefact still produces the rest
-    jobs: (--jobs / -j) `-j`/`--jobs`: build up to this many targets at once. A target starts once everything it needs is built, and targets that need nothing of each other run side by side; with one job, targets are built one after another in plan order
-    assume_new: (--assume-new / -W) `-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes; the file itself is neither rebuilt nor touched. This is how `recreate-components` forces the component recipes over their stamps
+    no_keep_going: (--no-keep-going / --stop / -S) `-S`/`--no-keep-going`: stop at the first target that fails, as a run does that is given neither. This and `-k` undo each other: the last one given holds, over what the make that started this one was given too
+    ignore_errors: (--ignore-errors / -i) `-i`/`--ignore-errors`: go on past a line of a recipe that fails, with the next line, and take the target for made. What is left undone is said. A target no rule makes still ends the run
+    dry_run: (--dry-run / --just-print / --recon / -n) `-n`/`--dry-run`: print the recipes this run would carry out, in the order it would, and carry out none. What a target is made from is looked at as a build looks at it, taking each target whose recipe is printed for made, and a make that a recipe starts prints its own. Nothing is written
+    jobs: (--jobs / -j) `-j`/`--jobs`: build up to this many targets at once. With no number, as many as can be (`unlimited`). A target starts once everything it needs is built, and targets that need nothing of each other run side by side; with one job, targets are built one after another: the goals in the order given, each after what it needs, in the order it lists them
+    assume_new: (--assume-new / --what-if / --new-file / -W) `-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes, and what it is made from is brought up to date. Its own recipe runs only where no date says whether it should: under `-B`, and where it needs a phony target. This is how `recreate-components` forces the component recipes over their stamps
     directory: (--directory / --repo / -C) Directory of the ontology repo to build (its root, the `src/ontology` directory, or the `<id>-odk.yaml` file). Defaults to the current directory
-    rebuild: (--rebuild) Rebuild these target groups even where their outputs are present, e.g. `--rebuild imports --rebuild mirrors`
+    file: (--file / --makefile / -f) The build configuration to read, as `make` takes it. The one of the repository says nothing, since that is the build the plan states. Any other file is a build of its own, whose plan file is `FILE.owlmake.yaml` in the directory the build runs in
+    rebuild: (--rebuild) Rebuild these target groups even where their outputs are present, e.g. `--rebuild imports --rebuild mirrors`: every target of the group that what the run builds needs is made again, and so is what is made from it
     keep: (--keep) Reuse these groups' existing outputs instead of rebuilding them
     list_targets: (--list-targets) Print every target this repo can build, one per line, and exit
     list_files: (--list-files) Print every FILE this repo can build, one per line, and exit: the targets `--list-targets` prints, less those that name no file — phony targets, bare names, and rules whose recipe never writes its own target (`check_rdfxml_%: %`, which reads its prerequisite and writes nothing). This is the surface a comparison of two builds' outputs walks
-    plan_only: (--plan-only) Only print the plan; do not build anything, and write nothing. Add `--regenerate` to write the plan file as well
+    plan_only: (--plan-only) Only print the plan, each of its targets with its steps; do not build anything, and write nothing. Add `--regenerate` to write the plan file as well
     plan_format: (--plan-format) Serialization of the generated plan: `yaml` (default, `owlmake.yaml`) or `json` (`owlmake.json`). Both are accepted when building; if a repo commits both they must describe the same build
     regenerate: (--regenerate) Write the plan file from the repository's build configuration
     imports: (--imports) How to obtain import modules: `cached` (reuse committed mirror/import files; default) or `fresh` (rebuild them)
     patterns: (--patterns) How to obtain `patterns/definitions.owl`: `regenerate` (rebuild from the DOSDP patterns with owlmake's dosdp engine, `PAT=true`; default) or `cached` (reuse the committed file, `PAT=false`)
-    output_dir: (--output-dir / -o) Output directory for built artefacts (default: the ontology directory)
+    output_dir: (--output-dir) Output directory for built artefacts (default: the ontology directory)
     artefact: (--artefact / -a) Restrict to specific release artefacts (repeatable). The flag form of the positional targets above — matched by artefact name (e.g. `full`), target filename (e.g. `oba.owl`), or export format (e.g. `obo`); combined with any positional targets
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -4123,9 +4214,13 @@ def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = F
         "targets": targets,
         "always_make": always_make,
         "keep_going": keep_going,
+        "stop": no_keep_going,
+        "ignore_errors": ignore_errors,
+        "dry_run": dry_run,
         "jobs": jobs,
         "assume_new": assume_new,
         "repo": directory,
+        "build_files": file,
         "rebuild": rebuild,
         "keep": keep,
         "list_targets": list_targets,
@@ -4151,26 +4246,30 @@ def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = F
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_make(self, *, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = False, keep_going: bool = False, jobs: Optional[StrOrPath] = None, assume_new: Optional[Sequence[StrOrPath]] = None, directory: Optional[StrOrPath] = None, rebuild: Optional[Sequence[StrOrPath]] = None, keep: Optional[Sequence[StrOrPath]] = None, list_targets: bool = False, list_files: bool = False, plan_only: bool = False, plan_format: Optional[StrOrPath] = None, regenerate: bool = False, imports: Optional[StrOrPath] = None, patterns: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, artefact: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+def _chain_make(self, *, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = False, keep_going: bool = False, no_keep_going: bool = False, ignore_errors: bool = False, dry_run: bool = False, jobs: Optional[StrOrPath] = None, assume_new: Optional[Sequence[StrOrPath]] = None, directory: Optional[StrOrPath] = None, file: Optional[Sequence[StrOrPath]] = None, rebuild: Optional[Sequence[StrOrPath]] = None, keep: Optional[Sequence[StrOrPath]] = None, list_targets: bool = False, list_files: bool = False, plan_only: bool = False, plan_format: Optional[StrOrPath] = None, regenerate: bool = False, imports: Optional[StrOrPath] = None, patterns: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, artefact: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
     """Build an ontology's release artefacts: resolve the repo's plan (its `owlmake.yaml`, or one generated from its build configuration), then run the requested targets. Defaults to the current directory
 
     Flags:
     targets: Targets to build: e.g. `owlmake oba.owl oba-base.owl oba.obo`. As well as release artefacts (matched by filename `oba.owl`, artefact name `base`, or export format `obo`), the standard build targets are accepted here too (`refresh-imports`, `prepare-release`, `test`, …), as is any other target the repository defines. With no targets, every artefact configured in the repo is built
     always_make: (--always-make / -B) `-B`/`--always-make`: run every target's recipe even when its output is newer than its prerequisites. Execution applies the up-to-date test to recipe targets, so without this there is no way to force a rebuild (MONDO's CI passes `-B`)
     keep_going: (--keep-going / -k) `-k`/`--keep-going`: when a target fails, carry on with the targets that do not depend on it, then exit non-zero. A release with one unbuildable artefact still produces the rest
-    jobs: (--jobs / -j) `-j`/`--jobs`: build up to this many targets at once. A target starts once everything it needs is built, and targets that need nothing of each other run side by side; with one job, targets are built one after another in plan order
-    assume_new: (--assume-new / -W) `-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes; the file itself is neither rebuilt nor touched. This is how `recreate-components` forces the component recipes over their stamps
+    no_keep_going: (--no-keep-going / --stop / -S) `-S`/`--no-keep-going`: stop at the first target that fails, as a run does that is given neither. This and `-k` undo each other: the last one given holds, over what the make that started this one was given too
+    ignore_errors: (--ignore-errors / -i) `-i`/`--ignore-errors`: go on past a line of a recipe that fails, with the next line, and take the target for made. What is left undone is said. A target no rule makes still ends the run
+    dry_run: (--dry-run / --just-print / --recon / -n) `-n`/`--dry-run`: print the recipes this run would carry out, in the order it would, and carry out none. What a target is made from is looked at as a build looks at it, taking each target whose recipe is printed for made, and a make that a recipe starts prints its own. Nothing is written
+    jobs: (--jobs / -j) `-j`/`--jobs`: build up to this many targets at once. With no number, as many as can be (`unlimited`). A target starts once everything it needs is built, and targets that need nothing of each other run side by side; with one job, targets are built one after another: the goals in the order given, each after what it needs, in the order it lists them
+    assume_new: (--assume-new / --what-if / --new-file / -W) `-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes, and what it is made from is brought up to date. Its own recipe runs only where no date says whether it should: under `-B`, and where it needs a phony target. This is how `recreate-components` forces the component recipes over their stamps
     directory: (--directory / --repo / -C) Directory of the ontology repo to build (its root, the `src/ontology` directory, or the `<id>-odk.yaml` file). Defaults to the current directory
-    rebuild: (--rebuild) Rebuild these target groups even where their outputs are present, e.g. `--rebuild imports --rebuild mirrors`
+    file: (--file / --makefile / -f) The build configuration to read, as `make` takes it. The one of the repository says nothing, since that is the build the plan states. Any other file is a build of its own, whose plan file is `FILE.owlmake.yaml` in the directory the build runs in
+    rebuild: (--rebuild) Rebuild these target groups even where their outputs are present, e.g. `--rebuild imports --rebuild mirrors`: every target of the group that what the run builds needs is made again, and so is what is made from it
     keep: (--keep) Reuse these groups' existing outputs instead of rebuilding them
     list_targets: (--list-targets) Print every target this repo can build, one per line, and exit
     list_files: (--list-files) Print every FILE this repo can build, one per line, and exit: the targets `--list-targets` prints, less those that name no file — phony targets, bare names, and rules whose recipe never writes its own target (`check_rdfxml_%: %`, which reads its prerequisite and writes nothing). This is the surface a comparison of two builds' outputs walks
-    plan_only: (--plan-only) Only print the plan; do not build anything, and write nothing. Add `--regenerate` to write the plan file as well
+    plan_only: (--plan-only) Only print the plan, each of its targets with its steps; do not build anything, and write nothing. Add `--regenerate` to write the plan file as well
     plan_format: (--plan-format) Serialization of the generated plan: `yaml` (default, `owlmake.yaml`) or `json` (`owlmake.json`). Both are accepted when building; if a repo commits both they must describe the same build
     regenerate: (--regenerate) Write the plan file from the repository's build configuration
     imports: (--imports) How to obtain import modules: `cached` (reuse committed mirror/import files; default) or `fresh` (rebuild them)
     patterns: (--patterns) How to obtain `patterns/definitions.owl`: `regenerate` (rebuild from the DOSDP patterns with owlmake's dosdp engine, `PAT=true`; default) or `cached` (reuse the committed file, `PAT=false`)
-    output_dir: (--output-dir / -o) Output directory for built artefacts (default: the ontology directory)
+    output_dir: (--output-dir) Output directory for built artefacts (default: the ontology directory)
     artefact: (--artefact / -a) Restrict to specific release artefacts (repeatable). The flag form of the positional targets above — matched by artefact name (e.g. `full`), target filename (e.g. `oba.owl`), or export format (e.g. `obo`); combined with any positional targets
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -4188,9 +4287,13 @@ def _chain_make(self, *, targets: Optional[Sequence[StrOrPath]] = None, always_m
         "targets": targets,
         "always_make": always_make,
         "keep_going": keep_going,
+        "stop": no_keep_going,
+        "ignore_errors": ignore_errors,
+        "dry_run": dry_run,
         "jobs": jobs,
         "assume_new": assume_new,
         "repo": directory,
+        "build_files": file,
         "rebuild": rebuild,
         "keep": keep,
         "list_targets": list_targets,
@@ -4220,9 +4323,9 @@ Chain.make = _chain_make
 
 
 def prepare_release(*, directory: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, imports: Optional[StrOrPath] = None, assignments: Optional[Sequence[StrOrPath]] = None, patterns: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
-    """Build what the release needs — its checks, reports and artefacts, and whatever the repository adds to it — then publish it (`prepare_release`)
+    """Build what the release needs — its checks, reports and artefacts, and whatever the repository adds to it — then run the release's own steps, which publish it (`prepare_release`)
 
-    Aliases: prepare_release, all
+    Aliases: prepare_release
 
     Flags:
     directory: (--directory / --repo / -C)
@@ -4263,9 +4366,9 @@ def prepare_release(*, directory: Optional[StrOrPath] = None, output_dir: Option
 
 
 def _chain_prepare_release(self, *, directory: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, imports: Optional[StrOrPath] = None, assignments: Optional[Sequence[StrOrPath]] = None, patterns: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
-    """Build what the release needs — its checks, reports and artefacts, and whatever the repository adds to it — then publish it (`prepare_release`)
+    """Build what the release needs — its checks, reports and artefacts, and whatever the repository adds to it — then run the release's own steps, which publish it (`prepare_release`)
 
-    Aliases: prepare_release, all
+    Aliases: prepare_release
 
     Flags:
     directory: (--directory / --repo / -C)
@@ -4315,7 +4418,7 @@ def refresh_imports(*, directory: Optional[StrOrPath] = None, exclude_large: boo
 
     Flags:
     directory: (--directory / --repo / -C)
-    exclude_large: (--exclude-large) Skip imports flagged `is_large_import` (`refresh-imports-excluding-large`)
+    exclude_large: (--exclude-large) Leave the mirrors of imports marked `is_large` as they are (`refresh-imports-excluding-large`)
     assignments: `VAR=value` assignments, as `om make` takes them (`MIR=false`)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -4354,7 +4457,7 @@ def _chain_refresh_imports(self, *, directory: Optional[StrOrPath] = None, exclu
 
     Flags:
     directory: (--directory / --repo / -C)
-    exclude_large: (--exclude-large) Skip imports flagged `is_large_import` (`refresh-imports-excluding-large`)
+    exclude_large: (--exclude-large) Leave the mirrors of imports marked `is_large` as they are (`refresh-imports-excluding-large`)
     assignments: `VAR=value` assignments, as `om make` takes them (`MIR=false`)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -4616,6 +4719,35 @@ def _chain_update_repo(self, *, directory: Optional[StrOrPath] = None, assignmen
 Chain.update_repo = _chain_update_repo
 
 
+def plugins(*, plugins: Optional[Sequence[StrOrPath]] = None, folder: Optional[Sequence[StrOrPath]] = None, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+    """Say which ROBOT plugins' commands owlmake runs itself, and fail for a plugin it does not know (`all_robot_plugins`)
+
+    Flags:
+    plugins: The files of the plugins, each named as its commands are (`uberon.jar`): every one owlmake knows where neither a file nor a folder is given
+    folder: (--folder) A folder of plugins, each `.jar` file in it one. One that is not there holds none
+    """
+    return _rt.run_command('plugins', {
+        "plugins": plugins,
+        "folder": folder,
+    }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
+
+
+def _chain_plugins(self, *, plugins: Optional[Sequence[StrOrPath]] = None, folder: Optional[Sequence[StrOrPath]] = None) -> 'Chain':
+    """Say which ROBOT plugins' commands owlmake runs itself, and fail for a plugin it does not know (`all_robot_plugins`)
+
+    Flags:
+    plugins: The files of the plugins, each named as its commands are (`uberon.jar`): every one owlmake knows where neither a file nor a folder is given
+    folder: (--folder) A folder of plugins, each `.jar` file in it one. One that is not there holds none
+    """
+    return self._add('plugins', {
+        "plugins": plugins,
+        "folder": folder,
+    })
+
+
+Chain.plugins = _chain_plugins
+
+
 def seed(*, id: Optional[StrOrPath] = None, edit: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, force: bool = False, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Scaffold a starter `owlmake.json` for a new ontology
 
@@ -4683,7 +4815,7 @@ def explain(*, input: Optional[StrOrPath] = None, axiom: Optional[StrOrPath] = N
 
     Flags:
     input: (--input / -i)
-    axiom: (--axiom / -a) The axiom to explain, in Manchester syntax: `<SUBCLASS> SubClassOf <SUPERCLASS>` between two named classes, each named by a label, the short form of its IRI, a CURIE or an IRI. An axiom the ontology does not entail has no explanation
+    axiom: (--axiom / -a) The axiom to explain, in Manchester syntax: `<CLASS> SubClassOf <CLASS>`, or with `EquivalentTo` or `DisjointWith`, between two classes or class expressions; `<PROPERTY> SubPropertyOf <PROPERTY>`, `InverseOf`, `Domain` or `Range`; `Transitive <PROPERTY>` and its like; or `<INDIVIDUAL> Type <CLASS>`. Each entity is named by a label, the short form of its IRI, a CURIE or an IRI. An axiom the ontology does not entail has no explanation
     sub: (--sub) The subclass of the entailment to explain (IRI/CURIE). owlmake extension; alternative to --axiom. Required unless --axiom/--mode is given
     sup: (--sup) The superclass of the entailment to explain (IRI/CURIE). owlmake extension; alternative to --axiom
     mode: (--mode / -M) What to explain: `entailment` (default), `unsatisfiability` (why class(es) are unsatisfiable, i.e. C ⊑ owl:Nothing), or `inconsistency` (why the ontology is inconsistent, i.e. owl:Thing ⊑ owl:Nothing)
@@ -4736,7 +4868,7 @@ def _chain_explain(self, *, input: Optional[StrOrPath] = None, axiom: Optional[S
 
     Flags:
     input: (--input / -i)
-    axiom: (--axiom / -a) The axiom to explain, in Manchester syntax: `<SUBCLASS> SubClassOf <SUPERCLASS>` between two named classes, each named by a label, the short form of its IRI, a CURIE or an IRI. An axiom the ontology does not entail has no explanation
+    axiom: (--axiom / -a) The axiom to explain, in Manchester syntax: `<CLASS> SubClassOf <CLASS>`, or with `EquivalentTo` or `DisjointWith`, between two classes or class expressions; `<PROPERTY> SubPropertyOf <PROPERTY>`, `InverseOf`, `Domain` or `Range`; `Transitive <PROPERTY>` and its like; or `<INDIVIDUAL> Type <CLASS>`. Each entity is named by a label, the short form of its IRI, a CURIE or an IRI. An axiom the ontology does not entail has no explanation
     sub: (--sub) The subclass of the entailment to explain (IRI/CURIE). owlmake extension; alternative to --axiom. Required unless --axiom/--mode is given
     sup: (--sup) The superclass of the entailment to explain (IRI/CURIE). owlmake extension; alternative to --axiom
     mode: (--mode / -M) What to explain: `entailment` (default), `unsatisfiability` (why class(es) are unsatisfiable, i.e. C ⊑ owl:Nothing), or `inconsistency` (why the ontology is inconsistent, i.e. owl:Thing ⊑ owl:Nothing)
@@ -4798,7 +4930,7 @@ def repair(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = N
     merge_axiom_annotations: (--merge-axiom-annotations / -m) Merge the annotations of axioms that are otherwise the same, before any reference is migrated. `<bool>`
     annotation_property: (--annotation-property / -a) An annotation property whose assertions on a deprecated entity move to its replacement; the deprecated entity keeps its other annotations. Repeatable
     annotation_properties_file: (--annotation-properties-file / -A) A file listing more such annotation properties, one per line; a blank line and a line starting `#` list none
-    output_iri: (--output-iri / -O) Read and not used: the ontology keeps its IRI
+    output_iri: (--output-iri / -O) The IRI that `diff` says the ontology was loaded from. The ontology keeps its own
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -4845,7 +4977,7 @@ def _chain_repair(self, *, input: Optional[StrOrPath] = None, output: Optional[S
     merge_axiom_annotations: (--merge-axiom-annotations / -m) Merge the annotations of axioms that are otherwise the same, before any reference is migrated. `<bool>`
     annotation_property: (--annotation-property / -a) An annotation property whose assertions on a deprecated entity move to its replacement; the deprecated entity keeps its other annotations. Repeatable
     annotation_properties_file: (--annotation-properties-file / -A) A file listing more such annotation properties, one per line; a blank line and a line starting `#` list none
-    output_iri: (--output-iri / -O) Read and not used: the ontology keeps its IRI
+    output_iri: (--output-iri / -O) The IRI that `diff` says the ontology was loaded from. The ontology keeps its own
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -4981,7 +5113,7 @@ def _chain_collapse(self, *, input: Optional[StrOrPath] = None, output: Optional
 Chain.collapse = _chain_collapse
 
 
-def expand(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, expand_term: Optional[Sequence[StrOrPath]] = None, expand_term_file: Optional[Sequence[StrOrPath]] = None, no_expand_term: Optional[Sequence[StrOrPath]] = None, no_expand_term_file: Optional[Sequence[StrOrPath]] = None, create_new_ontology: Optional[bool] = None, annotate_expansion_axioms: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def expand(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, expand_term: Optional[Sequence[StrOrPath]] = None, expand_term_file: Optional[Sequence[StrOrPath]] = None, no_expand_term: Optional[Sequence[StrOrPath]] = None, no_expand_term_file: Optional[Sequence[StrOrPath]] = None, create_new_ontology: Optional[StrOrPath] = None, annotate_expansion_axioms: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Expand `OMO:0002000` (defined by construct) macros
 
     Flags:
@@ -4992,8 +5124,8 @@ def expand(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = N
     expand_term_file: (--expand-term-file / -T) File(s) listing macro properties to expand
     no_expand_term: (--no-expand-term / -n) Macro property to NOT expand. Repeatable
     no_expand_term_file: (--no-expand-term-file / -N) File(s) listing macro properties to NOT expand
-    create_new_ontology: (--create-new-ontology / -c) If true, output ontology will only contain the expansions. `<bool>`
-    annotate_expansion_axioms: (--annotate-expansion-axioms / -a) If true, annotate each expansion axiom with `dct:source <expansion property>`. `<bool>`
+    create_new_ontology: (--create-new-ontology / -c) If true, output ontology will only contain the expansions (`true` in any case; any other value is false)
+    annotate_expansion_axioms: (--annotate-expansion-axioms / -a) If true, annotate each expansion axiom with `dct:source <expansion property>` (`true` in any case; any other value is false)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -5030,7 +5162,7 @@ def expand(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = N
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_expand(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, expand_term: Optional[Sequence[StrOrPath]] = None, expand_term_file: Optional[Sequence[StrOrPath]] = None, no_expand_term: Optional[Sequence[StrOrPath]] = None, no_expand_term_file: Optional[Sequence[StrOrPath]] = None, create_new_ontology: Optional[bool] = None, annotate_expansion_axioms: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+def _chain_expand(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, expand_term: Optional[Sequence[StrOrPath]] = None, expand_term_file: Optional[Sequence[StrOrPath]] = None, no_expand_term: Optional[Sequence[StrOrPath]] = None, no_expand_term_file: Optional[Sequence[StrOrPath]] = None, create_new_ontology: Optional[StrOrPath] = None, annotate_expansion_axioms: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
     """Expand `OMO:0002000` (defined by construct) macros
 
     Flags:
@@ -5041,8 +5173,8 @@ def _chain_expand(self, *, input: Optional[StrOrPath] = None, output: Optional[S
     expand_term_file: (--expand-term-file / -T) File(s) listing macro properties to expand
     no_expand_term: (--no-expand-term / -n) Macro property to NOT expand. Repeatable
     no_expand_term_file: (--no-expand-term-file / -N) File(s) listing macro properties to NOT expand
-    create_new_ontology: (--create-new-ontology / -c) If true, output ontology will only contain the expansions. `<bool>`
-    annotate_expansion_axioms: (--annotate-expansion-axioms / -a) If true, annotate each expansion axiom with `dct:source <expansion property>`. `<bool>`
+    create_new_ontology: (--create-new-ontology / -c) If true, output ontology will only contain the expansions (`true` in any case; any other value is false)
+    annotate_expansion_axioms: (--annotate-expansion-axioms / -a) If true, annotate each expansion axiom with `dct:source <expansion property>` (`true` in any case; any other value is false)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -5095,7 +5227,7 @@ def subset(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = N
     reasoner: (--reasoner / -r) Reasoner for `--query`; owlmake answers it with its EL engine
     term: (--term / -t) Seed term(s) added to the subset directly (CURIE/IRI, repeatable)
     term_file: (--term-file / -T) File(s) of seed terms (repeatable)
-    fill_gaps: (--fill-gaps) Bridge the hierarchy across dropped classes (`<bool>`). Defaults to true in inSubset mode, false in query mode
+    fill_gaps: (--fill-gaps / -f) Add the classes the subset refers to, directly or not (`<bool>`, false by default)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -5146,7 +5278,7 @@ def _chain_subset(self, *, input: Optional[StrOrPath] = None, output: Optional[S
     reasoner: (--reasoner / -r) Reasoner for `--query`; owlmake answers it with its EL engine
     term: (--term / -t) Seed term(s) added to the subset directly (CURIE/IRI, repeatable)
     term_file: (--term-file / -T) File(s) of seed terms (repeatable)
-    fill_gaps: (--fill-gaps) Bridge the hierarchy across dropped classes (`<bool>`). Defaults to true in inSubset mode, false in query mode
+    fill_gaps: (--fill-gaps / -f) Add the classes the subset refers to, directly or not (`<bool>`, false by default)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -5624,6 +5756,103 @@ def _chain_merge_species(self, *, input: Optional[StrOrPath] = None, output: Opt
 Chain.merge_species = _chain_merge_species
 
 
+def inference_diff(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, base_file: Optional[StrOrPath] = None, base_catalog: Optional[StrOrPath] = None, reasoner: Optional[StrOrPath] = None, base_iri: Optional[Sequence[StrOrPath]] = None, diff_output: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+    """Report what a change to logical definitions does to the inferred hierarchy (`uberon:inference-diff`)
+
+    Flags:
+    input: (--input / -i) The ontology as it is with the change
+    output: (--output / -o) Write the ontology, which is left as it is, to this file
+    format: (--format)
+    base_file: (--base-file / -b) The version of the ontology to compare it with. Without one nothing is compared
+    base_catalog: (--base-catalog / -B) Catalog for resolving the imports of the base version (defaults to the one beside it)
+    reasoner: (--reasoner / -r) The reasoner that infers both hierarchies
+    base_iri: (--base-iri) Report only on classes whose IRI starts with this (CURIE/IRI, repeatable)
+    diff_output: (--diff-output / -d) The report to write
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return _rt.run_command('inference-diff', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "base_file": base_file,
+        "base_catalog": base_catalog,
+        "reasoner": reasoner,
+        "base_iri": base_iri,
+        "diff_output": diff_output,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
+
+
+def _chain_inference_diff(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, base_file: Optional[StrOrPath] = None, base_catalog: Optional[StrOrPath] = None, reasoner: Optional[StrOrPath] = None, base_iri: Optional[Sequence[StrOrPath]] = None, diff_output: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+    """Report what a change to logical definitions does to the inferred hierarchy (`uberon:inference-diff`)
+
+    Flags:
+    input: (--input / -i) The ontology as it is with the change
+    output: (--output / -o) Write the ontology, which is left as it is, to this file
+    format: (--format)
+    base_file: (--base-file / -b) The version of the ontology to compare it with. Without one nothing is compared
+    base_catalog: (--base-catalog / -B) Catalog for resolving the imports of the base version (defaults to the one beside it)
+    reasoner: (--reasoner / -r) The reasoner that infers both hierarchies
+    base_iri: (--base-iri) Report only on classes whose IRI starts with this (CURIE/IRI, repeatable)
+    diff_output: (--diff-output / -d) The report to write
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return self._add('inference-diff', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "base_file": base_file,
+        "base_catalog": base_catalog,
+        "reasoner": reasoner,
+        "base_iri": base_iri,
+        "diff_output": diff_output,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    })
+
+
+Chain.inference_diff = _chain_inference_diff
+
+
 def create_species_subset(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, taxon: Optional[StrOrPath] = None, reasoner: Optional[StrOrPath] = None, strategy: Optional[StrOrPath] = None, root: Optional[Sequence[StrOrPath]] = None, subset_name: Optional[StrOrPath] = None, only_tag_in: Optional[Sequence[StrOrPath]] = None, write_tags_to: Optional[StrOrPath] = None, no_remove: bool = False, prune_taxa: bool = False, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Compute a taxon-specific subset, tagging/removing classes (`uberon:create-species-subset`)
 
@@ -5737,6 +5966,697 @@ def _chain_create_species_subset(self, *, input: Optional[StrOrPath] = None, out
 Chain.create_species_subset = _chain_create_species_subset
 
 
+def extract_orcids(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, orcid_file: Optional[StrOrPath] = None, orcid_iri: Optional[StrOrPath] = None, property: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+    """Write what ORCIDIO says of the people an ontology names (`odk:extract-orcids`)
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    orcid_file: (--orcid-file) The ontology file that describes the people (default: ORCIDIO, where it is published)
+    orcid_iri: (--orcid-iri) The IRI of the ontology that describes the people, where no `--orcid-file` is given
+    property: (--property) Look only at annotations of this property (CURIE/IRI, repeatable). Default: of any
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return _rt.run_command('extract-orcids', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "orcid_file": orcid_file,
+        "orcid_iri": orcid_iri,
+        "property": property,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
+
+
+def _chain_extract_orcids(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, orcid_file: Optional[StrOrPath] = None, orcid_iri: Optional[StrOrPath] = None, property: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+    """Write what ORCIDIO says of the people an ontology names (`odk:extract-orcids`)
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    orcid_file: (--orcid-file) The ontology file that describes the people (default: ORCIDIO, where it is published)
+    orcid_iri: (--orcid-iri) The IRI of the ontology that describes the people, where no `--orcid-file` is given
+    property: (--property) Look only at annotations of this property (CURIE/IRI, repeatable). Default: of any
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return self._add('extract-orcids', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "orcid_file": orcid_file,
+        "orcid_iri": orcid_iri,
+        "property": property,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    })
+
+
+Chain.extract_orcids = _chain_extract_orcids
+
+
+def kgcl_apply(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, create: bool = False, kgcl: Optional[Sequence[StrOrPath]] = None, kgcl_file: Optional[Sequence[StrOrPath]] = None, kgcl_yaml: Optional[Sequence[StrOrPath]] = None, no_partial_apply: bool = False, reject_file: Optional[StrOrPath] = None, no_reject_file: bool = False, fail_on_reject: bool = False, reasoner: Optional[StrOrPath] = None, default_new_language: Optional[StrOrPath] = None, deprecation_profile: Optional[StrOrPath] = None, auto_id_min: Optional[StrOrPath] = None, auto_id_max: Optional[StrOrPath] = None, auto_id_width: Optional[StrOrPath] = None, auto_id_prefix: Optional[StrOrPath] = None, auto_id_temp_prefix: Optional[StrOrPath] = None, auto_id_range_file: Optional[StrOrPath] = None, auto_id_range_name: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+    """Make the changes a KGCL patch states
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    create: (--create / -c) Make a new ontology of the changes
+    kgcl: (--kgcl / -k) A change, in KGCL (repeatable)
+    kgcl_file: (--kgcl-file / -K) A file of changes, in KGCL (repeatable)
+    kgcl_yaml: (--kgcl-yaml / -Y) A file of changes, as a YAML list (repeatable)
+    no_partial_apply: (--no-partial-apply) Make all the changes or none
+    reject_file: (--reject-file / -R) Write the changes that cannot be made to this file
+    no_reject_file: (--no-reject-file) Write no file of the changes that cannot be made
+    fail_on_reject: (--fail-on-reject) Fail if a change cannot be made
+    reasoner: (--reasoner / -r) The reasoner that says what is above what, for `deepen` and `shallow`
+    default_new_language: (--default-new-language / -l) The language of a new text that names none
+    deprecation_profile: (--deprecation-profile) How to obsolete: `builtin:kgcl` (the default), `builtin:obo`, `builtin:go`, `builtin:obi`, `builtin:basic` or a YAML file
+    auto_id_min: (--auto-id-min) The first number a new node may get
+    auto_id_max: (--auto-id-max) The number above the last one a new node may get (default: 1000 numbers)
+    auto_id_width: (--auto-id-width) How many digits the ID of a new node has (default: 7)
+    auto_id_prefix: (--auto-id-prefix) What the IRI of a new node begins with
+    auto_id_temp_prefix: (--auto-id-temp-prefix) What the IRI of a new node begins with, for the time being
+    auto_id_range_file: (--auto-id-range-file) The file of ID ranges to take the ID of a new node from
+    auto_id_range_name: (--auto-id-range-name) Whose range of that file to take it from
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return _rt.run_command('kgcl:apply', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "create": create,
+        "kgcl": kgcl,
+        "kgcl_file": kgcl_file,
+        "kgcl_yaml": kgcl_yaml,
+        "no_partial_apply": no_partial_apply,
+        "reject_file": reject_file,
+        "no_reject_file": no_reject_file,
+        "fail_on_reject": fail_on_reject,
+        "reasoner": reasoner,
+        "default_new_language": default_new_language,
+        "deprecation_profile": deprecation_profile,
+        "auto_id_min": auto_id_min,
+        "auto_id_max": auto_id_max,
+        "auto_id_width": auto_id_width,
+        "auto_id_prefix": auto_id_prefix,
+        "auto_id_temp_prefix": auto_id_temp_prefix,
+        "auto_id_range_file": auto_id_range_file,
+        "auto_id_range_name": auto_id_range_name,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
+
+
+def _chain_kgcl_apply(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, create: bool = False, kgcl: Optional[Sequence[StrOrPath]] = None, kgcl_file: Optional[Sequence[StrOrPath]] = None, kgcl_yaml: Optional[Sequence[StrOrPath]] = None, no_partial_apply: bool = False, reject_file: Optional[StrOrPath] = None, no_reject_file: bool = False, fail_on_reject: bool = False, reasoner: Optional[StrOrPath] = None, default_new_language: Optional[StrOrPath] = None, deprecation_profile: Optional[StrOrPath] = None, auto_id_min: Optional[StrOrPath] = None, auto_id_max: Optional[StrOrPath] = None, auto_id_width: Optional[StrOrPath] = None, auto_id_prefix: Optional[StrOrPath] = None, auto_id_temp_prefix: Optional[StrOrPath] = None, auto_id_range_file: Optional[StrOrPath] = None, auto_id_range_name: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+    """Make the changes a KGCL patch states
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    create: (--create / -c) Make a new ontology of the changes
+    kgcl: (--kgcl / -k) A change, in KGCL (repeatable)
+    kgcl_file: (--kgcl-file / -K) A file of changes, in KGCL (repeatable)
+    kgcl_yaml: (--kgcl-yaml / -Y) A file of changes, as a YAML list (repeatable)
+    no_partial_apply: (--no-partial-apply) Make all the changes or none
+    reject_file: (--reject-file / -R) Write the changes that cannot be made to this file
+    no_reject_file: (--no-reject-file) Write no file of the changes that cannot be made
+    fail_on_reject: (--fail-on-reject) Fail if a change cannot be made
+    reasoner: (--reasoner / -r) The reasoner that says what is above what, for `deepen` and `shallow`
+    default_new_language: (--default-new-language / -l) The language of a new text that names none
+    deprecation_profile: (--deprecation-profile) How to obsolete: `builtin:kgcl` (the default), `builtin:obo`, `builtin:go`, `builtin:obi`, `builtin:basic` or a YAML file
+    auto_id_min: (--auto-id-min) The first number a new node may get
+    auto_id_max: (--auto-id-max) The number above the last one a new node may get (default: 1000 numbers)
+    auto_id_width: (--auto-id-width) How many digits the ID of a new node has (default: 7)
+    auto_id_prefix: (--auto-id-prefix) What the IRI of a new node begins with
+    auto_id_temp_prefix: (--auto-id-temp-prefix) What the IRI of a new node begins with, for the time being
+    auto_id_range_file: (--auto-id-range-file) The file of ID ranges to take the ID of a new node from
+    auto_id_range_name: (--auto-id-range-name) Whose range of that file to take it from
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return self._add('kgcl:apply', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "create": create,
+        "kgcl": kgcl,
+        "kgcl_file": kgcl_file,
+        "kgcl_yaml": kgcl_yaml,
+        "no_partial_apply": no_partial_apply,
+        "reject_file": reject_file,
+        "no_reject_file": no_reject_file,
+        "fail_on_reject": fail_on_reject,
+        "reasoner": reasoner,
+        "default_new_language": default_new_language,
+        "deprecation_profile": deprecation_profile,
+        "auto_id_min": auto_id_min,
+        "auto_id_max": auto_id_max,
+        "auto_id_width": auto_id_width,
+        "auto_id_prefix": auto_id_prefix,
+        "auto_id_temp_prefix": auto_id_temp_prefix,
+        "auto_id_range_file": auto_id_range_file,
+        "auto_id_range_name": auto_id_range_name,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    })
+
+
+Chain.kgcl_apply = _chain_kgcl_apply
+
+
+def kgcl_extract(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, kgcl_file: Optional[StrOrPath] = None, yaml_file: Optional[StrOrPath] = None, apply: bool = False, older_than: Optional[StrOrPath] = None, reasoner: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+    """Take out of an ontology the changes that are pending in it
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    kgcl_file: (--kgcl-file / -K) Write the changes to this file, in KGCL
+    yaml_file: (--yaml-file / -Y) Write the changes to this file, as a YAML list
+    apply: (--apply) Make the changes to the ontology
+    older_than: (--older-than) Take out only changes that are more than this many days old
+    reasoner: (--reasoner / -r) The reasoner `--apply` asks
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return _rt.run_command('kgcl:extract', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "kgcl_file": kgcl_file,
+        "yaml_file": yaml_file,
+        "apply": apply,
+        "older_than": older_than,
+        "reasoner": reasoner,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
+
+
+def _chain_kgcl_extract(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, kgcl_file: Optional[StrOrPath] = None, yaml_file: Optional[StrOrPath] = None, apply: bool = False, older_than: Optional[StrOrPath] = None, reasoner: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+    """Take out of an ontology the changes that are pending in it
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    kgcl_file: (--kgcl-file / -K) Write the changes to this file, in KGCL
+    yaml_file: (--yaml-file / -Y) Write the changes to this file, as a YAML list
+    apply: (--apply) Make the changes to the ontology
+    older_than: (--older-than) Take out only changes that are more than this many days old
+    reasoner: (--reasoner / -r) The reasoner `--apply` asks
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return self._add('kgcl:extract', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "kgcl_file": kgcl_file,
+        "yaml_file": yaml_file,
+        "apply": apply,
+        "older_than": older_than,
+        "reasoner": reasoner,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    })
+
+
+Chain.kgcl_extract = _chain_kgcl_extract
+
+
+def kgcl_store(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, kgcl: Optional[Sequence[StrOrPath]] = None, kgcl_file: Optional[Sequence[StrOrPath]] = None, kgcl_yaml: Optional[Sequence[StrOrPath]] = None, reasoner: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+    """Keep the changes of a KGCL patch in an ontology as pending ones
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    kgcl: (--kgcl / -k) A change, in KGCL (repeatable)
+    kgcl_file: (--kgcl-file / -K) A file of changes, in KGCL (repeatable)
+    kgcl_yaml: (--kgcl-yaml / -Y) A file of changes, as a YAML list (repeatable)
+    reasoner: (--reasoner / -r) A reasoner by its name; keeping a change asks it nothing
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return _rt.run_command('kgcl:store', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "kgcl": kgcl,
+        "kgcl_file": kgcl_file,
+        "kgcl_yaml": kgcl_yaml,
+        "reasoner": reasoner,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
+
+
+def _chain_kgcl_store(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, kgcl: Optional[Sequence[StrOrPath]] = None, kgcl_file: Optional[Sequence[StrOrPath]] = None, kgcl_yaml: Optional[Sequence[StrOrPath]] = None, reasoner: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+    """Keep the changes of a KGCL patch in an ontology as pending ones
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    kgcl: (--kgcl / -k) A change, in KGCL (repeatable)
+    kgcl_file: (--kgcl-file / -K) A file of changes, in KGCL (repeatable)
+    kgcl_yaml: (--kgcl-yaml / -Y) A file of changes, as a YAML list (repeatable)
+    reasoner: (--reasoner / -r) A reasoner by its name; keeping a change asks it nothing
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return self._add('kgcl:store', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "kgcl": kgcl,
+        "kgcl_file": kgcl_file,
+        "kgcl_yaml": kgcl_yaml,
+        "reasoner": reasoner,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    })
+
+
+Chain.kgcl_store = _chain_kgcl_store
+
+
+def odk_check(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, checks: Optional[Sequence[StrOrPath]] = None, base_iri: Optional[Sequence[StrOrPath]] = None, fail: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+    """Check an ontology for references to what is deprecated
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    checks: (--checks / -c) [required] A check to make: `deprecated-references` (repeatable)
+    base_iri: (--base-iri) Ask only about entities in this namespace (CURIE/IRI, repeatable)
+    fail: (--fail / -x) Fail if a check finds something (`<bool>`, default false)
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return _rt.run_command('odk:check', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "checks": checks,
+        "base_iri": base_iri,
+        "fail": fail,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
+
+
+def _chain_odk_check(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, checks: Optional[Sequence[StrOrPath]] = None, base_iri: Optional[Sequence[StrOrPath]] = None, fail: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+    """Check an ontology for references to what is deprecated
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    checks: (--checks / -c) [required] A check to make: `deprecated-references` (repeatable)
+    base_iri: (--base-iri) Ask only about entities in this namespace (CURIE/IRI, repeatable)
+    fail: (--fail / -x) Fail if a check finds something (`<bool>`, default false)
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return self._add('odk:check', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "checks": checks,
+        "base_iri": base_iri,
+        "fail": fail,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    })
+
+
+Chain.odk_check = _chain_odk_check
+
+
+def odk_import(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, add: Optional[Sequence[StrOrPath]] = None, remove: Optional[Sequence[StrOrPath]] = None, exclusive: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+    """Add, remove or replace what an ontology imports
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    add: (--add) Import this ontology as well (IRI, repeatable)
+    remove: (--remove) Do not import this ontology (IRI, repeatable)
+    exclusive: (--exclusive) Import nothing but what `--add` names (`<bool>`, default false)
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return _rt.run_command('odk:import', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "add": add,
+        "remove": remove,
+        "exclusive": exclusive,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
+
+
+def _chain_odk_import(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, add: Optional[Sequence[StrOrPath]] = None, remove: Optional[Sequence[StrOrPath]] = None, exclusive: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+    """Add, remove or replace what an ontology imports
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    add: (--add) Import this ontology as well (IRI, repeatable)
+    remove: (--remove) Do not import this ontology (IRI, repeatable)
+    exclusive: (--exclusive) Import nothing but what `--add` names (`<bool>`, default false)
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return self._add('odk:import', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "add": add,
+        "remove": remove,
+        "exclusive": exclusive,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    })
+
+
+Chain.odk_import = _chain_odk_import
+
+
+def odk_obsolete_replace(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, obsolete: Optional[StrOrPath] = None, replacement: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+    """Obsolete an entity and put another in its place in every axiom
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    obsolete: (--obsolete) [required] The entity to obsolete (CURIE/IRI)
+    replacement: (--replacement) [required] The entity to put in its place (CURIE/IRI)
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return _rt.run_command('odk:obsolete-replace', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "obsolete": obsolete,
+        "replacement": replacement,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
+
+
+def _chain_odk_obsolete_replace(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, obsolete: Optional[StrOrPath] = None, replacement: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+    """Obsolete an entity and put another in its place in every axiom
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    obsolete: (--obsolete) [required] The entity to obsolete (CURIE/IRI)
+    replacement: (--replacement) [required] The entity to put in its place (CURIE/IRI)
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return self._add('odk:obsolete-replace', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "obsolete": obsolete,
+        "replacement": replacement,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    })
+
+
+Chain.odk_obsolete_replace = _chain_odk_obsolete_replace
+
+
 def dosdp(*, pattern: Optional[StrOrPath] = None, data: Optional[StrOrPath] = None, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Generate OWL from a DOSDP pattern + TSV data table
 
@@ -5823,13 +6743,13 @@ Chain.dosdp = _chain_dosdp
 
 
 def sed(*, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
-    """Run the bundled `sed` (uutils' POSIX/GNU stream editor)
+    """Edit lines by a script, as GNU `sed` does
     """
     return _rt.run_command('sed', {}, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
 def _chain_sed(self) -> 'Chain':
-    """Run the bundled `sed` (uutils' POSIX/GNU stream editor)
+    """Edit lines by a script, as GNU `sed` does
     """
     return self._add('sed', {})
 
@@ -5888,12 +6808,17 @@ __all__ = [
     'extract',
     'extract_mingraph',
     'extract_ontology_subset',
+    'extract_orcids',
     'extract_strings',
     'extract_upheno_relations',
     'filter',
     'grep',
     'import_',
+    'inference_diff',
     'information_content',
+    'kgcl_apply',
+    'kgcl_extract',
+    'kgcl_store',
     'kgx',
     'lexmatch',
     'make',
@@ -5907,8 +6832,13 @@ __all__ = [
     'mint',
     'mirror',
     'normalize',
+    'odk_check',
+    'odk_import',
     'odk_info',
+    'odk_mapping',
+    'odk_obsolete_replace',
     'ogrep',
+    'plugins',
     'prepare_release',
     'query',
     'reason',

@@ -1,0 +1,27 @@
+#curie_map:
+#  Z: http://ex/z/
+#  X: http://ex/x/
+#  orcid: https://orcid.org/
+#  Y: http://ex/y/
+#mapping_set_id: http://ex/sets/ms.sssom.tsv
+#mapping_set_version: "2026-01-02"
+#mapping_set_title: A set of naïve mappings
+#mapping_set_description: What it is
+#mapping_set_confidence: 1
+#license: https://creativecommons.org/publicdomain/zero/1.0/
+#creator_id:
+#  - orcid:0000-0001
+#  - orcid:0000-0002
+#subject_source: Z:src
+#see_also:
+#  - http://ex/a
+#comment: a set
+subject_id	subject_label	predicate_id	predicate_modifier	object_id	object_label	mapping_justification	confidence	mapping_date	author_id	comment	object_source	similarity_score	match_string
+X:1	one	skos:exactMatch		Y:1	uno	semapv:ManualMappingCuration	0.90	2024-01-02	orcid:0000-0002|orcid:0000-0003	said “so”	Y:src	0.00001	a|b
+X:2		skos:broadMatch		Y:2		semapv:LexicalMatching	0.5	2024-01-03			Y:src2		
+X:4	four	owl:equivalentClass		Y:4	quatro	semapv:ManualMappingCuration	0				Y:src		
+X:5	five	skos:closeMatch		Y:5	cinco	semapv:ManualMappingCuration					Y:src		
+X:6	six	skos:relatedMatch		Y:6	seis	semapv:ManualMappingCuration					Y:src		
+X:7	seven	skos:narrowMatch		Y:7	siete	semapv:ManualMappingCuration					Y:src		
+X:8	eight	rdfs:subClassOf		Y:8	ocho	semapv:ManualMappingCuration					Y:src		
+X:9	nine	owl:disjointWith		Y:9	nueve	semapv:ManualMappingCuration					Y:src		

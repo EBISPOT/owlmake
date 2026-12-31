@@ -1,0 +1,40 @@
+exit 0
+make IMP=false MIR=false all_imports
+echo "Not refreshing mirror/a.owl because the mirrors are off (MIR=false)."
+if [ false = true ]; then cp mirror/a.owl imports/a_import.owl; fi
+echo "module imports/a_import.owl" >> runs.txt
+echo "Not refreshing mirror/b.owl."
+if [ false = true ]; then cp mirror/b.owl imports/b_import.owl; fi
+echo "module imports/b_import.owl" >> runs.txt
+ls imports mirror > out.txt
+make IMP=false all_imports || echo "IMP=false fetches nothing" >> runs.txt
+if [ true = true ] && [ false = true ]; then cp up.ofn tmp/mirror-a.owl; fi
+echo "stage a" >> runs.txt
+cp tmp/mirror-a.owl mirror/a.owl
+if [ false = true ]; then cp mirror/a.owl imports/a_import.owl; fi
+echo "module imports/a_import.owl" >> runs.txt
+if [ true = true ] && [ false = true ]; then cp up.ofn tmp/mirror-b.owl; fi
+echo "stage b" >> runs.txt
+cp tmp/mirror-b.owl mirror/b.owl
+if [ false = true ]; then cp mirror/b.owl imports/b_import.owl; fi
+echo "module imports/b_import.owl" >> runs.txt
+make MIR=false all_imports || echo "MIR=false has nothing to cut from" >> runs.txt
+echo "Not refreshing mirror/a.owl because the mirrors are off (MIR=false)."
+if [ true = true ]; then cp mirror/a.owl imports/a_import.owl; fi
+echo "module imports/a_import.owl" >> runs.txt
+echo "Not refreshing mirror/b.owl."
+if [ true = true ]; then cp mirror/b.owl imports/b_import.owl; fi
+echo "module imports/b_import.owl" >> runs.txt
+make all_imports
+if [ true = true ] && [ true = true ]; then cp up.ofn tmp/mirror-a.owl; fi
+echo "stage a" >> runs.txt
+cp tmp/mirror-a.owl mirror/a.owl
+if [ true = true ]; then cp mirror/a.owl imports/a_import.owl; fi
+echo "module imports/a_import.owl" >> runs.txt
+if [ true = true ] && [ true = true ]; then cp up.ofn tmp/mirror-b.owl; fi
+echo "stage b" >> runs.txt
+cp tmp/mirror-b.owl mirror/b.owl
+if [ true = true ]; then cp mirror/b.owl imports/b_import.owl; fi
+echo "module imports/b_import.owl" >> runs.txt
+ls imports mirror >> out.txt
+cat runs.txt >> out.txt

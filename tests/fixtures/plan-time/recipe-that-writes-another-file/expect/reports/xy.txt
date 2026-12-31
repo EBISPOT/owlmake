@@ -1,0 +1,5 @@
+1 axioms in left ontology but not in right ontology:
+- AnnotationAssertion(rdfs:label <http://example.org/x#A> "a thing")
+
+1 axioms in right ontology but not in left ontology:
++ AnnotationAssertion(rdfs:label <http://example.org/x#A> "another thing")

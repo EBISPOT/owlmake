@@ -1,0 +1,5 @@
+group	RemoveTextDefinition	NodeRename	NodeObsoletion	EdgeDeletion	NodeDeletion	ClassCreation	MappingCreation	EdgeCreation	NodeUnobsoletion	NodeTextDefinitionChange	NodeCreation	NewTextDefinition	All_Obsoletion	All_Synonym	NewSynonym	RemoveNodeFromSubset	AddNodeToSubset	RemoveMapping	RemoveSynonym	NodeObsoletionWithDirectReplacement
+__RESIDUAL__	1	2	2	1	2	1	2	1	1	1	2	1	2	0						
+plants		1		3			1	2		1			0	33	31	1	1	1	2	
+fungi						1	1	3				1	0	1	1		1			
+animals		1		3	1								1	0						1

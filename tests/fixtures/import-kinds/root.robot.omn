@@ -1,0 +1,173 @@
+Prefix: ex: <http://example.org/>
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: xml: <http://www.w3.org/XML/1998/namespace>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+Prefix: : <http://example.org/root.owl>
+
+
+
+Ontology: <http://example.org/root.owl>
+
+Import: <http://example.org/imp.owl>
+
+AnnotationProperty: ex:ap
+
+    SubPropertyOf: 
+        ex:aq
+    
+    Domain: 
+        <http://example.org/C>
+    
+    Range: 
+        <http://example.org/C>
+    
+    
+AnnotationProperty: ex:aq
+
+    
+AnnotationProperty: ex:dp
+
+    
+AnnotationProperty: ex:op
+
+    
+AnnotationProperty: ex:pud
+
+    
+AnnotationProperty: ex:pun
+
+    
+AnnotationProperty: ex:unknown
+
+    
+AnnotationProperty: rdfs:comment
+
+    
+Datatype: ex:dt
+
+    EquivalentTo: 
+        {"a"}
+    
+    
+Datatype: rdf:PlainLiteral
+
+    
+Datatype: rdfs:Literal
+
+    
+Datatype: xsd:integer
+
+    
+ObjectProperty: ex:op
+
+    SubPropertyOf: 
+        ex:oq
+    
+    DisjointWith: 
+        ex:usedop
+    
+    Characteristics: 
+        Functional
+    
+    Range: 
+        ex:C
+    
+    
+ObjectProperty: ex:oq
+
+    
+ObjectProperty: ex:pun
+
+    
+ObjectProperty: ex:usedop
+
+    DisjointWith: 
+        ex:op
+    
+    
+DataProperty: ex:deepdp
+
+    
+DataProperty: ex:dp
+
+    Characteristics: 
+        Functional
+    
+    Domain: 
+        ex:C
+    
+    Range: 
+        ex:dt
+    
+    SubPropertyOf: 
+        ex:dq
+    
+    EquivalentTo: 
+        ex:dq
+    
+    
+DataProperty: ex:dq
+
+    EquivalentTo: 
+        ex:dp
+    
+    
+DataProperty: ex:useddp
+
+    
+Class: ex:C
+
+    
+Class: ex:E
+
+    SubClassOf: 
+        ex:oq max 2 owl:Thing,
+        ex:dp some ex:dt,
+        ex:dq only xsd:integer,
+        ex:dq value "v",
+        ex:dq min 2 rdfs:Literal
+    
+    
+Class: owl:Thing
+
+    
+Individual: ex:i
+
+    Annotations: 
+        ex:ap <http://example.org/j>,
+        ex:ap "lit",
+        ex:dp <http://example.org/j>,
+        ex:op "lit",
+        ex:pud "7",
+        ex:pun "8",
+        ex:unknown <http://example.org/j>,
+        ex:unknown "6"
+    
+    Facts:  
+     ex:op  ex:j,
+     ex:op  _:genid2147483659,
+     ex:pun  ex:j,
+     ex:usedop  ex:j,
+     ex:deepdp  "4",
+     
+     Annotations: rdfs:comment "why"
+                 
+                 ex:dp  "3",
+     ex:useddp  "5"
+    
+    
+Individual: ex:j
+
+    
+Individual: _:genid2147483659
+
+    Annotations: 
+        ex:ap "noted"
+    
+    Facts:  
+     ex:op  ex:i,
+     ex:dp  "anon"
+    
+    

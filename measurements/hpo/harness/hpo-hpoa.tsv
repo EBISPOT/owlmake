@@ -1,0 +1,2 @@
+hpo.hpoaclean	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true hpoa_clean -B
+hpo.hpoa	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true hpoa -B

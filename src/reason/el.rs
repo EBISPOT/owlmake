@@ -15,6 +15,7 @@
 //! Axioms outside OWL 2 EL (unions, complements, cardinalities, universals)
 //! are ignored and reported via [`Reasoner::ignored`].
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 // Fast non-cryptographic hashing for the integer-keyed completion structures —
@@ -27,6 +28,11 @@ use horned_owl::model::{
 };
 
 use crate::model::Model;
+use crate::reason::whelk::Restriction;
+
+mod define;
+
+pub use define::{Definable, Defined};
 
 /// Concept-name id. `TOP` and `BOT` are reserved.
 pub type CId = u32;
@@ -39,6 +45,11 @@ pub const BOT: CId = 1;
 const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
 const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
 const OWL_TOP_OP: &str = "http://www.w3.org/2002/07/owl#topObjectProperty";
+
+/// The [`Builder::kind`] of a restriction, a conjunction and a complement.
+const SOME: u8 = 1;
+const CONJUNCTION: u8 = 2;
+const COMPLEMENT: u8 = 4;
 
 /// EL normal-form general concept inclusions.
 #[derive(Debug, Clone, Copy)]
@@ -118,9 +129,71 @@ struct Axioms {
     /// Whether any `∃r.A ⊑ B` axiom exists (CR4). When none do, the per-link CR4
     /// scan is skipped wholesale.
     some_sub_any: bool,
+    /// The roles every concept is linked to itself by, each with its range.
+    reflexive: Vec<(RId, Vec<CId>)>,
+}
+
+/// Which role links a saturation concludes.
+#[derive(Clone, Copy)]
+enum Links<'a> {
+    /// Every link the ontology entails, for a caller that reads them.
+    All,
+    /// Those a subsumer can follow from, now or once a definition over one of
+    /// these roles is added.
+    Read(&'a [RId]),
+}
+
+impl Axioms {
+    /// Index no conclusion that only adds a link nothing reads.
+    ///
+    /// A subsumer follows from a link through an axiom `∃r.A ⊑ B`, a
+    /// self-restriction, or a chain that leads on to one; so the roles that are
+    /// read are those of such axioms, and the two of every chain whose link is
+    /// one of a read role, being of that role or of one below it.
+    /// A link is concluded for its read super-roles alone. One that has none is
+    /// kept as it is stated, since the unsatisfiability of its object still
+    /// makes its subject unsatisfiable; a link a chain concludes never tells
+    /// that first, because its object makes the middle of the chain
+    /// unsatisfiable, and that the subject.
+    fn leave_out_unread_links(&mut self, roles: &[RId]) {
+        let mut read: HashSet<RId> = roles.iter().copied().collect();
+        read.extend(self.some_sub_roles.iter().copied());
+        read.extend(self.role_self.keys().copied());
+        // Whether a link of `r` is one of a read role.
+        let leads_on = |read: &HashSet<RId>, r: &RId| {
+            read.contains(r) || self.role_sub.get(r).is_some_and(|supers| supers.iter().any(|s| read.contains(s)))
+        };
+        loop {
+            let before = read.len();
+            for (r1, chains) in &self.chain_by_first {
+                for (r2, r3) in chains {
+                    if leads_on(&read, r3) {
+                        read.extend([*r1, *r2]);
+                    }
+                }
+            }
+            if read.len() == before {
+                break;
+            }
+        }
+        for supers in self.role_sub.values_mut() {
+            supers.retain(|s| read.contains(s));
+        }
+        self.role_sub.retain(|_, supers| !supers.is_empty());
+        // What leads on has a read super-role left.
+        let role_sub = &self.role_sub;
+        for chains in [&mut self.chain_by_first, &mut self.chain_by_second] {
+            for of_role in chains.values_mut() {
+                of_role.retain(|(_, r3)| role_sub.contains_key(r3) || read.contains(r3));
+            }
+            chains.retain(|_, of_role| !of_role.is_empty());
+        }
+        self.chain_second_roles = self.chain_by_second.keys().copied().collect();
+    }
 }
 
 /// Mutable saturation state.
+#[derive(Default)]
 struct State {
     /// S(C): the set of concept names subsuming C, indexed by C.
     s: Vec<HashSet<CId>>,
@@ -139,6 +212,18 @@ struct State {
     /// avoiding a fresh allocation per link. Held here so its capacity persists
     /// across rule firings; always `mem::take`-n out before use and put back.
     scratch: Vec<CId>,
+    /// Whether an unsatisfiable class goes on collecting what it is below
+    /// ([`Reasoner::classify_graph`]).
+    whole: bool,
+}
+
+impl State {
+    /// Whether `x`, being unsatisfiable, is to have no other subsumer than those it
+    /// has: every concept subsumes it, so they are irrelevant to the taxonomy. ⊥
+    /// itself is still added and still propagates to predecessors (CR5).
+    fn closed(&self, x: CId) -> bool {
+        !self.whole && self.s[x as usize].contains(&BOT)
+    }
 }
 
 enum Work {
@@ -149,6 +234,9 @@ enum Work {
     /// back to those conjuncts (they are present), unlike a `Sub` arrival via a
     /// told/injected edge. This is the composed-vs-decomposed subsumer split.
     SubC(CId, CId),
+    /// D, a restriction to ⊥, was newly added to S(X) as X has a link to a class that
+    /// contradicts itself: X has no link to ⊥ by that.
+    Held(CId, CId),
     /// (X,Y) was newly added to R(r).
     Link(RId, CId, CId),
 }
@@ -161,12 +249,15 @@ pub struct Reasoner {
     /// IRI string for each role id (aux roles have synthetic names).
     role_iri: Vec<String>,
     state: State,
+    /// Whether `state` holds the role links ([`Reasoner::classify_linked`]).
+    linked: bool,
     /// Number of input axioms ignored as outside OWL 2 EL.
     ignored: usize,
     /// Ids that correspond to real named classes (not fresh/auxiliary).
     named: Vec<CId>,
     /// Whether each concept id is one of `named`. An individual's nominal has
-    /// an IRI too, but is no class.
+    /// an IRI too, but is no class, and so has a class that stands for a
+    /// restriction ([`axioms_read`](crate::reason::whelk::axioms_read)).
     is_named: Vec<bool>,
     /// Ids that stand for asserted individuals (nominals). An unsatisfiable
     /// individual makes the whole ontology inconsistent.
@@ -175,21 +266,70 @@ pub struct Reasoner {
     probes: Vec<(CId, String)>,
 }
 
-/// Enable/disable the union-elimination completion rule for the current thread.
-/// The rule is sound but lies outside the plain EL completion calculus, so the
-/// default `--reasoner elk` — what CL, UBERON and MONDO release under unless a
-/// build asks for another reasoner — leaves it OFF, keeping those taxonomies as
-/// published; `--reasoner owlmake` turns it ON. Set before `Reasoner::classify`;
-/// persists for subsequent same-thread classifications (e.g. a pipeline's
-/// `reduce` after `reason`).
-pub fn set_whelk_mode(on: bool) {
-    WHELK_MODE.with(|m| m.set(on));
+/// Whether classifications on this thread apply the union-elimination completion
+/// rule, for as long as the value returned is held. The rule is sound but lies
+/// outside the plain EL completion calculus, so `--reasoner elk` — what CL, UBERON
+/// and MONDO release under — leaves it out, keeping those taxonomies as published,
+/// and `--reasoner owlmake` asks for it. A command asks for itself alone: the next
+/// one of a chain, and the next target built on the thread, start without it.
+pub fn eliminate_unions(on: bool) -> UnionElimination {
+    UnionElimination { before: WHELK_MODE.with(|m| m.replace(on)) }
+}
+
+/// What [`eliminate_unions`] asks for, until it is dropped.
+#[must_use = "the rule is applied only while this is held"]
+pub struct UnionElimination {
+    before: bool,
+}
+
+impl Drop for UnionElimination {
+    fn drop(&mut self) {
+        WHELK_MODE.with(|m| m.set(self.before));
+    }
 }
 
 impl Reasoner {
-    /// Classify the TBox + RBox of `model`.
+    /// Classify the TBox + RBox of `model`: its class hierarchy, its
+    /// unsatisfiable classes and its individuals' types. What follows from the
+    /// role links between classes is asked of [`Reasoner::classify_linked`].
     pub fn classify(model: &Model) -> Reasoner {
-        Self::classify_probing(model, &[])
+        Self::classify_probing(model, &[], false)
+    }
+
+    /// [`Reasoner::classify`], keeping every role link the ontology entails, for
+    /// [`Reasoner::materialize_all`], [`Reasoner::restrictions_held`] and
+    /// [`Reasoner::object_property_assertions`]. On a large ontology the links
+    /// are most of the work and of the memory.
+    pub fn classify_linked(model: &Model) -> Reasoner {
+        Self::classify_probing(model, &[], true)
+    }
+
+    /// [`Reasoner::classify_linked`] for a relation graph. A union is what each of its
+    /// members is ([`eliminate_unions`]), in the terms the ontology asks about alone: a
+    /// class every member of which borders some water body borders one itself where
+    /// "borders some water body" defines a class, is on the left of an axiom or is in a
+    /// union, and not where it only says what another restriction leads to. A class that
+    /// contradicts itself has every link that follows from what is said of it, as any
+    /// other has. `restrictions` are those `model` names as classes
+    /// ([`axioms_read`](crate::reason::whelk::axioms_read)): where the ontology asks about
+    /// one of them, it asks about what is in it too.
+    ///
+    /// `owl:Nothing` is a class like another that every class an axiom names is above, so
+    /// "`d` and nothing" is below `d`, and what has a link to nothing has that link to each
+    /// of those classes. With `impossible` the classes that contradict themselves are
+    /// found, and a "not" asks about what it denies, as what is both is one of them.
+    /// Without it no class is found to be below `owl:Nothing`.
+    ///
+    /// A `model` that is handed over is freed before the links are worked out, which on a
+    /// large ontology need the memory it takes.
+    pub(crate) fn classify_graph(model: Cow<'_, Model>, restrictions: Vec<Restriction>, impossible: bool) -> Reasoner {
+        let _mem_guard = spawn_mem_watchdog();
+        let _unions = eliminate_unions(true);
+        let t0 = crate::time::Instant::now();
+        let timing = std::env::var_os("OWLMAKE_TIMING").is_some();
+        let b = Self::normalize(&model, &[], Some((restrictions, impossible)), t0, timing);
+        drop(model);
+        b.finish(true, timing, t0)
     }
 
     /// Classify `model` together with one probe per object property in
@@ -197,37 +337,32 @@ impl Reasoner {
     /// ontology. A probe is no named class, so it shows up in no classification
     /// result; [`Reasoner::unsatisfiable_probes`] reads back which are
     /// unsatisfiable. A fresh concept that only has superclasses changes
-    /// nothing else the ontology entails.
-    pub fn classify_probing(model: &Model, properties: &[String]) -> Reasoner {
+    /// nothing else the ontology entails. `linked` keeps the role links
+    /// ([`Reasoner::classify_linked`]).
+    pub fn classify_probing(model: &Model, properties: &[String], linked: bool) -> Reasoner {
         // Arm the memory safety valve before any large structure is built, so the
         // reasoner can never drive the whole machine into the OOM-killer.
         let _mem_guard = spawn_mem_watchdog();
         let t0 = crate::time::Instant::now();
         let timing = std::env::var_os("OWLMAKE_TIMING").is_some();
-        let b = Self::normalize(model, properties, t0, timing);
-        b.finish(timing, t0)
+        let b = Self::normalize(model, properties, None, t0, timing);
+        b.finish(linked, timing, t0)
     }
 
-    /// Like [`Reasoner::classify`] but takes *ownership* of the model and frees it
-    /// **before** saturating. Normalization is the only phase that reads the
-    /// model; saturation works purely on the interned integer indexes. Dropping
-    /// the parsed model (≈12 GB on phenio) before the ~60 s saturation cuts peak
-    /// RSS by that much. Use only when the caller no longer needs the model
-    /// (reasoning-only / fresh-output modes).
-    pub fn classify_consume(model: Model) -> Reasoner {
-        Self::classify_consume_probing(model, &[])
-    }
-
-    /// [`Reasoner::classify_consume`] with property probes, as
-    /// [`Reasoner::classify_probing`] adds them.
-    pub fn classify_consume_probing(model: Model, properties: &[String]) -> Reasoner {
+    /// Like [`Reasoner::classify_probing`] but takes *ownership* of the model and
+    /// frees it **before** saturating. Normalization is the only phase that reads
+    /// the model; saturation works purely on the interned integer indexes.
+    /// Dropping the parsed model (≈12 GB on phenio) before the ~60 s saturation
+    /// cuts peak RSS by that much. Use only when the caller no longer needs the
+    /// model (reasoning-only / fresh-output modes).
+    pub fn classify_consume_probing(model: Model, properties: &[String], linked: bool) -> Reasoner {
         let _mem_guard = spawn_mem_watchdog();
         let t0 = crate::time::Instant::now();
         let timing = std::env::var_os("OWLMAKE_TIMING").is_some();
         // `normalize` returns a fully-owned `Builder` (interned ids + normal
         // forms), borrowing the model only through the local `comps` Vec which is
         // dropped on return — so the model can be released here, before saturating.
-        let b = Self::normalize(&model, properties, t0, timing);
+        let b = Self::normalize(&model, properties, None, t0, timing);
         if timing {
             status!("el: freeing parsed model before saturation (RSS {} MB)", vmrss_mb());
         }
@@ -235,14 +370,27 @@ impl Reasoner {
         if timing {
             status!("el: parsed model freed (RSS now {} MB)", vmrss_mb());
         }
-        b.finish(timing, t0)
+        b.finish(linked, timing, t0)
     }
 
     /// Build the normalized [`Builder`] (interning + RBox/TBox normal forms) from
-    /// a model. Shared by [`Reasoner::classify`] and [`Reasoner::classify_consume`];
+    /// a model. Shared by [`Reasoner::classify_probing`] and [`Reasoner::classify_consume_probing`];
     /// the returned `Builder` is fully owned and holds no reference to `model`.
-    fn normalize(model: &Model, probes: &[String], t0: crate::time::Instant, timing: bool) -> Builder {
+    /// `graph` is for [`Reasoner::classify_graph`], and holds its `restrictions` and
+    /// `impossible`.
+    fn normalize(
+        model: &Model,
+        probes: &[String],
+        graph: Option<(Vec<Restriction>, bool)>,
+        t0: crate::time::Instant,
+        timing: bool,
+    ) -> Builder {
         let mut b = Builder::new();
+        if let Some((restrictions, impossible)) = graph {
+            b.for_graph = true;
+            b.impossible = impossible;
+            b.fillers = restrictions.into_iter().map(|r| (r.atom, r.filler)).collect();
+        }
         // Capture the elk-vs-owlmake mode once: it decides whether an axiom with
         // a non-EL sub-expression is dropped whole (elk) or has its EL part
         // salvaged (owlmake).
@@ -278,23 +426,38 @@ impl Reasoner {
 
         // Pass 1: role box. Pass 2: class box (after effective ranges known).
         // A single "normalize" bar spans both passes (TBox is the bulk) so the
-        // gap between the parse bar and the saturate heartbeat isn't blank.
-        let mut bar = crate::progress::Progress::new("normalize", (comps.len() as u64) * 2);
+        // gap between the parse bar and the saturate heartbeat isn't blank. An axiom
+        // is done when both have read it, so each pass is half of the bar.
+        let total = comps.len() as u64;
+        let mut bar = crate::progress::Progress::counting("normalize", total, "axioms");
+        b.in_ranges = true;
         for (i, ac) in comps.iter().enumerate() {
             b.process_rbox(&ac.component);
             if i % 50_000 == 0 {
-                bar.set(i as u64);
+                bar.set(i as u64 / 2);
             }
         }
         b.compute_effective_ranges();
-        let base = comps.len() as u64;
+        b.in_ranges = false;
         for (i, ac) in comps.iter().enumerate() {
             b.process_tbox(&ac.component);
             if i % 50_000 == 0 {
-                bar.set(base + i as u64);
+                bar.set((total + i as u64) / 2);
             }
         }
-        bar.finish(base * 2);
+        bar.finish(total);
+        if b.for_graph {
+            b.recognize_what_is_asked();
+        }
+        if b.whelk && !b.unions.is_empty() {
+            b.name_shared_restrictions();
+        }
+        // What is related to itself by r is an r-successor, and lies in r's range.
+        for (c, r) in b.self_roles.clone() {
+            for d in b.eff_range.get(&r).cloned().unwrap_or_default() {
+                b.nfs.push(Nf::Sub(c, d));
+            }
+        }
         // Probes last: `∃p.⊤` takes p's ranges, which the RBox pass settled.
         let build = horned_owl::model::Build::new_rc();
         for p in probes {
@@ -330,6 +493,35 @@ impl Reasoner {
         }
         out.sort();
         out
+    }
+
+    /// IRIs of the named classes everything is in (equivalent to ⊤).
+    pub fn equivalent_to_thing(&self) -> Vec<String> {
+        let all = self.state.s[TOP as usize].iter().filter(|&&c| c != TOP && c != BOT && self.is_named[c as usize]);
+        let mut out: Vec<String> = all.filter_map(|&c| self.class_iri[c as usize].clone()).collect();
+        out.sort();
+        out
+    }
+
+    /// The restrictions a satisfiable named class is below, each by its property
+    /// and its filler: every `∃p.C`, for `C` a named class, that some named class
+    /// entails.
+    pub fn restrictions_held(&self) -> HashSet<(&str, &str)> {
+        assert!(self.linked, "the role links are asked for of a classification without them");
+        let mut held = HashSet::default();
+        for ((r, x), successors) in &self.state.r_succ {
+            if !self.is_named[*x as usize] || self.state.s[*x as usize].contains(&BOT) {
+                continue;
+            }
+            for &filler in successors.iter().flat_map(|y| &self.state.s[*y as usize]) {
+                if self.is_named[filler as usize] {
+                    if let Some(iri) = &self.class_iri[filler as usize] {
+                        held.insert((self.role_iri[*r as usize].as_str(), iri.as_str()));
+                    }
+                }
+            }
+        }
+        held
     }
 
     /// The object properties whose probe is unsatisfiable — those for which
@@ -368,15 +560,53 @@ impl Reasoner {
     /// class C and object property R in `props`, return **every** named D such
     /// that `C ⊑ (R some D)` is entailed — not only the most-specific ones.
     /// This is the un-pruned closure the "redundant" graph carries. If `props`
-    /// is empty, all properties are considered. Reflexive property self-edges
-    /// (`C R C`) are omitted; the redundant graph records reflexivity only as
-    /// `C rdfs:subClassOf C` (see [`Reasoner::satisfiable_named_classes`]).
+    /// is empty, all properties are considered. D may be C itself: every class is
+    /// linked to itself by a reflexive property, and a class each of whose members
+    /// is part of one of them is part of itself.
     pub fn materialize_all(
         &self,
         props: &std::collections::HashSet<String>,
     ) -> Vec<(String, String, String)> {
+        self.links(props, |x| self.names_class(x))
+    }
+
+    /// What the full existential closure says of the individuals: for each
+    /// individual, every named class it is entailed to be of, over `rdf:type`, and
+    /// every named D such that it is entailed to be a `R some D`, for R in `props`
+    /// as [`Reasoner::materialize_all`] takes them.
+    pub fn materialize_individuals(
+        &self,
+        props: &std::collections::HashSet<String>,
+    ) -> Vec<(String, String, String)> {
+        const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+        let individuals: HashSet<CId> = self.individuals.iter().copied().collect();
+        let mut out = self.links(props, |x| individuals.contains(&x));
+        for &i in &individuals {
+            let Some(iri) = &self.class_iri[i as usize] else { continue };
+            for &d in &self.state.s[i as usize] {
+                if self.names_class(d) {
+                    out.push((iri.clone(), RDF_TYPE.to_string(), self.class_iri[d as usize].clone().unwrap()));
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// Whether `c` is a named class other than ⊤ and ⊥.
+    fn names_class(&self, c: CId) -> bool {
+        c != TOP && c != BOT && self.is_named[c as usize]
+    }
+
+    /// Every `(x, R, D)` with `x ⊑ (R some D)` entailed, for `x` one of `subjects`,
+    /// R in `props`, or any property where it is empty, and D a named class.
+    fn links(
+        &self,
+        props: &std::collections::HashSet<String>,
+        subjects: impl Fn(CId) -> bool,
+    ) -> Vec<(String, String, String)> {
+        assert!(self.linked, "the role links are asked for of a classification without them");
         let mut out = Vec::new();
-        let named_class = |c: CId| c != TOP && c != BOT && self.is_named[c as usize];
         for ((r, x), ys) in &self.state.r_succ {
             let r_iri = match self.role_iri.get(*r as usize) {
                 Some(iri)
@@ -390,29 +620,44 @@ impl Reasoner {
             if !props.is_empty() && !props.contains(r_iri) {
                 continue;
             }
-            if !named_class(*x) {
+            if !subjects(*x) {
                 continue;
             }
+            let Some(x_iri) = &self.class_iri[*x as usize] else { continue };
+            // Most links have several ways to them, so each is written out once here.
+            let mut ds: Vec<CId> = Vec::new();
+            let mut most = 1 << 16;
             for &y in ys {
-                for &d in &self.state.s[y as usize] {
-                    if !named_class(d) || d == *x {
-                        continue;
-                    }
-                    out.push((
-                        self.class_iri[*x as usize].clone().unwrap(),
-                        r_iri.clone(),
-                        self.class_iri[d as usize].clone().unwrap(),
-                    ));
+                ds.extend(self.state.s[y as usize].iter().copied().filter(|&d| self.names_class(d)));
+                if ds.len() > most {
+                    ds.sort_unstable();
+                    ds.dedup();
+                    most = most.max(2 * ds.len());
                 }
             }
+            ds.sort_unstable();
+            ds.dedup();
+            out.extend(ds.iter().map(|&d| (x_iri.clone(), r_iri.clone(), self.class_iri[d as usize].clone().unwrap())));
         }
         out.sort();
         out.dedup();
         out
     }
 
-    /// Every satisfiable named class IRI (excluding ⊤/⊥). Used to emit reflexive
-    /// `C rdfs:subClassOf C` edges in the "redundant" graph.
+    /// Every named class IRI (excluding ⊤/⊥), unsatisfiable ones included, sorted.
+    pub fn named_classes(&self) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .named
+            .iter()
+            .filter(|&&c| self.names_class(c))
+            .filter_map(|&c| self.class_iri[c as usize].clone())
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// Every satisfiable named class IRI (excluding ⊤/⊥), sorted.
     pub fn satisfiable_named_classes(&self) -> Vec<String> {
         let mut out = Vec::new();
         for &c in &self.named {
@@ -436,6 +681,14 @@ impl Reasoner {
         }
     }
 
+    /// Whether the ontology entails `sub ⊑ sup`: `sub` is recorded below `sup`, or it
+    /// has no members, which puts it below every class. A class the ontology does not
+    /// name is below what `owl:Thing` is below.
+    pub fn entails_subsumption(&self, sub: &str, sup: &str) -> bool {
+        let above = &self.state.s[self.iri_to_cid.get(sub).copied().unwrap_or(TOP) as usize];
+        above.contains(&BOT) || self.iri_to_cid.get(sup).is_some_and(|d| above.contains(d) || self.state.s[TOP as usize].contains(d))
+    }
+
     /// The named classes equivalent to `owl:Thing`, sorted: those `owl:Thing`
     /// is subsumed by.
     pub fn top_equivalents(&self) -> Vec<String> {
@@ -450,11 +703,30 @@ impl Reasoner {
         out
     }
 
-    /// Inferred *direct* class assertions: for every asserted individual (treated
-    /// as a singleton nominal), the most-specific named classes it is entailed to
-    /// be an instance of — its direct types. Returns (individual_iri, class_iri)
-    /// pairs.
+    /// Inferred *direct* class assertions, as `reason` writes them: for every
+    /// asserted individual (treated as a singleton nominal), the most-specific
+    /// named classes it is entailed to be an instance of — its direct types.
+    /// A class equivalent to the individual's own nominal stands in the
+    /// individual's node rather than above it, so the direct types are the
+    /// classes above that node: `D ≡ {P}` and `D ⊑ E` give `P` the type `E`.
+    /// Returns (individual_iri, class_iri) pairs.
     pub fn class_assertions(&self) -> Vec<(String, String)> {
+        self.direct_types(false)
+    }
+
+    /// Every individual's most-specific named types, a class equivalent to its
+    /// nominal among them: the instances a class query asks for.
+    pub fn instance_types(&self) -> Vec<(String, String)> {
+        self.direct_types(true)
+    }
+
+    /// The (individual_iri, class_iri) pairs of [`class_assertions`] and
+    /// [`instance_types`]; `with_own_node` keeps the classes equivalent to the
+    /// individual's nominal.
+    ///
+    /// [`class_assertions`]: Self::class_assertions
+    /// [`instance_types`]: Self::instance_types
+    fn direct_types(&self, with_own_node: bool) -> Vec<(String, String)> {
         let mut out = Vec::new();
         for &i in &self.individuals {
             let ind_iri = match &self.class_iri[i as usize] {
@@ -462,11 +734,12 @@ impl Reasoner {
                 None => continue,
             };
             // Named-class subsumers of the nominal (its inferred types), excluding
-            // ⊤/⊥ and itself.
+            // ⊤/⊥ and itself, and, unless asked for, the classes equivalent to it.
             let types: Vec<CId> = self.state.s[i as usize]
                 .iter()
                 .copied()
                 .filter(|&d| d != TOP && d != BOT && d != i && self.is_named[d as usize])
+                .filter(|&d| with_own_node || !self.state.s[d as usize].contains(&i))
                 .collect();
             // Keep only the most-specific (direct) types: drop D if some other type
             // E is a *strict* subclass of D (E ⊑ D and not D ⊑ E). The strictness
@@ -500,6 +773,7 @@ impl Reasoner {
     /// individual is a singleton nominal concept here, so `r(a, b)` is read off
     /// as an `r`-link from `a` to a concept subsumed by `{b}`.
     pub fn object_property_assertions(&self) -> Vec<(String, String, String)> {
+        assert!(self.linked, "the role links are asked for of a classification without them");
         let individuals: HashSet<CId> = self.individuals.iter().copied().collect();
         let mut out = Vec::new();
         for ((r, x), ys) in &self.state.r_succ {
@@ -630,6 +904,46 @@ impl Reasoner {
         if timing {
             status!("el: direct-subsumptions {:.1}s ({} edges)", t0.elapsed().as_secs_f64(), out.len());
         }
+        out
+    }
+
+    /// [`Reasoner::direct_subsumptions`] of the classes `subs` alone.
+    pub fn direct_subsumptions_of(&self, subs: &[String]) -> Vec<(String, String)> {
+        let ids: Vec<CId> = subs.iter().filter_map(|c| self.named_id(c)).collect();
+        let mut out = self.direct_subsumptions_chunk(&ids);
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// The id of the named class `iri`, neither ⊤ nor ⊥.
+    fn named_id(&self, iri: &str) -> Option<CId> {
+        let &c = self.iri_to_cid.get(iri)?;
+        (c != TOP && c != BOT && self.is_named[c as usize]).then_some(c)
+    }
+
+    /// The named classes that subsume `iri`, itself, ⊤ and ⊥ left out: what
+    /// [`Reasoner::all_subsumptions`] pairs it with.
+    pub fn superclasses(&self, iri: &str) -> impl Iterator<Item = &str> + '_ {
+        let sub = self.named_id(iri);
+        sub.into_iter().flat_map(move |c| {
+            self.state.s[c as usize]
+                .iter()
+                .filter(move |&&d| d != c && d != TOP && d != BOT && self.is_named[d as usize])
+                .filter_map(|&d| self.class_iri[d as usize].as_deref())
+        })
+    }
+
+    /// The named classes `iri` subsumes, itself, ⊤ and ⊥ left out, sorted.
+    pub fn subclasses(&self, iri: &str) -> Vec<String> {
+        let Some(d) = self.named_id(iri) else { return Vec::new() };
+        let mut out: Vec<String> = self
+            .named
+            .iter()
+            .filter(|&&c| c != d && c != TOP && c != BOT && self.state.s[c as usize].contains(&d))
+            .filter_map(|&c| self.class_iri[c as usize].clone())
+            .collect();
+        out.sort();
         out
     }
 
@@ -936,10 +1250,31 @@ struct Builder {
     /// `A ⊑ B ⊓ ∀r.C` are not kept. The `owlmake` reasoner (`true`) instead
     /// salvages the EL part (`A ⊑ B`) — sound and strictly more complete.
     whelk: bool,
-    /// Origin tag per concept id (parallel to `class_iri`), for OWLMAKE_TIMING
-    /// memory diagnostics only: 0 named, 1 ∃some, 2 ⊓conj, 3 ⊔union, 4 ¬compl,
+    /// Origin tag per concept id (parallel to `class_iri`): 0 named, 1 ∃some
+    /// ([`SOME`]), 2 ⊓conj ([`CONJUNCTION`]), 3 ⊔union, 4 ¬compl ([`COMPLEMENT`]),
     /// 5 opaque(self/data).
     kind: Vec<u8>,
+    /// Whether the classification is for a graph of links ([`Reasoner::classify_graph`]):
+    /// a restriction or a conjunction is recognized only where an axiom asks about it, and
+    /// an unsatisfiable class goes on collecting what it is below.
+    for_graph: bool,
+    /// Whether a graph has the classes that contradict themselves found
+    /// ([`Reasoner::classify_graph`]).
+    impossible: bool,
+    /// The classes an axiom names, a declaration aside. Empty unless `for_graph`.
+    in_axioms: HashSet<CId>,
+    /// What an axiom asks about, itself: what it says something of, and the members of
+    /// a union. Empty unless `for_graph`.
+    asked: HashSet<CId>,
+    /// The filler of each restriction that is read as a class, by the IRI of that class.
+    /// Empty unless `for_graph`.
+    fillers: HashMap<String, CE<RcStr>>,
+    /// What each of those classes, where an axiom names it, has as its filler.
+    filler_of: HashMap<CId, CId>,
+    /// Whether the axioms being read are the ones that state ranges.
+    in_ranges: bool,
+    /// The unions that are in no axiom but a range.
+    range_unions: HashSet<CId>,
     /// Property probes: an anonymous concept `P ⊑ ∃p.⊤` per object property
     /// asked about, with that property's IRI.
     probes: Vec<(CId, String)>,
@@ -950,6 +1285,14 @@ impl Builder {
         Builder {
             class_iri: Vec::new(),
             kind: Vec::new(),
+            for_graph: false,
+            impossible: false,
+            in_axioms: HashSet::default(),
+            asked: HashSet::default(),
+            fillers: HashMap::default(),
+            filler_of: HashMap::default(),
+            in_ranges: false,
+            range_unions: HashSet::default(),
             iri_to_cid: HashMap::default(),
             role_iri: Vec::new(),
             role_to_rid: HashMap::default(),
@@ -990,8 +1333,26 @@ impl Builder {
         id
     }
 
-    /// A fresh, anonymous concept name used during normalization. `kind` is an
-    /// origin tag for diagnostics (see [`Builder::kind`]).
+    /// The concept of the class `iri` in an axiom. With one that a restriction is read as,
+    /// the restriction's filler is read: a union in it asks about its members, as any
+    /// union does, and what asks about the restriction asks about the filler
+    /// ([`Builder::recognize_what_is_asked`]).
+    fn class_in_axiom(&mut self, iri: &str) -> CId {
+        let c = self.intern_class(iri);
+        if self.for_graph {
+            self.in_axioms.insert(c);
+        }
+        if let Some(filler) = self.fillers.remove(iri) {
+            if let Some(f) = self.flatten(&filler) {
+                self.filler_of.insert(c, f);
+            }
+            self.fillers.insert(iri.to_string(), filler);
+        }
+        c
+    }
+
+    /// A fresh, anonymous concept name used during normalization. `kind` is its
+    /// origin tag (see [`Builder::kind`]).
     fn fresh_class(&mut self, kind: u8) -> CId {
         let id = self.class_iri.len() as CId;
         self.class_iri.push(None);
@@ -1212,6 +1573,9 @@ impl Builder {
     /// Pairwise disjointness C_i ⊓ C_j ⊑ ⊥ over a list of class expressions.
     fn add_disjoint(&mut self, members: &[CE<RcStr>]) {
         let ids: Vec<Option<CId>> = members.iter().map(|c| self.flatten(c)).collect();
+        for &c in ids.iter().flatten() {
+            self.ask(c);
+        }
         for i in 0..ids.len() {
             for j in (i + 1)..ids.len() {
                 if let (Some(a), Some(b)) = (ids[i], ids[j]) {
@@ -1234,6 +1598,7 @@ impl Builder {
                 return;
             }
         };
+        self.ask(l);
         self.normalize_sup(l, sup);
     }
 
@@ -1241,7 +1606,7 @@ impl Builder {
     fn normalize_sup(&mut self, lhs: CId, rhs: &CE<RcStr>) {
         match rhs {
             CE::Class(c) => {
-                let r = self.intern_class(c.0.as_ref());
+                let r = self.class_in_axiom(c.0.as_ref());
                 self.nfs.push(Nf::Sub(lhs, r));
             }
             _ if is_thing(rhs) => { /* C ⊑ ⊤ is trivial */ }
@@ -1268,6 +1633,13 @@ impl Builder {
                     }
                 };
                 let f = self.augmented_filler(r, filler);
+                if f == BOT && self.for_graph {
+                    // Stated through the restriction, which may have been found of the
+                    // class already ([`Work::Held`]).
+                    let some = self.intern_some(r, BOT);
+                    self.nfs.push(Nf::Sub(lhs, some));
+                    return;
+                }
                 self.nfs.push(Nf::SomeSup(lhs, r, f));
             }
             CE::ObjectHasValue { ope, i } => {
@@ -1288,6 +1660,77 @@ impl Builder {
         }
     }
 
+    /// Give each restriction stated of two classes or more a concept of its own,
+    /// which each of them is below: what every member of a union is stated to be,
+    /// the union is ([`eliminate_unions`]), and a link says nothing of where it was
+    /// stated. A restriction that only follows is no such concept, so a union of
+    /// classes stated to be `r some A` and `r some B` is no `r some C` for C above
+    /// both.
+    fn name_shared_restrictions(&mut self) {
+        use std::collections::{BTreeMap, BTreeSet};
+        let mut stated: BTreeMap<(RId, CId), BTreeSet<CId>> = BTreeMap::new();
+        for nf in &self.nfs {
+            if let Nf::SomeSup(c, r, f) = *nf {
+                stated.entry((r, f)).or_default().insert(c);
+            }
+        }
+        stated.retain(|_, of| of.len() > 1);
+        self.nfs.retain(|nf| !matches!(nf, Nf::SomeSup(_, r, f) if stated.contains_key(&(*r, *f))));
+        for ((r, f), of) in stated {
+            let some = self.fresh_class(SOME);
+            self.nfs.push(Nf::SomeSup(some, r, f));
+            self.nfs.extend(of.into_iter().map(|c| Nf::Sub(c, some)));
+        }
+    }
+
+    /// Note `c` as asked about ([`Builder::recognize_what_is_asked`]).
+    fn ask(&mut self, c: CId) {
+        if self.for_graph {
+            self.asked.insert(c);
+        }
+    }
+
+    /// Recognize a restriction or a conjunction only where an axiom asks what is one: in
+    /// what it says something of, and in a member of a union, the inside of an `only` or
+    /// an at-most-one restriction there among it. Elsewhere — in what a
+    /// restriction leads to, a domain, a range, a complement — a class is one where it is
+    /// stated to be, and none is found to be one. A union that is only in a range is no
+    /// more than a name: nothing is found to be in it, nor what its members are.
+    fn recognize_what_is_asked(&mut self) {
+        // What each expression is made of, and the normal form that recognizes it: the
+        // first to conclude it, as an expression is defined before anything is said of it.
+        let mut own: HashMap<CId, (usize, [CId; 2])> = HashMap::default();
+        for (i, nf) in self.nfs.iter().enumerate() {
+            let (x, parts) = match *nf {
+                Nf::SomeSub(_, filler, x) if self.kind[x as usize] == SOME => (x, [filler, filler]),
+                Nf::And(a, b, x) if self.kind[x as usize] == CONJUNCTION => (x, [a, b]),
+                Nf::And(x, inner, BOT) if self.kind[x as usize] == COMPLEMENT => (x, [inner, inner]),
+                _ => continue,
+            };
+            own.entry(x).or_insert((i, parts));
+        }
+        let mut open: Vec<CId> = self.asked.iter().copied().collect();
+        while let Some(c) = open.pop() {
+            for &part in own.get(&c).iter().flat_map(|(_, parts)| parts).chain(self.filler_of.get(&c)) {
+                if self.asked.insert(part) {
+                    open.push(part);
+                }
+            }
+        }
+        let recognizes_unasked = |i: usize, x: CId| !self.asked.contains(&x) && own.get(&x).is_some_and(|o| o.0 == i);
+        let ranges: HashMap<CId, &[CId]> =
+            self.unions.iter().filter(|(u, _)| self.range_unions.contains(u)).map(|(u, m)| (*u, &m[..])).collect();
+        let nfs = self.nfs.iter().enumerate().filter(|&(i, nf)| match *nf {
+            Nf::Sub(_, BOT) | Nf::Decomp(_, BOT) | Nf::And(_, _, BOT) | Nf::SomeSub(_, _, BOT) if !self.impossible => false,
+            Nf::And(x, _, BOT) if self.kind[x as usize] == COMPLEMENT => !recognizes_unasked(i, x),
+            Nf::SomeSub(_, _, x) | Nf::And(_, _, x) => !recognizes_unasked(i, x),
+            Nf::Sub(member, u) => !ranges.get(&u).is_some_and(|members| members.contains(&member)),
+            _ => true,
+        });
+        self.nfs = nfs.map(|(_, nf)| *nf).collect();
+        self.unions.retain(|(u, _)| !self.range_unions.contains(u));
+    }
+
     /// Reduce a (sub-position) class expression to a single concept-name id,
     /// emitting auxiliary normal forms for nested structure. Returns None for
     /// non-EL expressions.
@@ -1295,7 +1738,7 @@ impl Builder {
         match ce {
             _ if is_thing(ce) => Some(TOP),
             _ if is_nothing(ce) => Some(BOT),
-            CE::Class(c) => Some(self.intern_class(c.0.as_ref())),
+            CE::Class(c) => Some(self.class_in_axiom(c.0.as_ref())),
             CE::ObjectIntersectionOf(parts) => {
                 let mut atoms: Vec<CId> = Vec::with_capacity(parts.len());
                 for p in parts {
@@ -1374,21 +1817,43 @@ impl Builder {
         let mut ids = disjuncts.to_vec();
         ids.sort_unstable();
         ids.dedup();
+        if !self.in_ranges {
+            for &d in &ids {
+                self.ask(d);
+            }
+        }
         if ids.contains(&TOP) {
             return TOP; // X ⊔ ⊤ = ⊤
         }
+        let named = ids.len();
         ids.retain(|&x| x != BOT); // ⊥ is the identity of ⊔
         if ids.is_empty() {
             return BOT;
         }
-        if ids.len() == 1 {
+        // What is below ⊥ is stated to be below the union, and so below what the union is.
+        let below = (self.for_graph && !self.in_ranges && ids.len() < named).then_some(BOT);
+        let key = format!("OR:{ids:?}");
+        // What a range has a union of is not followed to what is above its members, and a
+        // union of one class is no exception.
+        if ids.len() == 1 && !(self.for_graph && self.in_ranges) {
+            if let Some(u) = self.expr_memo.get(&key) {
+                self.range_unions.remove(u);
+            }
+            self.nfs.extend(below.map(|b| Nf::Sub(b, ids[0])));
             return ids[0];
         }
-        let key = format!("OR:{ids:?}");
         if let Some(&u) = self.expr_memo.get(&key) {
+            if !self.in_ranges {
+                self.range_unions.remove(&u);
+            }
+            self.nfs.extend(below.map(|b| Nf::Sub(b, u)));
             return u;
         }
         let u = self.fresh_class(3);
+        self.nfs.extend(below.map(|b| Nf::Sub(b, u)));
+        if self.in_ranges {
+            self.range_unions.insert(u);
+        }
         for &d in &ids {
             self.nfs.push(Nf::Sub(d, u));
         }
@@ -1404,12 +1869,18 @@ impl Builder {
     /// `¬D ⊓ D ⊑ ⊥`). N is otherwise opaque.
     fn intern_complement(&mut self, inner: CId) -> CId {
         let key = format!("NOT:{inner}");
-        if let Some(&n) = self.expr_memo.get(&key) {
-            return n;
+        let n = match self.expr_memo.get(&key) {
+            Some(&n) => n,
+            None => {
+                let n = self.fresh_class(COMPLEMENT);
+                self.nfs.push(Nf::And(n, inner, BOT));
+                self.expr_memo.insert(key, n);
+                n
+            }
+        };
+        if self.impossible && !self.in_ranges {
+            self.ask(n);
         }
-        let n = self.fresh_class(4);
-        self.nfs.push(Nf::And(n, inner, BOT));
-        self.expr_memo.insert(key, n);
         n
     }
 
@@ -1422,7 +1893,7 @@ impl Builder {
         if let Some(&x) = self.expr_memo.get(&key) {
             return x;
         }
-        let x = self.fresh_class(1);
+        let x = self.fresh_class(SOME);
         // `x ≡ ∃r.filler`. The *super* form augments the successor with `range(r)`
         // (sound: every r-filler satisfies the range). The *sub* form (`∃r.filler
         // ⊑ x`) must match on the UN-augmented filler — otherwise a role link
@@ -1461,18 +1932,20 @@ impl Builder {
         atoms.sort_unstable();
         atoms.dedup();
         atoms.retain(|&x| x != TOP);
-        if atoms.contains(&BOT) {
+        // In a graph a link to ⊥ itself is a link to every class, and one to what the
+        // range makes impossible is not.
+        if atoms.contains(&BOT) && !self.for_graph {
             return BOT;
         }
         match atoms.len() {
             0 => TOP,
-            1 => atoms[0],
+            1 if atoms[0] != BOT => atoms[0],
             _ => {
                 let key = format!("FILL:{atoms:?}");
                 if let Some(&x) = self.expr_memo.get(&key) {
                     return x;
                 }
-                let c = self.fresh_class(2);
+                let c = self.fresh_class(CONJUNCTION);
                 for &a in &atoms {
                     self.nfs.push(Nf::Sub(c, a)); // C ⊑ a  (one-way only)
                 }
@@ -1489,7 +1962,7 @@ impl Builder {
         ids.sort_unstable();
         ids.dedup();
         ids.retain(|&x| x != TOP); // ⊤ is the identity of ⊓
-        if ids.contains(&BOT) {
+        if ids.contains(&BOT) && !self.for_graph {
             return BOT;
         }
         if ids.is_empty() {
@@ -1498,15 +1971,22 @@ impl Builder {
         if ids.len() == 1 {
             return ids[0];
         }
-        let key = format!("AND:{ids:?}");
-        if let Some(&x) = self.expr_memo.get(&key) {
-            return x;
-        }
         // Fold left, introducing X with X ≡ A1 ⊓ ... ⊓ An: X ⊑ each atom and
         // (atoms) ⊑ X via binary conjunction normal forms.
+        //
+        // The conjunction of the first few atoms is one concept for every
+        // conjunction that starts with them. Ten thousand definitions of an
+        // abnormal increase in something would else have ten thousand concepts of
+        // an abnormal increase, and each class that is one would hold them all.
         let mut acc = ids[0];
-        for &next in &ids[1..] {
-            let fresh = self.fresh_class(2);
+        for (n, &next) in ids.iter().enumerate().skip(1) {
+            let key = format!("AND:{:?}", &ids[..=n]);
+            if let Some(&x) = self.expr_memo.get(&key) {
+                acc = x;
+                continue;
+            }
+            let fresh = self.fresh_class(CONJUNCTION);
+            self.expr_memo.insert(key, fresh);
             // The conjunct edges are DECOMPOSITION (applied only in `fresh`'s own
             // context); everywhere else `fresh` is composed by the And, so its
             // conjuncts are already present.
@@ -1515,7 +1995,6 @@ impl Builder {
             self.nfs.push(Nf::And(acc, next, fresh));
             acc = fresh;
         }
-        self.expr_memo.insert(key, acc);
         acc
     }
 
@@ -1615,7 +2094,7 @@ impl Builder {
         // Inlinable: an auxiliary conjunction concept (kind 2), the result of
         // exactly one `And`, used nowhere else.
         let inlinable: Vec<bool> = (0..n)
-            .map(|c| self.kind[c] == 2 && and_count[c] == 1 && !disq[c])
+            .map(|c| self.kind[c] == CONJUNCTION && and_count[c] == 1 && !disq[c])
             .collect();
         let n_inline = inlinable.iter().filter(|&&x| x).count();
         if n_inline == 0 {
@@ -1646,13 +2125,9 @@ impl Builder {
         }
     }
 
-    fn finish(mut self, timing: bool, t0: crate::time::Instant) -> Reasoner {
-        // Conjunction optimization: don't materialize "definition" conjunction
-        // concepts as subsumers; fire their targets directly.
-        self.inline_passthrough_conjunctions(timing);
-        let n_classes = self.class_iri.len();
-
-        // Build axiom indexes.
+    /// The axiom indexes saturation reads the normal forms from, concluding the
+    /// role links `links` asks for.
+    fn index(&self, links: Links) -> Axioms {
         let mut ax = Axioms::default();
         for nf in &self.nfs {
             match *nf {
@@ -1675,6 +2150,8 @@ impl Builder {
             v.sort_unstable();
             v.dedup();
         }
+        let range = |r: &RId| self.eff_range.get(r).cloned().unwrap_or_default();
+        ax.reflexive = self.reflexive.iter().map(|r| (*r, range(r))).collect();
         ax.has_self = !self.self_roles.is_empty();
         ax.has_unions = !self.unions.is_empty();
         ax.some_sub_any = !ax.some_sub.is_empty();
@@ -1701,30 +2178,42 @@ impl Builder {
                 ax.member_unions.entry(m).or_default().push(*u);
             }
         }
+        if let Links::Read(roles) = links {
+            ax.leave_out_unread_links(roles);
+        }
+        ax
+    }
 
-        let mut state = State {
-            s: Vec::new(),
-            r_succ: HashMap::default(),
-            r_pred: HashMap::default(),
-            union_subs: HashMap::default(),
-            agenda: Vec::new(),
-            scratch: Vec::new(),
-        };
+    /// The concepts whose subsumers a caller reads: those with a name, and the probes.
+    ///
+    /// What the concept of an expression is below matters only where something is
+    /// linked to it, and saturation opens its context when it finds that. What is below
+    /// the expression draws the same conclusions from it itself. Most expressions have
+    /// nothing linked to them, such as the restrictions and conjunctions a class is
+    /// recognized by, and each would hold as many subsumers as a class does.
+    fn asked_about(&self) -> Vec<CId> {
+        let mut out: Vec<CId> = self.probes.iter().map(|(c, _)| *c).collect();
+        out.extend((0..self.class_iri.len() as CId).filter(|c| self.class_iri[*c as usize].is_some()));
+        out
+    }
+
+    fn finish(mut self, linked: bool, timing: bool, t0: crate::time::Instant) -> Reasoner {
+        // Conjunction optimization: don't materialize "definition" conjunction
+        // concepts as subsumers; fire their targets directly.
+        self.inline_passthrough_conjunctions(timing);
+        let n_classes = self.class_iri.len();
+        // Union elimination draws its conclusions in the order it meets them,
+        // links among them, so none is left out under it.
+        let whelk = WHELK_MODE.with(|m| m.get());
+        let ax = self.index(if linked || whelk { Links::All } else { Links::Read(&[]) });
+
+        let mut state = State { whole: self.for_graph, ..State::default() };
 
         // Choose the saturation engine. The parallel engine reproduces the serial
         // result exactly (confluent Horn EL), so it is used for any large
         // ontology — except under WHELK union-elimination, which is non-confluent
-        // and stays serial. `OWLMAKE_PARALLEL=0|1` forces the choice.
-        let whelk = WHELK_MODE.with(|m| m.get());
-        // Worker count. Peak memory grows with the parallel frontier (≈ worker
-        // count × ontology size), so cap workers by the RAM actually available so
-        // a big ontology can't OOM. `OWLMAKE_WORKERS` overrides outright.
-        let cores = std::thread::available_parallelism().map(|p| p.get()).unwrap_or(1);
-        let workers = std::env::var("OWLMAKE_WORKERS")
-            .ok()
-            .and_then(|s| s.parse::<usize>().ok())
-            .filter(|&w| w >= 1)
-            .unwrap_or_else(|| worker_budget(cores, n_classes));
+        // and stays serial.
+        let workers = workers_for(n_classes);
         // The engine is chosen from the ONTOLOGY, deterministically. There is no
         // `OWLMAKE_PARALLEL` override: the parallel saturation reproduces the
         // serial result exactly only for confluent Horn EL, so an environment
@@ -1732,7 +2221,7 @@ impl Builder {
         // INFERS — the one class of difference a plan can never account for. If
         // the two engines can disagree on an input owlmake accepts, that is a bug
         // to fix, not a knob to expose.
-        let parallel = !whelk && workers > 1 && n_classes >= 20_000;
+        let parallel = !whelk && workers > 1;
 
         if timing {
             status!(
@@ -1742,6 +2231,8 @@ impl Builder {
                 vmrss_mb(),
             );
         }
+        // Union elimination and a graph read what every concept is below.
+        let opened = if whelk || self.for_graph { (0..n_classes as CId).collect() } else { self.asked_about() };
         let t_sat = crate::time::Instant::now();
         if parallel {
             let individuals: Vec<CId> = {
@@ -1749,44 +2240,42 @@ impl Builder {
                 v.sort_unstable();
                 v
             };
-            let (s, r_succ) = saturate_parallel(
+            let shared = saturate_parallel(
                 &ax,
                 n_classes,
-                &self.reflexive,
-                &self.eff_range,
+                &opened,
                 &self.top_roles,
                 &individuals,
                 workers,
             );
-            state.s = s;
-            state.r_succ = r_succ;
-        } else {
-            // Serial seeding: S(C) = {C, ⊤}, reflexive self-loops (+ their range),
-            // and the universal role's ⊤→individual links; then run to fixpoint.
-            state.s = vec![HashSet::default(); n_classes];
-            for c in 0..n_classes as CId {
-                state.s[c as usize].insert(c);
-                state.s[c as usize].insert(TOP);
-                state.agenda.push(Work::Sub(c, c));
-                if c != TOP {
-                    state.agenda.push(Work::Sub(c, TOP));
-                }
+            if linked {
+                state.r_succ = links_by_subject(shared.back);
             }
-            for &r in &self.reflexive {
-                let rng = self.eff_range.get(&r).cloned().unwrap_or_default();
-                for c in 0..n_classes as CId {
-                    add_link(&mut state, r, c, c);
-                    for &rc in &rng {
-                        add_sub(&mut state, c, rc);
-                    }
+            state.s = shared.s.into_iter().map(|c| c.into_inner()).collect();
+        } else {
+            // Serial seeding: the contexts, and the universal role's ⊤→individual
+            // links; then run to fixpoint.
+            state.s = vec![HashSet::default(); n_classes];
+            // Nothing is concluded of ⊥ itself in a graph: what is below it is below
+            // each class, and what has a link to it is read off that link.
+            if self.for_graph && self.impossible {
+                state.s[BOT as usize].insert(BOT);
+            }
+            let opened = || opened.iter().copied().filter(|&c| c != BOT || !self.for_graph);
+            opened().for_each(|c| start(&mut state, c));
+            for (r, range) in &ax.reflexive {
+                for c in opened() {
+                    add_link(&ax, &mut state, *r, c, c);
+                    range.iter().for_each(|&d| add_sub(&mut state, c, d));
                 }
             }
             for &rt in &self.top_roles {
                 for &a in &self.individuals {
-                    add_link(&mut state, rt, TOP, a);
+                    add_link(&ax, &mut state, rt, TOP, a);
                 }
             }
             saturate(&ax, &mut state);
+            state.s[BOT as usize].extend(&self.in_axioms);
         }
         if timing {
             let s_entries: usize = state.s.iter().map(|s| s.len()).sum();
@@ -1837,7 +2326,7 @@ impl Builder {
                 blocks.clear();
                 let mut n = 0u64;
                 for &d in set.iter() {
-                    if self.kind[d as usize] == 2 {
+                    if self.kind[d as usize] == CONJUNCTION {
                         n += 1;
                         blocks.insert(d >> 10);
                     }
@@ -1865,8 +2354,21 @@ impl Builder {
             );
         }
 
+        self.classified(state, linked)
+    }
+
+    /// The classification `state` holds, taking the names out of the builder.
+    /// Without `linked` it holds no role links.
+    fn classified(&mut self, mut state: State, linked: bool) -> Reasoner {
+        if !linked {
+            state.r_succ = HashMap::default();
+            state.r_pred = HashMap::default();
+        }
+        let n_classes = self.class_iri.len();
+        // What stands for a restriction in the axioms given is no class either.
+        let is_class = |iri: &String| !crate::reason::whelk::is_atom(iri);
         let named: Vec<CId> = (0..n_classes as CId)
-            .filter(|&c| self.class_iri[c as usize].is_some() && !self.individuals.contains(&c))
+            .filter(|&c| self.class_iri[c as usize].as_ref().is_some_and(is_class) && !self.individuals.contains(&c))
             .collect();
         let mut is_named = vec![false; n_classes];
         for &c in &named {
@@ -1876,15 +2378,16 @@ impl Builder {
         individuals.sort_unstable();
 
         Reasoner {
-            class_iri: self.class_iri,
-            iri_to_cid: self.iri_to_cid,
-            role_iri: self.role_iri,
+            class_iri: std::mem::take(&mut self.class_iri),
+            iri_to_cid: std::mem::take(&mut self.iri_to_cid),
+            role_iri: std::mem::take(&mut self.role_iri),
             state,
+            linked,
             ignored: self.ignored,
             named,
             is_named,
             individuals,
-            probes: self.probes,
+            probes: std::mem::take(&mut self.probes),
         }
     }
 }
@@ -1893,8 +2396,9 @@ impl Builder {
 fn saturate(ax: &Axioms, st: &mut State) {
     while let Some(work) = st.agenda.pop() {
         match work {
-            Work::Sub(x, d) => apply_sub(ax, st, x, d, false),
-            Work::SubC(x, d) => apply_sub(ax, st, x, d, true),
+            Work::Sub(x, d) => apply_sub(ax, st, x, d, Found::Stated),
+            Work::SubC(x, d) => apply_sub(ax, st, x, d, Found::Composed),
+            Work::Held(x, d) => apply_sub(ax, st, x, d, Found::Held),
             Work::Link(r, x, y) => apply_link(ax, st, r, x, y),
         }
     }
@@ -1930,17 +2434,28 @@ fn vmrss_mb() -> usize {
         .unwrap_or(0)
 }
 
-/// Linux `MemAvailable` in MiB (the kernel's estimate of allocatable memory
-/// without swapping), or `None` off Linux / on parse failure.
-fn mem_available_mib() -> Option<u64> {
+/// A line of `/proc/meminfo` in MiB, or `None` off Linux / on parse failure.
+fn meminfo_mib(field: &str) -> Option<u64> {
     let s = std::fs::read_to_string("/proc/meminfo").ok()?;
-    for line in s.lines() {
-        if let Some(rest) = line.strip_prefix("MemAvailable:") {
-            let kb: u64 = rest.split_whitespace().next()?.parse().ok()?;
-            return Some(kb / 1024);
-        }
-    }
-    None
+    let rest = s.lines().find_map(|l| l.strip_prefix(field)?.strip_prefix(':'))?;
+    let kb: u64 = rest.split_whitespace().next()?.parse().ok()?;
+    Some(kb / 1024)
+}
+
+/// Linux `MemAvailable` in MiB: the kernel's estimate of allocatable memory
+/// without swapping.
+fn mem_available_mib() -> Option<u64> {
+    meminfo_mib("MemAvailable")
+}
+
+/// The free memory, in MiB, below which a classification stops, for a machine of
+/// `total_mib`: an eighth of what the machine has, and never more than 6 GiB.
+///
+/// The floor is a share of the machine because a fixed one refuses the smaller
+/// machines outright: a runner of 8 GiB has less than 6 GiB free before anything
+/// is read, and classifies an ontology that takes 3 GiB as it should.
+fn default_mem_floor_mib(total_mib: u64) -> u64 {
+    (total_mib / 8).min(6 * 1024)
 }
 
 /// Linux `MemAvailable` in GiB, or `None` off Linux / on parse failure.
@@ -1961,9 +2476,9 @@ fn mem_available_gib() -> Option<usize> {
 /// in-progress run, but that is strictly better than the OOM-killer reaping the
 /// rest of the machine.
 ///
-/// Tunables (env): `OWLMAKE_MEM_FLOOR_GIB` sets the floor in GiB (default 6, a
-/// desktop-safe margin that keeps an editor/UI responsive rather than swapping
-/// right up to the abort; `0` disables the guard entirely). Off Linux (no
+/// Tunables (env): `OWLMAKE_MEM_FLOOR_GIB` sets the floor in GiB (by default
+/// [`default_mem_floor_mib`], a margin that keeps an editor/UI responsive rather
+/// than swapping right up to the abort; `0` disables the guard entirely). Off Linux (no
 /// `MemAvailable`) the guard is a no-op.
 /// Number of classifications in flight. The watchdog thread lives for the
 /// process, but it only aborts while this is non-zero: EFO's CI showed a
@@ -1985,18 +2500,15 @@ fn spawn_mem_watchdog() -> MemGuard {
     MEM_GUARD_ACTIVE.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        let floor_gib: u64 = std::env::var("OWLMAKE_MEM_FLOOR_GIB")
-            .ok()
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(6);
-        if floor_gib == 0 {
-            return;
-        }
         // Bail out if we can't even read memory (non-Linux): nothing to guard on.
-        if mem_available_mib().is_none() {
+        let (Some(total), Some(_)) = (meminfo_mib("MemTotal"), mem_available_mib()) else { return };
+        let floor_mib = std::env::var("OWLMAKE_MEM_FLOOR_GIB")
+            .ok()
+            .and_then(|s| s.parse::<u64>().ok())
+            .map_or_else(|| default_mem_floor_mib(total), |gib| gib * 1024);
+        if floor_mib == 0 {
             return;
         }
-        let floor_mib = floor_gib * 1024;
         std::thread::spawn(move || loop {
             // Poll often: the saturator can allocate gigabytes per second, so a
             // long interval could overshoot the floor between checks.
@@ -2008,11 +2520,12 @@ fn spawn_mem_watchdog() -> MemGuard {
                 if avail < floor_mib {
                     status!(
                         "\nowlmake: ABORTING — system free memory fell to {:.1} GiB, below the \
-                         {floor_gib} GiB safety floor.\n  The EL reasoner was about to exhaust RAM; \
+                         {:.1} GiB safety floor.\n  The EL reasoner was about to exhaust RAM; \
                          it is aborting now to protect the rest of the machine from the OOM-killer.\n  \
                          Re-run with fewer workers (OWLMAKE_WORKERS=N), free memory, or use a larger \
                          machine. Adjust/disable this guard with OWLMAKE_MEM_FLOOR_GIB (0 disables).",
                         avail as f64 / 1024.0,
+                        floor_mib as f64 / 1024.0,
                     );
                     // Flush is implicit for stderr; exit immediately so no further
                     // allocation happens. 137 = 128 + SIGKILL, the conventional
@@ -2023,6 +2536,23 @@ fn spawn_mem_watchdog() -> MemGuard {
         });
     });
     MemGuard(())
+}
+
+/// How many workers saturate an ontology of `n_classes` concepts: one for a
+/// small one, which is saturated before more could be put to work, and as many
+/// as the machine affords for any other. Peak memory grows with the parallel
+/// frontier (≈ worker count × ontology size), so the count is capped by the RAM
+/// actually available. `OWLMAKE_WORKERS` overrides the cap.
+fn workers_for(n_classes: usize) -> usize {
+    if n_classes < 20_000 {
+        return 1;
+    }
+    let cores = std::thread::available_parallelism().map(|p| p.get()).unwrap_or(1);
+    std::env::var("OWLMAKE_WORKERS")
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok())
+        .filter(|&w| w >= 1)
+        .unwrap_or_else(|| worker_budget(cores, n_classes))
 }
 
 /// Choose a worker count. The parallel engine's peak memory is dominated by the
@@ -2067,6 +2597,80 @@ fn pmsg_target(m: &PMsg) -> CId {
     }
 }
 
+/// The contexts at the other end of a context's links of one role.
+///
+/// Most are a few, held as a hash set. A hub — the taxon every species class is
+/// in, the stage every structure exists by — is linked to by a good part of the
+/// ontology, and holds them as a bit for each context: smaller than the hash set
+/// once one context in 64 is linked, and one memory access to test and set.
+enum LinkSet {
+    Few(HashSet<CId>),
+    Many(Vec<u64>),
+}
+
+impl Default for LinkSet {
+    fn default() -> Self {
+        LinkSet::Few(HashSet::default())
+    }
+}
+
+impl LinkSet {
+    /// Add `x`, one of about `contexts` there are; whether it was not there.
+    fn insert(&mut self, x: CId, contexts: usize) -> bool {
+        if let LinkSet::Few(set) = self {
+            if set.len() < 64.max(contexts / 64) {
+                return set.insert(x);
+            }
+            let mut bits = vec![0u64; contexts.div_ceil(64)];
+            for &y in set.iter() {
+                *Self::word(&mut bits, y) |= 1 << (y % 64);
+            }
+            *self = LinkSet::Many(bits);
+        }
+        let LinkSet::Many(bits) = self else { unreachable!() };
+        let word = Self::word(bits, x);
+        let new = *word & (1 << (x % 64)) == 0;
+        *word |= 1 << (x % 64);
+        new
+    }
+
+    fn remove(&mut self, x: CId) {
+        match self {
+            LinkSet::Few(set) => {
+                set.remove(&x);
+            }
+            LinkSet::Many(bits) => {
+                let word = Self::word(bits, x);
+                *word &= !(1 << (x % 64));
+            }
+        }
+    }
+
+    fn word(bits: &mut Vec<u64>, x: CId) -> &mut u64 {
+        let at = x as usize / 64;
+        if at >= bits.len() {
+            bits.resize(at + 1, 0);
+        }
+        &mut bits[at]
+    }
+
+    /// Hand every context linked to `f`.
+    fn each(&self, mut f: impl FnMut(CId)) {
+        match self {
+            LinkSet::Few(set) => set.iter().for_each(|&x| f(x)),
+            LinkSet::Many(bits) => {
+                for (at, &word) in bits.iter().enumerate() {
+                    let mut left = word;
+                    while left != 0 {
+                        f(at as CId * 64 + left.trailing_zeros());
+                        left &= left - 1;
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// A context's role links, bucketed BY ROLE.
 ///
 /// The role chain rule (CR7) needs exactly the links of one role: for a chain
@@ -2079,7 +2683,7 @@ fn pmsg_target(m: &PMsg) -> CId {
 /// It also lets the CR4 predecessor scan hoist its `∃r.d ⊑ e` probe out of the
 /// per-predecessor loop: the role is fixed for a whole bucket, so the probe runs
 /// once per role rather than once per predecessor.
-type LinkMap = HashMap<RId, HashSet<CId>>;
+type LinkMap = HashMap<RId, LinkSet>;
 
 /// Per-context mutable state, indexed by concept id. Each cell is only ever
 /// accessed by the single worker that owns that index (`idx % n == worker`), so
@@ -2116,18 +2720,63 @@ impl Shared {
     }
 }
 
-/// Classify in parallel. Returns the saturated `S`-sets and a `r_succ` map (rebuilt
-/// from forward links, for `materialize`). Mirrors the seeding done in `finish`.
-#[allow(clippy::too_many_arguments)]
+/// The conclusions the context of `c` starts from: `S(c) ⊇ {c, ⊤}`, and the
+/// self-loop of every reflexive role with the range it gives. All are of `c` itself.
+fn open_context(ax: &Axioms, c: CId, push: &mut impl FnMut(PMsg)) {
+    push(PMsg::Sub(c, c));
+    if c != TOP {
+        push(PMsg::Sub(c, TOP));
+    }
+    for (r, range) in &ax.reflexive {
+        // A context's link to itself makes nothing unsatisfiable that is not,
+        // so none is needed where none is read.
+        for &s in ax.role_sub.get(r).map(|v| v.as_slice()).unwrap_or(&[]) {
+            push(PMsg::Back(c, s, c));
+            if ax.chain_second_roles.contains(&s) {
+                push(PMsg::Fwd(c, s, c));
+            }
+        }
+        for &d in range {
+            push(PMsg::Sub(c, d));
+        }
+    }
+}
+
+/// The links the universal role starts from: ⊤ →rt a for every individual a.
+fn seed_universal_role(
+    ax: &Axioms,
+    top_roles: &HashSet<RId>,
+    individuals: &[CId],
+    push: &mut impl FnMut(PMsg),
+) {
+    for rt in top_roles {
+        for &a in individuals {
+            for &s in role_supers(ax, rt) {
+                push(PMsg::Back(a, s, TOP));
+                if ax.chain_second_roles.contains(&s) {
+                    push(PMsg::Fwd(TOP, s, a));
+                }
+            }
+        }
+    }
+}
+
+/// The roles a link of `r` is concluded for: the super-roles of `r` that are
+/// read, itself among them, or `r` alone where none is.
+fn role_supers<'a>(ax: &'a Axioms, r: &'a RId) -> &'a [RId] {
+    ax.role_sub.get(r).map(|v| v.as_slice()).unwrap_or(std::slice::from_ref(r))
+}
+
+/// Classify in parallel: the subsumers and links of the contexts `opened`, and of
+/// every one they lead to, saturated. Mirrors the seeding done in `finish`.
 fn saturate_parallel(
     ax: &Axioms,
     n_classes: usize,
-    reflexive: &[RId],
-    eff_range: &HashMap<RId, Vec<CId>>,
+    opened: &[CId],
     top_roles: &HashSet<RId>,
     individuals: &[CId],
     n_workers: usize,
-) -> (Vec<HashSet<CId>>, HashMap<(RId, CId), HashSet<CId>>) {
+) -> Shared {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
     use std::sync::Mutex;
 
@@ -2146,50 +2795,18 @@ fn saturate_parallel(
     let linked = AtomicUsize::new(0);
 
     // Seed: route each initial conclusion to the inbox of its owning worker.
-    // `role_sub` holds every role's reflexive-transitive super-set (incl. itself),
-    // so this is never empty for a real role id.
-    let role_supers = |r: RId| ax.role_sub.get(&r).map(|v| v.as_slice()).unwrap_or(&[]);
     if !matches!(std::env::var("OWLMAKE_PROGRESS").ok().as_deref(), Some("0")) {
-        status!("seed: building initial frontier ({n_classes} contexts, ×{n} workers)…");
+        status!("seed: building initial frontier ({} contexts, ×{n} workers)…", opened.len());
     }
     {
         let mut guards: Vec<_> = inboxes.iter().map(|m| m.lock().unwrap()).collect();
         let mut push = |m: PMsg| {
             guards[pmsg_target(&m) as usize % n].push(m);
         };
-        // S(c) ⊇ {c, ⊤}
-        for c in 0..n_classes as CId {
-            push(PMsg::Sub(c, c));
-            if c != TOP {
-                push(PMsg::Sub(c, TOP));
-            }
+        for &c in opened {
+            open_context(ax, c, &mut push);
         }
-        // Reflexive roles: (c,c) ∈ R(r) for every c, plus range(r) ⊑ c.
-        for &r in reflexive {
-            let rng = eff_range.get(&r).cloned().unwrap_or_default();
-            for c in 0..n_classes as CId {
-                for &s in role_supers(r) {
-                    push(PMsg::Back(c, s, c));
-                    if ax.chain_second_roles.contains(&s) {
-                        push(PMsg::Fwd(c, s, c));
-                    }
-                }
-                for &rc in &rng {
-                    push(PMsg::Sub(c, rc));
-                }
-            }
-        }
-        // Universal role: ⊤ →rt a for every individual a.
-        for &rt in top_roles {
-            for &a in individuals {
-                for &s in role_supers(rt) {
-                    push(PMsg::Back(a, s, TOP));
-                    if ax.chain_second_roles.contains(&s) {
-                        push(PMsg::Fwd(TOP, s, a));
-                    }
-                }
-            }
-        }
+        seed_universal_role(ax, top_roles, individuals, &mut push);
         let total: usize = guards.iter().map(|g| g.len()).sum();
         pending.store(total, SeqCst);
     }
@@ -2303,7 +2920,7 @@ fn saturate_parallel(
                                 Some(m) => {
                                     process_pmsg(
                                         m, w, n, shared, ax, &mut local, &mut out, &mut inserted,
-                                        &mut links,
+                                        &mut links, &mut (),
                                     );
                                     steps += 1;
                                 }
@@ -2368,25 +2985,44 @@ fn saturate_parallel(
         );
     }
 
-    // Move S-sets out of the cells and rebuild r_succ by inverting the backward
-    // links. The backward store carries every link of every role — the forward
-    // store holds only the roles the chain rule consumes — and `materialize`
-    // reads r_succ for arbitrary roles, so the rebuild must come from the
-    // complete side.
-    let s: Vec<HashSet<CId>> = shared.s.into_iter().map(|c| c.into_inner()).collect();
+    shared
+}
+
+/// The links of a saturated state, by role and subject: its backward ones
+/// inverted. The backward store carries every link of every role — the forward
+/// store holds only the roles the chain rule consumes — and `materialize` reads
+/// links of arbitrary roles, so they come from the complete side.
+fn links_by_subject(back: Vec<std::cell::UnsafeCell<LinkMap>>) -> HashMap<(RId, CId), HashSet<CId>> {
     let mut r_succ: HashMap<(RId, CId), HashSet<CId>> = HashMap::default();
-    for (c, cell) in shared.back.into_iter().enumerate() {
+    for (c, cell) in back.into_iter().enumerate() {
         for (r, xs) in cell.into_inner() {
-            for x in xs {
+            xs.each(|x| {
                 r_succ.entry((r, x)).or_default().insert(c as CId);
-            }
+            });
         }
     }
-    (s, r_succ)
+    r_succ
 }
+
+/// Told of every conclusion [`process_pmsg`] adds to the state. `()` keeps none.
+trait Additions {
+    /// `d` was added to S(c).
+    fn subsumer(&mut self, _c: CId, _d: CId) {}
+    /// A filler was appended to `fillsubs[c]`.
+    fn filler(&mut self, _c: CId) {}
+    /// `x` was added to the `r`-predecessors of `c`.
+    fn back(&mut self, _c: CId, _r: RId, _x: CId) {}
+    /// `z` was added to the `r`-successors of `c`.
+    fn fwd(&mut self, _c: CId, _r: RId, _z: CId) {}
+    /// `x` was registered under the union `d`.
+    fn union_sub(&mut self, _d: CId, _x: CId) {}
+}
+
+impl Additions for () {}
 
 /// Apply one completion message to its (owner-exclusive) context, emitting
 /// follow-on conclusions to `local` (same worker) or to peer inboxes.
+#[allow(clippy::too_many_arguments)]
 fn process_pmsg(
     m: PMsg,
     w: usize,
@@ -2397,6 +3033,7 @@ fn process_pmsg(
     out: &mut [Vec<PMsg>],
     inserted: &mut usize,
     links: &mut usize,
+    added: &mut impl Additions,
 ) {
     macro_rules! emit {
         ($msg:expr) => {{
@@ -2413,8 +3050,7 @@ fn process_pmsg(
     macro_rules! emit_link {
         ($x:expr, $r:expr, $z:expr) => {{
             let (lx, lr, lz) = ($x, $r, $z);
-            let sup: &[RId] = ax.role_sub.get(&lr).map(|v| v.as_slice()).unwrap_or(std::slice::from_ref(&lr));
-            for &s in sup {
+            for &s in role_supers(ax, &lr) {
                 emit!(PMsg::Back(lz, s, lx));
                 // Forward links are only consumed by the chain rule for roles that
                 // are some chain's second role; skip them otherwise.
@@ -2441,6 +3077,7 @@ fn process_pmsg(
                 return;
             }
             *inserted += 1;
+            added.subsumer(c, d);
             // CR1: d ⊑ e
             if let Some(es) = ax.sub.get(&d) {
                 for &e in es {
@@ -2488,6 +3125,7 @@ fn process_pmsg(
                 // inserted into S(c), so it isn't already here — no dedup needed.)
                 let fs = unsafe { &mut *shared.fillsubs[ci].get() };
                 fs.push(d);
+                added.filler(c);
             }
             if d == BOT || d_is_filler {
                 let back_c = unsafe { &*shared.back[ci].get() };
@@ -2502,14 +3140,14 @@ fn process_pmsg(
                     if d != BOT && es.is_empty() {
                         continue;
                     }
-                    for &x in xs.iter() {
+                    xs.each(|x| {
                         if d == BOT {
                             emit!(PMsg::Sub(x, BOT));
                         }
                         for &e in es {
                             emit!(PMsg::Sub(x, e));
                         }
-                    }
+                    });
                 }
             }
             // Union propagation (non-elimination): record c under union d, and if
@@ -2529,11 +3167,15 @@ fn process_pmsg(
         PMsg::Back(c, r, x) => {
             let ci = c as usize;
             let back_c = unsafe { &mut *shared.back[ci].get() };
-            if !back_c.entry(r).or_default().insert(x) {
+            if !back_c.entry(r).or_default().insert(x, shared.s.len()) {
                 return;
             }
             *links += 1;
+            added.back(c, r, x);
             let s_c = unsafe { &*shared.s[ci].get() };
+            if s_c.is_empty() {
+                open_context(ax, c, &mut |m| local.push(m));
+            }
             // CR5: ⊥ ∈ S(c) ⇒ ⊥ ∈ S(x)
             if s_c.contains(&BOT) {
                 emit!(PMsg::Sub(x, BOT));
@@ -2579,9 +3221,7 @@ fn process_pmsg(
                 let fwd_c = unsafe { &*shared.fwd[ci].get() };
                 for &(r2, r3) in chs {
                     if let Some(zs) = fwd_c.get(&r2) {
-                        for &z in zs.iter() {
-                            emit_link!(x, r3, z);
-                        }
+                        zs.each(|z| emit_link!(x, r3, z));
                     }
                 }
             }
@@ -2589,18 +3229,17 @@ fn process_pmsg(
         PMsg::Fwd(c, r, z) => {
             let ci = c as usize;
             let fwd_c = unsafe { &mut *shared.fwd[ci].get() };
-            if !fwd_c.entry(r).or_default().insert(z) {
+            if !fwd_c.entry(r).or_default().insert(z, shared.s.len()) {
                 return;
             }
             *links += 1;
+            added.fwd(c, r, z);
             // CR7 (c is the middle node, c →r z is the second edge).
             if let Some(chs) = ax.chain_by_second.get(&r) {
                 let back_c = unsafe { &*shared.back[ci].get() };
                 for &(r1, r3) in chs {
                     if let Some(xs) = back_c.get(&r1) {
-                        for &x in xs.iter() {
-                            emit_link!(x, r3, z);
-                        }
+                        xs.each(|x| emit_link!(x, r3, z));
                     }
                 }
             }
@@ -2611,6 +3250,7 @@ fn process_pmsg(
             if !us.insert(x) {
                 return;
             }
+            added.union_sub(d, x);
             let s_d = unsafe { &*shared.s[di].get() };
             for &e in s_d.iter() {
                 emit!(PMsg::Sub(x, e));
@@ -2630,11 +3270,7 @@ thread_local! {
 
 /// Try to add d to S(x); enqueue if newly added.
 fn add_sub(st: &mut State, x: CId, d: CId) {
-    // Unsatisfiable-context short-circuit: once ⊥ ∈ S(x), x is unsatisfiable and
-    // every concept subsumes it, so its other subsumers are irrelevant to the
-    // taxonomy — stop accumulating them. ⊥ itself is still added and still
-    // propagates to predecessors (CR5).
-    if d != BOT && st.s[x as usize].contains(&BOT) {
+    if d != BOT && st.closed(x) {
         return;
     }
     if st.s[x as usize].insert(d) {
@@ -2645,7 +3281,7 @@ fn add_sub(st: &mut State, x: CId, d: CId) {
 /// Like [`add_sub`] but marks d as *composed* (added by the And rule), so its
 /// decomposition rules are not re-applied — conjuncts are already present.
 fn add_sub_composed(st: &mut State, x: CId, d: CId) {
-    if d != BOT && st.s[x as usize].contains(&BOT) {
+    if d != BOT && st.closed(x) {
         return;
     }
     if st.s[x as usize].insert(d) {
@@ -2653,18 +3289,60 @@ fn add_sub_composed(st: &mut State, x: CId, d: CId) {
     }
 }
 
+/// Add `e` to S(x), where `x` has a link to what is below `filler` and `∃r.filler ⊑ e`.
+fn add_restriction(st: &mut State, x: CId, filler: CId, e: CId) {
+    if filler != BOT || !st.whole {
+        add_sub(st, x, e);
+    } else if st.s[x as usize].insert(e) {
+        st.agenda.push(Work::Held(x, e));
+    }
+}
+
 /// Try to add (x,y) to R(r); update indexes and enqueue if newly added.
-fn add_link(st: &mut State, r: RId, x: CId, y: CId) {
+fn add_link(ax: &Axioms, st: &mut State, r: RId, x: CId, y: CId) {
     if st.r_succ.entry((r, x)).or_default().insert(y) {
         st.r_pred.entry(y).or_default().push((r, x));
         st.agenda.push(Work::Link(r, x, y));
+        open(ax, st, y);
     }
+}
+
+/// Start the context of `c`: `S(c) ⊇ {c, ⊤}`.
+fn start(st: &mut State, c: CId) {
+    st.s[c as usize].extend([c, TOP]);
+    st.agenda.push(Work::Sub(c, c));
+    if c != TOP {
+        st.agenda.push(Work::Sub(c, TOP));
+    }
+}
+
+/// Open the context of `c`, where it is not open: `S(c) ⊇ {c, ⊤}`, and the self-loop
+/// of every reflexive role with the range it gives. That of ⊥ stays closed in a graph.
+fn open(ax: &Axioms, st: &mut State, c: CId) {
+    if !st.s[c as usize].is_empty() || (c == BOT && st.whole) {
+        return;
+    }
+    start(st, c);
+    for (r, range) in &ax.reflexive {
+        add_link(ax, st, *r, c, c);
+        for &d in range {
+            add_sub(st, c, d);
+        }
+    }
+}
+
+/// How a subsumer was found ([`Work`]).
+#[derive(Clone, Copy, PartialEq)]
+enum Found {
+    Stated,
+    Composed,
+    Held,
 }
 
 /// Handle "d newly in S(x)". `ax` (immutable axiom indexes) and `st` (mutable
 /// saturation state) are disjoint borrows, so the index `Vec`s are iterated by
 /// reference without cloning.
-fn apply_sub(ax: &Axioms, st: &mut State, x: CId, d: CId, composed: bool) {
+fn apply_sub(ax: &Axioms, st: &mut State, x: CId, d: CId, found: Found) {
     // CR1: d ⊑ e
     if let Some(es) = ax.sub.get(&d) {
         for &e in es {
@@ -2675,7 +3353,7 @@ fn apply_sub(ax: &Axioms, st: &mut State, x: CId, d: CId, composed: bool) {
     // And rule (CR2), in which case its conjuncts are already present. A
     // told/injected conjunction — e.g. an augmented existential filler
     // `FILL ⊑ a⊓b` — arrives WITHOUT its conjuncts, so it must be decomposed.
-    if !composed {
+    if found != Found::Composed {
         if let Some(cs) = ax.decomp.get(&d) {
             for &c in cs {
                 add_sub(st, x, c);
@@ -2691,16 +3369,16 @@ fn apply_sub(ax: &Axioms, st: &mut State, x: CId, d: CId, composed: bool) {
         }
     }
     // CR3: d ⊑ ∃r.e  ⟹  link (x,e) in R(r)
-    if let Some(rs) = ax.some_sup.get(&d) {
+    if let Some(rs) = ax.some_sup.get(&d).filter(|_| found != Found::Held) {
         for &(r, e) in rs {
-            add_link(st, r, x, e);
+            add_link(ax, st, r, x, e);
         }
     }
     // Self (local reflexivity): d ≡ ∃r.Self and d ∈ S(x) ⟹ the r-self-loop
     // R(x,x) holds. Skipped wholesale when the ontology has no `∃r.Self`.
     if ax.has_self {
         if let Some(&r) = ax.self_role.get(&d) {
-            add_link(st, r, x, x);
+            add_link(ax, st, r, x, x);
         }
     }
     // All union handling is skipped wholesale when the ontology has no unions
@@ -2766,7 +3444,7 @@ fn apply_sub(ax: &Axioms, st: &mut State, x: CId, d: CId, composed: bool) {
             if d_is_filler {
                 if let Some(es) = ax.some_sub.get(&(r, d)) {
                     for &e in es {
-                        add_sub(st, w, e);
+                        add_restriction(st, w, d, e);
                     }
                 }
             }
@@ -2790,7 +3468,7 @@ fn apply_link(ax: &Axioms, st: &mut State, r: RId, x: CId, y: CId) {
                     if st.s[y as usize].contains(&a) {
                         if let Some(es) = ax.some_sub.get(&(r, a)) {
                             for &e in es {
-                                add_sub(st, x, e);
+                                add_restriction(st, x, a, e);
                             }
                         }
                     }
@@ -2803,7 +3481,7 @@ fn apply_link(ax: &Axioms, st: &mut State, r: RId, x: CId, y: CId) {
                 for &cprime in &sy {
                     if let Some(es) = ax.some_sub.get(&(r, cprime)) {
                         for &e in es {
-                            add_sub(st, x, e);
+                            add_restriction(st, x, cprime, e);
                         }
                     }
                 }
@@ -2827,7 +3505,7 @@ fn apply_link(ax: &Axioms, st: &mut State, r: RId, x: CId, y: CId) {
     if let Some(supers) = ax.role_sub.get(&r) {
         for &s in supers {
             if s != r {
-                add_link(st, s, x, y);
+                add_link(ax, st, s, x, y);
             }
         }
     }
@@ -2842,7 +3520,7 @@ fn apply_link(ax: &Axioms, st: &mut State, r: RId, x: CId, y: CId) {
                 buf.extend(zs.iter().copied());
             }
             for &z in &buf {
-                add_link(st, r3, x, z);
+                add_link(ax, st, r3, x, z);
             }
         }
         st.scratch = buf;
@@ -2856,7 +3534,7 @@ fn apply_link(ax: &Axioms, st: &mut State, r: RId, x: CId, y: CId) {
             for i in 0..n {
                 let (rr, w) = st.r_pred[&x][i];
                 if rr == r1 {
-                    add_link(st, r3, w, y);
+                    add_link(ax, st, r3, w, y);
                 }
             }
         }
@@ -2962,5 +3640,48 @@ fn tbox_component_poison(comp: &Component<RcStr>) -> bool {
         Component::ObjectPropertyDomain(ax) => elk_poison(&ax.ce),
         Component::ClassAssertion(ax) => elk_poison(&ax.ce),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A classification may use what the machine has. A runner of 7 or 8 GiB
+    /// never has 6 GiB free, so a floor of 6 GiB would stop every one there.
+    #[test]
+    fn the_memory_floor_is_a_share_of_the_machine() {
+        let gib = |g: u64| g * 1024;
+        assert_eq!(default_mem_floor_mib(gib(8)), gib(1));
+        assert_eq!(default_mem_floor_mib(gib(16)), gib(2));
+        assert_eq!(default_mem_floor_mib(gib(64)), gib(6));
+    }
+
+    /// A role's links are one set however many there are: past the size at
+    /// which they are held as bits, and for a context numbered past those there
+    /// were when that happened.
+    #[test]
+    fn links_are_a_set_whatever_their_number() {
+        let (mut links, mut expected) = (LinkSet::default(), HashSet::default());
+        let contexts = 1000;
+        let mut x: CId = 7;
+        for step in 0..3000 {
+            x = (x * 421 + 97) % 1003;
+            assert_eq!(links.insert(x, contexts), expected.insert(x), "adding {x}, step {step}");
+            if step % 5 == 0 {
+                let gone = (x * 31) % 1003;
+                links.remove(gone);
+                expected.remove(&gone);
+            }
+            if step % 97 == 0 {
+                let mut held = Vec::new();
+                links.each(|y| held.push(y));
+                held.sort_unstable();
+                let mut wanted: Vec<CId> = expected.iter().copied().collect();
+                wanted.sort_unstable();
+                assert_eq!(held, wanted, "step {step}");
+            }
+        }
+        assert!(matches!(links, LinkSet::Many(_)));
     }
 }

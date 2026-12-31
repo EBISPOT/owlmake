@@ -1,0 +1,15 @@
+exit 0
+make one.txt check two.txt
+cp in.csv one.txt
+echo checked >> check.log
+test -f nothing.txt
+cp in.csv two.txt
+make -k three.txt bad.txt four.txt
+cp in.csv three.txt
+echo tried > bad.log
+test -f nothing.txt && echo bad > bad.txt
+cp in.csv four.txt
+make -i check five.txt
+echo checked >> check.log
+test -f nothing.txt
+cp in.csv five.txt

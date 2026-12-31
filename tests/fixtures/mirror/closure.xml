@@ -1,0 +1,5 @@
+<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+<uri name="http://e.org/imp.owl" uri="imp.owl"/>
+<uri name="http://purl.obolibrary.org/obo/yy.owl" uri="yy.obo"/>
+<uri name="http://e.org/deep.owl" uri="deep.ofn"/>
+</catalog>

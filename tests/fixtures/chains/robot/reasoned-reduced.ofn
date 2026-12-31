@@ -1,0 +1,51 @@
+Prefix(:=<http://e.org/x#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/x>
+Import(<http://e.org/imp>)
+Import(<http://e.org/2D_shapes>)
+
+Declaration(Class(:A))
+Declaration(Class(:D))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://e.org/2D_shapes#S> (s)
+
+SubClassOf(<http://e.org/2D_shapes#S> owl:Thing)
+
+# Class: <http://e.org/deep#C> (c)
+
+SubClassOf(<http://e.org/deep#C> owl:Thing)
+
+# Class: <http://e.org/imp#B> (b)
+
+SubClassOf(<http://e.org/imp#B> <http://e.org/deep#C>)
+
+# Class: <http://e.org/imp#E> (<http://e.org/imp#E>)
+
+SubClassOf(<http://e.org/imp#E> <http://e.org/imp#B>)
+
+# Class: :A (a)
+
+AnnotationAssertion(rdfs:label :A "a")
+SubClassOf(:A ObjectSomeValuesFrom(<http://e.org/imp#p> <http://e.org/imp#B>))
+
+# Class: :D (d)
+
+EquivalentClasses(:D ObjectIntersectionOf(<http://e.org/imp#B> ObjectSomeValuesFrom(<http://e.org/imp#p> :A)))
+SubClassOf(:D <http://e.org/imp#E>)
+SubClassOf(:D :A)
+SubClassOf(:D ObjectSomeValuesFrom(<http://e.org/imp#p> :A))
+
+
+)

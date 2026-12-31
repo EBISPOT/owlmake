@@ -25,29 +25,28 @@ use horned_owl::model::{
     ObjectPropertyExpression as OPE, RcStr, SubObjectPropertyExpression as SOPE,
 };
 
-use super::manchester_markdown::{Dialect, Renderer};
+use super::manchester_markdown::{Dialect, Entities, Renderer};
 use crate::io::natural_order::{sorted_set, NaturalOrder};
-use crate::owlapi_hash::axiom_hash;
+use crate::owlapi_hash::{axiom_hash, copy_capacity};
 use crate::sig::kind;
 
 type Ax = AnnotatedComponent<RcStr>;
 type Entity = (u8, String);
 
 
-/// One explanation: the entailment `sub ⊑ sup` and its justification, in the
-/// order the justification search left it.
+/// One explanation: the entailment and its justification, in the order the
+/// justification search left it.
 pub(crate) struct Explained {
-    pub sub: String,
-    pub sup: String,
+    pub entailment: Component<RcStr>,
     pub axioms: Vec<Ax>,
 }
 
-/// Where the explained axioms come from: the root ontology's IRI, and the one
-/// import whose axioms are `imported`, when there is one.
-pub(crate) struct Provenance {
-    pub root: Option<String>,
-    pub import: Option<String>,
-    pub imported: HashSet<Ax>,
+/// An ontology the explained axioms come from: its IRI and version IRI, and which of
+/// those axioms it states.
+pub(crate) struct Source {
+    pub iri: Option<String>,
+    pub version: Option<String>,
+    pub states: HashSet<Ax>,
 }
 
 // ---------------------------------------------------------------------------
@@ -107,11 +106,6 @@ fn spread(h: i32) -> u32 {
 /// The capacity a `HashSet` built empty and filled one by one ends at.
 fn grown_capacity(n: usize) -> usize {
     crate::owlapi_hash::java_hashset_capacity(n)
-}
-
-/// The capacity of a `HashSet` copied from a collection of `n`.
-fn copied_capacity(n: usize) -> usize {
-    std::cmp::max((n as f64 / 0.75) as usize + 1, 16).next_power_of_two()
 }
 
 /// The order a `HashSet` of these hashes iterates in, given the order the
@@ -576,7 +570,7 @@ impl<'a> Orderer<'a> {
 /// into sets sized for it, from the order the search left them in.
 fn justification_order(axioms: &[Ax], order: NaturalOrder) -> Vec<usize> {
     let hashes: Vec<i32> = axioms.iter().map(|ac| ax_hash(ac, order)).collect();
-    hashset_order(&hashes, copied_capacity(axioms.len()))
+    hashset_order(&hashes, copy_capacity(axioms.len()))
 }
 
 fn render_tree(r: &Renderer, o: &Orderer, entailment: &str, node: usize, depth: usize, out: &mut String) {
@@ -605,15 +599,60 @@ fn render_tree(r: &Renderer, o: &Orderer, entailment: &str, node: usize, depth: 
     }
 }
 
+/// The entity the walk of an explanation starts from, and the one it ends at: of
+/// a subsumption, a named subclass and a named superclass other than
+/// `owl:Nothing`; of a disjointness, the first two named classes among its
+/// members in their stored order; of an equivalence, the first two in the order
+/// of a set of them; of one object property below another, each that is no inverse;
+/// of an individual of a named class, the two. An axiom of any other kind has none.
+fn ends(entailment: &Component<RcStr>, order: NaturalOrder) -> (Option<Entity>, Option<Entity>) {
+    let named = |ce: &CE<RcStr>| match ce {
+        CE::Class(c) => Some((kind::CLASS, c.0.to_string())),
+        _ => None,
+    };
+    let is_end = |e: &Entity, end: &str| e.1.strip_prefix("http://www.w3.org/2002/07/owl#") == Some(end);
+    let first_two = |classes: Vec<Entity>| {
+        let mut classes = classes.into_iter();
+        (classes.next(), classes.next())
+    };
+    match entailment {
+        Component::SubClassOf(ax) => (named(&ax.sub), named(&ax.sup).filter(|sup| !is_end(sup, "Nothing"))),
+        Component::DisjointClasses(ax) => {
+            first_two(sorted_set(&ax.0, |a, b| order.ce(a, b)).into_iter().filter_map(named).collect())
+        }
+        Component::EquivalentClasses(ax) => {
+            let classes: Vec<Entity> = sorted_set(&ax.0, |a, b| order.ce(a, b))
+                .into_iter()
+                .filter_map(named)
+                .filter(|c| !is_end(c, "Nothing") && !is_end(c, "Thing"))
+                .collect();
+            let hashes: Vec<i32> = classes.iter().map(entity_hash).collect();
+            // A set made with room for one.
+            let cap = crate::cmd::explain_blackbox::presized_capacity(1, classes.len());
+            first_two(hashset_order(&hashes, cap).into_iter().map(|i| classes[i].clone()).collect())
+        }
+        Component::SubObjectPropertyOf(ax) => {
+            let named = |ope: &OPE<RcStr>| match ope {
+                OPE::ObjectProperty(p) => Some((kind::OBJECT_PROPERTY, p.0.to_string())),
+                OPE::InverseObjectProperty(_) => None,
+            };
+            let SOPE::ObjectPropertyExpression(sub) = &ax.sub else { return (None, None) };
+            (named(sub), named(&ax.sup))
+        }
+        Component::ClassAssertion(ax) => match (&ax.i, named(&ax.ce)) {
+            (Individual::Named(i), Some(class)) => (Some((kind::NAMED_INDIVIDUAL, i.0.to_string())), Some(class)),
+            _ => (None, None),
+        },
+        _ => (None, None),
+    }
+}
+
 fn render_explanation(r: &Renderer, ex: &Explained) -> String {
     let sequence = justification_order(&ex.axioms, r.order);
     let axioms: Vec<&Ax> = sequence.iter().map(|&i| &ex.axioms[i]).collect();
-    let b = horned_owl::model::Build::new();
-    let entailment = Component::SubClassOf(horned_owl::model::SubClassOf {
-        sub: CE::Class(b.class(ex.sub.as_str())),
-        sup: CE::Class(b.class(ex.sup.as_str())),
-    });
-    let entailed = axioms.iter().position(|ac| ac.component == entailment && ac.ann.is_empty());
+    let entailment = &ex.entailment;
+    let entailed =
+        axioms.iter().position(|ac| ac.ann.is_empty() && r.order.component(&ac.component, entailment).is_eq());
     let mut o = Orderer {
         axioms,
         order: r.order,
@@ -623,8 +662,10 @@ fn render_explanation(r: &Renderer, ex: &Explained) -> String {
         mapped: HashMap::new(),
     };
     o.nodes.push(Node { ax: None, children: Vec::new(), parent: None });
-    let source: Entity = (kind::CLASS, ex.sub.clone());
-    o.insert_children(&source, 0);
+    let (source, target) = ends(entailment, r.order);
+    if let Some(source) = source {
+        o.insert_children(&source, 0);
+    }
     let mut in_tree: HashSet<usize> = HashSet::new();
     for n in &o.nodes {
         if let Some(a) = n.ax {
@@ -632,14 +673,19 @@ fn render_explanation(r: &Renderer, ex: &Explained) -> String {
         }
     }
     // What the walk never reached hangs off the root, in the justification's
-    // order. (Only an entailment with a named superclass has axioms that sort
-    // last among them, and an unsatisfiability has none.)
-    for a in 0..o.axioms.len() {
-        if !in_tree.contains(&a) && o.entailment != Some(a) {
-            o.add_child(0, a);
-        }
+    // order, with the axioms of the class the entailment ends at last.
+    let of_target: Vec<usize> = target.map(|t| entity_axioms(&o.axioms, &t, r.order)).unwrap_or_default();
+    let mut rest: Vec<usize> =
+        (0..o.axioms.len()).filter(|a| !in_tree.contains(a) && o.entailment != Some(*a)).collect();
+    java_sort(&mut rest, &|a, b| match (of_target.contains(a), of_target.contains(b)) {
+        (true, _) => 1,
+        (false, true) => -1,
+        (false, false) => 0,
+    });
+    for a in rest {
+        o.add_child(0, a);
     }
-    let entailment = r.axiom(&entailment);
+    let entailment = r.axiom(entailment);
     let mut out = String::new();
     render_tree(r, &o, &entailment, 0, 0, &mut out);
     out
@@ -650,23 +696,18 @@ fn render_explanation(r: &Renderer, ex: &Explained) -> String {
 pub(crate) fn report(
     explained: &[Explained],
     labels: &HashMap<String, String>,
-    prov: &Provenance,
+    sources: &[Source],
     order: NaturalOrder,
 ) -> String {
-    let r = Renderer { labels, order, dialect: Dialect::Explain, links: true };
+    let r = Renderer { labels, order, dialect: Dialect::Explain, entities: Entities::MarkdownLinks };
     if explained.is_empty() {
         return "No explanations found.".to_string();
     }
     // The set of explanations, keyed by entailment plus justification.
-    let b = horned_owl::model::Build::new();
     let hashes: Vec<i32> = explained
         .iter()
         .map(|e| {
-            let ent = Component::SubClassOf(horned_owl::model::SubClassOf {
-                sub: CE::Class(b.class(e.sub.as_str())),
-                sup: CE::Class(b.class(e.sup.as_str())),
-            });
-            e.axioms.iter().fold(axiom_hash(&ent, &Default::default(), order).unwrap_or(0), |acc, ac| {
+            e.axioms.iter().fold(axiom_hash(&e.entailment, &Default::default(), order).unwrap_or(0), |acc, ac| {
                 acc.wrapping_add(ax_hash(ac, order))
             })
         })
@@ -691,32 +732,53 @@ pub(crate) fn report(
     let mut levels: Vec<usize> = counts.iter().map(|(_, n)| *n).collect();
     levels.sort_unstable_by(|a, b| b.cmp(a));
     levels.dedup();
-    let ontology_of = |ac: &Ax| -> (String, String) {
-        let iri = if prov.imported.contains(ac) { prov.import.clone() } else { prov.root.clone() };
-        match iri {
-            Some(i) => (crate::owlapi_hash::iri_short_form(&i), i),
-            None => ("O1".to_string(), "unknown.iri".to_string()),
+    // Each ontology is called by the short form of its IRI, one without an IRI `O1`.
+    let mut sources: Vec<&Source> = sources.iter().collect();
+    sources.sort_by_key(|o| crate::model::identity_key(o.iri.as_deref(), o.version.as_deref()));
+    let called = |o: &Source| o.iri.as_deref().map_or_else(|| "O1".to_string(), crate::owlapi_hash::iri_short_form);
+    let id_hash = |o: &Source| crate::owlapi_hash::ontology_id_hash(o.iri.as_deref(), o.version.as_deref());
+    let stating = |ac: &Ax| -> Vec<&Source> {
+        let of: Vec<&Source> = sources.iter().copied().filter(|o| o.states.contains(ac)).collect();
+        let ids: Vec<i32> = of.iter().map(|o| id_hash(o)).collect();
+        hashset_order(&ids, grown_capacity(ids.len())).into_iter().map(|i| of[i]).collect()
+    };
+    let names = |ac: &Ax| -> String {
+        let mut names: Vec<String> = Vec::new();
+        for name in stating(ac).into_iter().map(called) {
+            if !names.contains(&name) {
+                names.push(name);
+            }
         }
+        let hashes: Vec<i32> = names.iter().map(|n| crate::owlapi_hash::java_string_hash(n)).collect();
+        let order = hashset_order(&hashes, grown_capacity(names.len()));
+        order.into_iter().map(|i| names[i].as_str()).collect::<Vec<_>>().join(",")
     };
     out.push_str("\n\n# Axiom Impact \n");
-    let mut used: Vec<(String, String)> = Vec::new();
     for level in levels {
         let mut group: Vec<&Ax> = counts.iter().filter(|(_, n)| *n == level).map(|(a, _)| a).collect();
         group.sort_by(|a, b| r.order.component(&a.component, &b.component));
         out.push_str(&format!("## Axioms used {level} times\n"));
         for ac in group {
-            let (abbrev, iri) = ontology_of(ac);
-            if !used.iter().any(|(_, i)| *i == iri) {
-                used.push((abbrev.clone(), iri));
-            }
-            out.push_str(&format!("- {} [{}]\n", r.axiom(&ac.component), abbrev));
+            out.push_str(&format!("- {} [{}]\n", r.axiom(&ac.component), names(ac)));
         }
         out.push('\n');
     }
     out.push_str("\n\n# Ontologies used: \n");
-    let ids: Vec<i32> = used.iter().map(|(_, i)| crate::owlapi_hash::ontology_id_hash(Some(i), None)).collect();
-    for k in crate::owlapi_hash::ontology_set_order(&ids) {
-        out.push_str(&format!("- {} ({})\n", used[k].0, used[k].1));
+    // They are listed as a hash map of their identities holds them, which is given
+    // them axiom by axiom, the axioms in the order a hash map holds those.
+    let hashes: Vec<i32> = counts.iter().map(|(ac, _)| ax_hash(ac, order)).collect();
+    let mut used: Vec<&Source> = Vec::new();
+    for i in hashset_order(&hashes, grown_capacity(counts.len())) {
+        for o in stating(&counts[i].0) {
+            if !used.iter().any(|u| std::ptr::eq(*u, o)) {
+                used.push(o);
+            }
+        }
+    }
+    let ids: Vec<i32> = used.iter().map(|o| id_hash(o)).collect();
+    for i in hashset_order(&ids, grown_capacity(ids.len())) {
+        let o = used[i];
+        out.push_str(&format!("- {} ({})\n", called(o), o.iri.as_deref().unwrap_or("unknown.iri")));
     }
     out
 }

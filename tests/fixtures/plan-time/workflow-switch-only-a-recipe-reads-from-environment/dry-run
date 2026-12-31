@@ -1,0 +1,2 @@
+exit 0
+if [ true = true ]; then echo "patterns" > out.txt; else echo "none" > out.txt; fi

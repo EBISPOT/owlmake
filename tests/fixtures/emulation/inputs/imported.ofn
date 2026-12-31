@@ -1,0 +1,7 @@
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://purl.obolibrary.org/obo/ex/imported.owl>
+Declaration(Class(obo:IM_0000001))
+Declaration(Class(obo:IM_0000002))
+AnnotationAssertion(rdfs:label obo:IM_0000001 "imported term")
+)

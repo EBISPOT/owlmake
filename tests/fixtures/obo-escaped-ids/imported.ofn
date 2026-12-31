@@ -1,0 +1,4 @@
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Ontology(<http://e.org/imp{9}.owl>
+Declaration(Class(<http://e.org/i>))
+)

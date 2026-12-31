@@ -1,0 +1,6 @@
+PREFIX : <http://example.org/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?s ?l WHERE {
+  { SELECT ?l { VALUES ?l { "colour"@en-GB "couleur"@FR "a name that is longer than sixteen letters"@EN-GB } } }
+  { SELECT ?s ?l { ?s rdfs:label ?l } }
+} ORDER BY ?s ?l

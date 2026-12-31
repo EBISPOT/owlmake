@@ -1,0 +1,11 @@
+Prefix(e:=<http://e.org/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://e.org/properties>
+Declaration(DataProperty(e:d))
+Declaration(Datatype(e:dt))
+Declaration(ObjectProperty(e:p))
+Declaration(Class(e:Organ))
+AnnotationAssertion(rdfs:label e:d "d")
+AnnotationAssertion(rdfs:label e:p "part of")
+AnnotationAssertion(rdfs:label e:Organ "organ")
+)

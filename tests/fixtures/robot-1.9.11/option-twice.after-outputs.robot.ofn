@@ -1,0 +1,56 @@
+Prefix(:=<http://a.org/1#>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://a.org/1>
+Annotation(rdfs:comment "ont")
+
+Declaration(Class(<http://example.org/x#A>))
+Declaration(Class(<http://example.org/x#B>))
+Declaration(Class(<http://example.org/x#C>))
+Declaration(Class(<http://example.org/x#W>))
+Declaration(ObjectProperty(<http://example.org/x#p>))
+Declaration(NamedIndividual(<http://example.org/x#i>))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/x#A> (a)
+
+AnnotationAssertion(rdfs:label <http://example.org/x#A> "a")
+
+# Class: <http://example.org/x#B> (b)
+
+AnnotationAssertion(rdfs:label <http://example.org/x#B> "b")
+EquivalentClasses(<http://example.org/x#B> ObjectIntersectionOf(<http://example.org/x#A> ObjectSomeValuesFrom(<http://example.org/x#p> <http://example.org/x#A>)))
+SubClassOf(<http://example.org/x#B> <http://example.org/x#A>)
+
+# Class: <http://example.org/x#C> (<http://example.org/x#C>)
+
+SubClassOf(<http://example.org/x#C> <http://example.org/x#A>)
+SubClassOf(<http://example.org/x#C> <http://example.org/x#B>)
+
+# Class: <http://example.org/x#W> (w)
+
+AnnotationAssertion(rdfs:label <http://example.org/x#W> "w")
+SubClassOf(<http://example.org/x#W> <http://example.org/x#C>)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://example.org/x#i> (<http://example.org/x#i>)
+
+ClassAssertion(<http://example.org/x#C> <http://example.org/x#i>)
+
+
+)

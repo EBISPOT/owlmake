@@ -1,0 +1,2 @@
+FAST=true ; SIZE=two :: exit 0 :: 
+FAST=true ; KIND=small :: exit 0 :: 

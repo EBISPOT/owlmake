@@ -1,0 +1,2 @@
+BESIDE=data/b.tsv :: BESIDE
+CUT=data/a.tsv :: CUT

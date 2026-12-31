@@ -1,0 +1,9 @@
+[01:55:54] make: building from the plan file /home/user/m/om3/owlmake.yaml (no ODK layout found)
+[01:55:54] make: running target `clean`
+[01:55:54] make: running target `mirror/chebi.owl.gz`
+[01:57:10] make: [FAIL] chebi_slim.owl: running target `mirror/chebi.owl.gz`: building mirror/chebi.owl.gz: fetching http://purl.obolibrary.org/obo/chebi.owl.gz: HTTP GET http://purl.obolibrary.org/obo/chebi.owl.gz: reading the answer: response body closed before all bytes were read
+[01:57:10] [FAIL] chebi_slim.owl: `chebi_slim.owl` failed earlier in this run
+[01:57:10] ─────────────────────────────────────────────
+[01:57:10] make: [FAIL] chebi_slim.obo: `chebi_slim.obo`: 1 of 1 check(s) failed: chebi_slim.owl
+Error: 2 target(s) failed: chebi_slim.owl, chebi_slim.obo
+TM rc=1 wall=75.8s maxrss=53MB user=0.0s

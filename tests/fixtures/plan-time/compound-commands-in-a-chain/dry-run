@@ -1,0 +1,11 @@
+exit 0
+echo "# QC" > out.txt &&\
+for file in q/*.sparql ; do \
+	echo "### " $(basename ${file}) >> out.txt ; \
+	cat ${file} >> out.txt ; \
+done &&\
+echo "end" >> out.txt
+echo "## if" >> out.txt && if [ -s q/b.sparql ] ; then echo "b: some" >> out.txt ; else echo "b: none" >> out.txt ; fi && echo "after if" >> out.txt
+echo "## case" >> out.txt && case "out.txt" in *.txt) echo "text" >> out.txt ;; *) echo "other" >> out.txt ;; esac && echo "after case" >> out.txt
+echo "## nested" >> out.txt && for a in 1 2 ; do for b in x y ; do echo "$a$b" >> out.txt ; done ; done && echo "after nested" >> out.txt
+echo "## while" >> out.txt && while [ ! -f q/a.sparql ] ; do echo "never" >> out.txt ; done && echo "after while" >> out.txt

@@ -1,0 +1,8 @@
+--reasoner
+elk
+--catalog-xml
+catalog-v001.xml
+tiny-edit.owl
+--no-subsets
+--simple
+--asserted

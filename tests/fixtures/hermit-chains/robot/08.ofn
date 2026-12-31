@@ -1,0 +1,229 @@
+Prefix(:=<http://x/o.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x/o.owl>
+
+Declaration(Class(<http://x/c#A>))
+Declaration(Class(<http://x/c#B>))
+Declaration(Class(<http://x/c#C>))
+Declaration(Class(<http://x/c#D>))
+Declaration(Class(<http://x/c#Def0>))
+Declaration(Class(<http://x/c#Def1>))
+Declaration(Class(<http://x/c#Def2>))
+Declaration(Class(<http://x/c#Dom>))
+Declaration(Class(<http://x/c#E>))
+Declaration(Class(<http://x/c#F>))
+Declaration(Class(<http://x/c#G>))
+Declaration(Class(<http://x/c#H>))
+Declaration(Class(<http://x/c#I>))
+Declaration(Class(<http://x/c#Ran>))
+Declaration(Class(<http://x/c#Val>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/BFO_0000036>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/BFO_0000039>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/BFO_0000061>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/RO_0002058>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/RO_0002241>))
+Declaration(ObjectProperty(<http://x/causes>))
+Declaration(ObjectProperty(<http://x/disease_location>))
+Declaration(ObjectProperty(<http://x/overlaps>))
+Declaration(NamedIndividual(<http://x/c#i0>))
+Declaration(NamedIndividual(<http://x/c#i1>))
+Declaration(NamedIndividual(<http://x/c#i2>))
+Declaration(NamedIndividual(<http://x/c#i3>))
+Declaration(NamedIndividual(<http://x/c#i4>))
+Declaration(NamedIndividual(<http://x/c#i5>))
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://purl.obolibrary.org/obo/BFO_0000061> (<http://purl.obolibrary.org/obo/BFO_0000061>)
+
+EquivalentObjectProperties(<http://purl.obolibrary.org/obo/BFO_0000061> <http://x/disease_location>)
+InverseObjectProperties(<http://purl.obolibrary.org/obo/BFO_0000061> <http://x/disease_location>)
+ObjectPropertyRange(<http://purl.obolibrary.org/obo/BFO_0000061> <http://x/c#Ran>)
+
+# Object Property: <http://purl.obolibrary.org/obo/RO_0002058> (<http://purl.obolibrary.org/obo/RO_0002058>)
+
+InverseObjectProperties(<http://purl.obolibrary.org/obo/RO_0002058> <http://purl.obolibrary.org/obo/RO_0002241>)
+
+# Object Property: <http://x/causes> (<http://x/causes>)
+
+SubObjectPropertyOf(<http://x/causes> <http://purl.obolibrary.org/obo/RO_0002058>)
+
+# Object Property: <http://x/disease_location> (<http://x/disease_location>)
+
+ObjectPropertyDomain(<http://x/disease_location> <http://x/c#Dom>)
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://x/c#A> (<http://x/c#A>)
+
+SubClassOf(<http://x/c#A> owl:Thing)
+SubClassOf(<http://x/c#A> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/BFO_0000036> <http://x/c#B>))
+
+# Class: <http://x/c#B> (<http://x/c#B>)
+
+SubClassOf(<http://x/c#B> <http://x/c#Dom>)
+SubClassOf(<http://x/c#B> <http://x/c#Ran>)
+SubClassOf(<http://x/c#B> ObjectSomeValuesFrom(<http://x/overlaps> <http://x/c#F>))
+
+# Class: <http://x/c#C> (<http://x/c#C>)
+
+SubClassOf(<http://x/c#C> <http://x/c#Def1>)
+SubClassOf(<http://x/c#C> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/RO_0002058> <http://x/c#G>))
+SubClassOf(<http://x/c#C> ObjectSomeValuesFrom(ObjectInverseOf(<http://purl.obolibrary.org/obo/RO_0002058>) <http://x/c#I>))
+
+# Class: <http://x/c#D> (<http://x/c#D>)
+
+SubClassOf(<http://x/c#D> owl:Thing)
+SubClassOf(<http://x/c#D> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/BFO_0000036> <http://x/c#F>))
+
+# Class: <http://x/c#Def0> (<http://x/c#Def0>)
+
+EquivalentClasses(<http://x/c#Def0> ObjectSomeValuesFrom(ObjectInverseOf(<http://x/causes>) <http://x/c#H>))
+SubClassOf(<http://x/c#Def0> owl:Thing)
+
+# Class: <http://x/c#Def1> (<http://x/c#Def1>)
+
+EquivalentClasses(<http://x/c#Def1> ObjectSomeValuesFrom(ObjectInverseOf(<http://purl.obolibrary.org/obo/RO_0002241>) <http://x/c#G>))
+SubClassOf(<http://x/c#Def1> owl:Thing)
+
+# Class: <http://x/c#Def2> (<http://x/c#Def2>)
+
+EquivalentClasses(<http://x/c#Def2> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/RO_0002058> <http://x/c#A>))
+SubClassOf(<http://x/c#Def2> owl:Thing)
+
+# Class: <http://x/c#Dom> (<http://x/c#Dom>)
+
+SubClassOf(<http://x/c#Dom> owl:Thing)
+
+# Class: <http://x/c#E> (<http://x/c#E>)
+
+SubClassOf(<http://x/c#E> <http://x/c#Dom>)
+SubClassOf(<http://x/c#E> <http://x/c#Ran>)
+SubClassOf(<http://x/c#E> ObjectSomeValuesFrom(<http://x/overlaps> <http://x/c#I>))
+
+# Class: <http://x/c#F> (<http://x/c#F>)
+
+SubClassOf(<http://x/c#F> owl:Thing)
+SubClassOf(<http://x/c#F> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/BFO_0000036> <http://x/c#I>))
+
+# Class: <http://x/c#G> (<http://x/c#G>)
+
+SubClassOf(<http://x/c#G> owl:Thing)
+SubClassOf(<http://x/c#G> ObjectSomeValuesFrom(<http://x/causes> <http://x/c#H>))
+
+# Class: <http://x/c#H> (<http://x/c#H>)
+
+SubClassOf(<http://x/c#H> <http://x/c#Dom>)
+SubClassOf(<http://x/c#H> <http://x/c#Ran>)
+SubClassOf(<http://x/c#H> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/BFO_0000036> <http://x/c#I>))
+SubClassOf(<http://x/c#H> ObjectSomeValuesFrom(<http://x/overlaps> <http://x/c#I>))
+
+# Class: <http://x/c#I> (<http://x/c#I>)
+
+SubClassOf(<http://x/c#I> owl:Thing)
+
+# Class: <http://x/c#Ran> (<http://x/c#Ran>)
+
+SubClassOf(<http://x/c#Ran> owl:Thing)
+
+# Class: <http://x/c#Val> (<http://x/c#Val>)
+
+EquivalentClasses(<http://x/c#Val> ObjectHasValue(<http://x/causes> <http://x/c#i0>))
+SubClassOf(<http://x/c#Val> owl:Thing)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://x/c#i0> (<http://x/c#i0>)
+
+ClassAssertion(<http://x/c#Def1> <http://x/c#i0>)
+ClassAssertion(<http://x/c#Dom> <http://x/c#i0>)
+ClassAssertion(<http://x/c#F> <http://x/c#i0>)
+ClassAssertion(<http://x/c#Ran> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000061> <http://x/c#i0> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000061> <http://x/c#i0> <http://x/c#i3>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/RO_0002058> <http://x/c#i0> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/RO_0002241> <http://x/c#i0> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/RO_0002241> <http://x/c#i0> <http://x/c#i5>)
+ObjectPropertyAssertion(<http://x/disease_location> <http://x/c#i0> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://x/disease_location> <http://x/c#i0> <http://x/c#i3>)
+ObjectPropertyAssertion(<http://x/overlaps> <http://x/c#i0> <http://x/c#i3>)
+
+# Individual: <http://x/c#i1> (<http://x/c#i1>)
+
+ClassAssertion(<http://x/c#E> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000061> <http://x/c#i1> <http://x/c#i3>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000061> <http://x/c#i1> <http://x/c#i4>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000061> <http://x/c#i1> <http://x/c#i5>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/RO_0002058> <http://x/c#i1> <http://x/c#i4>)
+ObjectPropertyAssertion(<http://x/disease_location> <http://x/c#i1> <http://x/c#i3>)
+ObjectPropertyAssertion(<http://x/disease_location> <http://x/c#i1> <http://x/c#i4>)
+ObjectPropertyAssertion(<http://x/disease_location> <http://x/c#i1> <http://x/c#i5>)
+
+# Individual: <http://x/c#i2> (<http://x/c#i2>)
+
+ClassAssertion(<http://x/c#Dom> <http://x/c#i2>)
+ClassAssertion(<http://x/c#G> <http://x/c#i2>)
+ClassAssertion(<http://x/c#Ran> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000061> <http://x/c#i2> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/RO_0002058> <http://x/c#i2> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/RO_0002241> <http://x/c#i2> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/RO_0002241> <http://x/c#i2> <http://x/c#i5>)
+ObjectPropertyAssertion(<http://x/disease_location> <http://x/c#i2> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://x/overlaps> <http://x/c#i2> <http://x/c#i0>)
+
+# Individual: <http://x/c#i3> (<http://x/c#i3>)
+
+ClassAssertion(<http://x/c#A> <http://x/c#i3>)
+ClassAssertion(<http://x/c#Dom> <http://x/c#i3>)
+ClassAssertion(<http://x/c#Ran> <http://x/c#i3>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000061> <http://x/c#i3> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000061> <http://x/c#i3> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/RO_0002241> <http://x/c#i3> <http://x/c#i5>)
+ObjectPropertyAssertion(<http://x/disease_location> <http://x/c#i3> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://x/disease_location> <http://x/c#i3> <http://x/c#i1>)
+
+# Individual: <http://x/c#i4> (<http://x/c#i4>)
+
+ClassAssertion(<http://x/c#D> <http://x/c#i4>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000039> <http://x/c#i4> <http://x/c#i3>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000061> <http://x/c#i4> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/RO_0002058> <http://x/c#i4> <http://x/c#i5>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/RO_0002241> <http://x/c#i4> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://x/causes> <http://x/c#i4> <http://x/c#i5>)
+ObjectPropertyAssertion(<http://x/disease_location> <http://x/c#i4> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://x/overlaps> <http://x/c#i4> <http://x/c#i1>)
+
+# Individual: <http://x/c#i5> (<http://x/c#i5>)
+
+ClassAssertion(<http://x/c#D> <http://x/c#i5>)
+ClassAssertion(<http://x/c#Def1> <http://x/c#i5>)
+ClassAssertion(<http://x/c#Def2> <http://x/c#i5>)
+ClassAssertion(<http://x/c#Dom> <http://x/c#i5>)
+ClassAssertion(<http://x/c#Ran> <http://x/c#i5>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000061> <http://x/c#i5> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/RO_0002058> <http://x/c#i5> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/RO_0002058> <http://x/c#i5> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/RO_0002058> <http://x/c#i5> <http://x/c#i3>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/RO_0002241> <http://x/c#i5> <http://x/c#i4>)
+ObjectPropertyAssertion(<http://x/causes> <http://x/c#i5> <http://x/c#i3>)
+ObjectPropertyAssertion(<http://x/disease_location> <http://x/c#i5> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://x/overlaps> <http://x/c#i5> <http://x/c#i1>)
+
+
+SubObjectPropertyOf(ObjectInverseOf(<http://x/overlaps>) <http://x/disease_location>)
+SubObjectPropertyOf(ObjectPropertyChain(<http://purl.obolibrary.org/obo/BFO_0000039> <http://x/overlaps>) <http://x/overlaps>)
+SubObjectPropertyOf(ObjectPropertyChain(<http://x/causes> <http://x/overlaps>) <http://x/overlaps>)
+)

@@ -1,0 +1,11 @@
+http://example.org/A
+http://example.org/B
+http://example.org/p
+http://example.org/both
+http://example.org/typed
+http://example.org/restricted
+http://example.org/same
+http://example.org/thing
+http://example.org/linked
+http://example.org/target
+http://example.org/plain

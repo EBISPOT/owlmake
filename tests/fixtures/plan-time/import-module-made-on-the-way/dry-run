@@ -1,0 +1,59 @@
+exit 0
+make a-count.txt named.txt
+cat terms/a.txt > imports/a_terms.txt
+echo made imports/a_terms.txt >> runs.txt
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+cat imports/a_import.owl > a-classes.txt
+echo made a-classes.txt >> runs.txt
+wc -l < a-classes.txt > a-count.txt
+echo made a-count.txt >> runs.txt
+cat terms/b.txt > imports/b_terms.txt
+echo made imports/b_terms.txt >> runs.txt
+cat mirror/b.owl > imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
+cat imports/b_import.owl > named.txt
+echo made named.txt >> runs.txt
+rm a-classes.txt imports/a_import.owl imports/b_terms.txt imports/a_terms.txt
+ls imports > out.txt
+make a-count.txt named.txt
+cat terms/a.txt > imports/a_terms.txt
+echo made imports/a_terms.txt >> runs.txt
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+cat imports/a_import.owl > a-classes.txt
+echo made a-classes.txt >> runs.txt
+wc -l < a-classes.txt > a-count.txt
+echo made a-count.txt >> runs.txt
+cat terms/b.txt > imports/b_terms.txt
+echo made imports/b_terms.txt >> runs.txt
+cat mirror/b.owl > imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
+cat imports/b_import.owl > named.txt
+echo made named.txt >> runs.txt
+rm a-classes.txt imports/a_import.owl imports/b_terms.txt imports/a_terms.txt
+echo http://e.org/b/2 >> terms/b.txt
+touch -d '1 minute' terms/b.txt
+make a-count.txt named.txt
+cat terms/a.txt > imports/a_terms.txt
+echo made imports/a_terms.txt >> runs.txt
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+cat imports/a_import.owl > a-classes.txt
+echo made a-classes.txt >> runs.txt
+wc -l < a-classes.txt > a-count.txt
+echo made a-count.txt >> runs.txt
+cat terms/b.txt > imports/b_terms.txt
+echo made imports/b_terms.txt >> runs.txt
+cat mirror/b.owl > imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
+cat imports/b_import.owl > named.txt
+echo made named.txt >> runs.txt
+rm a-classes.txt imports/a_import.owl imports/b_terms.txt imports/a_terms.txt
+make imports/a_import.owl
+cat terms/a.txt > imports/a_terms.txt
+echo made imports/a_terms.txt >> runs.txt
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+rm imports/a_terms.txt
+ls imports >> out.txt

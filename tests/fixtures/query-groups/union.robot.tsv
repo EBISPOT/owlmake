@@ -1,0 +1,61 @@
+?c	?value	?n
+<http://example.org/B>	"category 14"	1
+<http://example.org/X21>	"category 0"	1
+<http://example.org/X08>	"category 13"	1
+<http://example.org/X13>	"category 0"	1
+<http://example.org/X05>	"category 12"	1
+<http://example.org/X13>	<http://example.org/X06>	1
+<http://example.org/X17>	"category 8"	1
+<http://example.org/X15>	"category 6"	1
+<http://example.org/X02>	<http://example.org/X01>	1
+<http://example.org/X14>	<http://example.org/X01>	1
+<http://example.org/X01>	"category 4"	1
+<http://example.org/X12>	"category 3"	1
+<http://example.org/X18>	<http://example.org/X01>	1
+<http://example.org/X09>	<http://example.org/X10>	1
+<http://example.org/A>	"category 14"	1
+<http://example.org/X08>	<http://example.org/X23>	1
+<http://example.org/X12>	<http://example.org/X19>	1
+<http://example.org/X19>	<http://example.org/X12>	1
+<http://example.org/X10>	"category 9"	1
+<http://example.org/X00>	<http://example.org/X19>	1
+<http://example.org/X00>	"category 12"	1
+<http://example.org/E>	"category 0"	1
+<http://example.org/X22>	"category 2"	1
+<http://example.org/X20>	"category 16"	1
+<http://example.org/X23>	"category 15"	1
+<http://example.org/A>	<http://example.org/D>	1
+<http://example.org/X06>	"category 2"	1
+<http://example.org/E>	<http://example.org/X10>	1
+<http://example.org/X06>	<http://example.org/X04>	1
+<http://example.org/D>	<http://example.org/X11>	1
+<http://example.org/X07>	"category 5"	1
+<http://example.org/X21>	<http://example.org/X23>	1
+<http://example.org/X05>	<http://example.org/X23>	1
+<http://example.org/X16>	<http://example.org/C>	1
+<http://example.org/X15>	<http://example.org/D>	1
+<http://example.org/X22>	<http://example.org/X08>	1
+<http://example.org/X16>	"category 15"	1
+<http://example.org/X09>	"category 10"	1
+<http://example.org/X03>	"category 12"	1
+<http://example.org/C>	<http://example.org/X11>	1
+<http://example.org/X11>	<http://example.org/C>	1
+<http://example.org/X10>	<http://example.org/X23>	1
+<http://example.org/X19>	"category 8"	1
+<http://example.org/X04>	<http://example.org/X21>	1
+<http://example.org/X24>	<http://example.org/X21>	1
+<http://example.org/X07>	<http://example.org/C>	1
+<http://example.org/X20>	<http://example.org/X09>	1
+<http://example.org/B>	<http://example.org/X14>	1
+<http://example.org/X11>	"category 13"	1
+<http://example.org/C>	"category 16"	1
+<http://example.org/X24>	"category 14"	1
+<http://example.org/X04>	"category 2"	1
+<http://example.org/X03>	<http://example.org/X07>	1
+<http://example.org/X14>	"category 4"	1
+<http://example.org/X18>	"category 8"	1
+<http://example.org/X02>	"category 4"	1
+<http://example.org/X01>	<http://example.org/X01>	1
+<http://example.org/X23>	<http://example.org/X23>	1
+<http://example.org/D>	"category 9"	1
+<http://example.org/X17>	<http://example.org/X01>	1

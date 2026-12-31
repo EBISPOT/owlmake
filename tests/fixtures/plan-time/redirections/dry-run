@@ -1,0 +1,44 @@
+exit 0
+ls nosuch > merged.txt 2>&1 || true
+grep b in.txt >> merged.txt 2>&1 || true
+echo note >&2
+echo note 1>&2
+echo hi > note.txt
+echo hi > quiet.txt 2>/dev/null
+echo hi 2>/dev/null > quiet-first.txt
+echo hi >glued.txt
+echo hi>glued-to-word.txt
+echo hi 1> numbered.txt
+echo hi 1>numbered-glued.txt
+> leading.txt echo hi
+echo hi > merged-echo.txt 2>&1
+echo hi 2>&1 > merged-first.txt
+echo hi >| clobber.txt
+echo one > appended.txt
+echo two >> appended.txt 2>/dev/null
+echo three 1>>appended.txt
+echo ">" x "2>/dev/null" '<' > quoted.txt
+echo a2>digits-in-word.txt
+echo hi > error-log.txt 2> error-log.err
+echo hi &> background.txt
+sort < in.txt > sorted.txt 2>&1
+sort < in.txt > sorted-plain.txt
+sort in.txt > sorted-quiet.txt 2>/dev/null
+sort in.txt >sorted-glued.txt
+sort -o sorted-output.txt < in.txt
+cat in.txt > cat-quiet.txt 2>/dev/null
+cat < in.txt > cat-stdin.txt
+cat in.txt >cat-glued.txt
+head -n 1 in.txt >head-glued.txt
+uniq in.txt 1> uniq-numbered.txt
+tail -n 1 < in.txt > tail-stdin.txt
+cp in.txt copied.txt 2>/dev/null
+echo moved > moved.tmp
+mv moved.tmp moved.txt 2>/dev/null
+touch touched.txt 2>/dev/null
+mkdir -p made 2>/dev/null
+echo made > made/inside.txt
+cp made/inside.txt made.txt
+echo gone > removed.tmp
+rm -f removed.tmp 2>/dev/null
+ls removed.tmp > removed.txt 2>&1 || true

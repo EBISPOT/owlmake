@@ -1,0 +1,5 @@
+NEVER=given
+X=true
+env SECRET=found
+env MODE=found
+env SHOWN=found

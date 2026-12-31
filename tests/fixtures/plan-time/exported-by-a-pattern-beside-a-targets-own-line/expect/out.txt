@@ -1,0 +1,4 @@
+a.one [own][pattern]
+b.two [own][own]
+c.three [own][own]
+d.one [pattern][pattern]

@@ -1,0 +1,27 @@
+odk:import -i importing.ofn --exclusive true --add http://purl.obolibrary.org/obo/ex/second.owl convert -f ofn -o out.ofn
+odk:import -i importing.ofn --exclusive true --add http://purl.obolibrary.org/obo/ex/nowhere.owl convert -f ofn -o out.ofn
+odk:import -i importing.ofn --add http://purl.obolibrary.org/obo/ex/imported.owl merge -o out.ofn
+odk:import -i importing.ofn --remove http://purl.obolibrary.org/obo/ex/imported.owl merge -o out.ofn
+odk:import -i importing.ofn --remove http://purl.obolibrary.org/obo/ex/imported.owl annotate --annotation rdfs:comment again -o out.ofn
+odk:import -i importing.ofn --add http://purl.obolibrary.org/obo/ex/nowhere.owl annotate --annotation rdfs:comment again -o out.ofn
+odk:import -i importing.ofn --add http://purl.obolibrary.org/obo/ex/second.owl merge -o out.ofn
+kgcl:apply -i terms.obo --add-prefixes context.json --kgcl-file obo.kgcl --no-reject-file convert --format obo --check false -o out.obo
+kgcl:apply -i terms.ofn -K changes.kgcl -o first.ofn annotate --annotation rdfs:comment again -o out.ofn
+kgcl:apply -i terms.ofn -k "obsolete EX:0000003 with replacement EX:0000004" reason --reasoner ELK -o out.ofn
+merge -i importing.ofn kgcl:apply -k "obsolete 'imported child'" -o out.ofn
+merge -i importing.ofn odk:obsolete-replace --obsolete obo:IM_0000002 --replacement obo:IM_0000001 -o out.ofn
+kgcl:store -i terms.ofn -Y dated.yaml kgcl:extract --apply -K extracted.kgcl -o out.ofn
+kgcl:store -i terms.ofn -Y dated-obsoletions.yaml kgcl:extract --apply -o out.ofn
+odk:check -i terms.ofn --checks deprecated-references odk:import --add http://purl.obolibrary.org/obo/ex/second.owl -o out.ofn
+kgcl:apply --create -k "create class <http://example.org/liver> 'liver'" merge -i second.ofn -o out.ofn
+kgcl:apply -i nested.owl --prefix 'EX: http://purl.obolibrary.org/obo/EX_' -k "obsolete EX:0000002 with replacement EX:0000001" -o out.owl
+kgcl:apply -i nested.owl --prefix 'EX: http://purl.obolibrary.org/obo/EX_' -k "obsolete EX:0000003" -o out.owl
+kgcl:apply -i nested.owl --prefix 'EX: http://purl.obolibrary.org/obo/EX_' -k "move EX:0000003 from EX:0000002 to EX:0000001" -o out.owl
+kgcl:apply -i nested.owl --prefix 'EX: http://purl.obolibrary.org/obo/EX_' -k "rename EX:0000003 from 'three' to 'drei'@de" -k "create edge EX:0000003 EX:part_of EX:0000001" -o out.owl
+odk:obsolete-replace -i nested.owl --obsolete obo:EX_0000002 --replacement obo:EX_0000001 -o out.owl
+odk:obsolete-replace -i nested.owl --obsolete obo:EX_0000001 --replacement obo:EX_0000003 convert -f ttl -o out.ttl
+odk:obsolete-replace -i nested.owl --obsolete obo:EX_part_of --replacement obo:EX_part_of -o out.owl
+odk:check -i nested.owl --checks deprecated-references -o out.owl
+odk:import -i nested.owl --add http://purl.obolibrary.org/obo/ex/second.owl -o out.owl
+kgcl:apply -i nested.owl -k "rename 'two' from 'two' to 'zwei'" kgcl:apply -k "rename 'zwei' from 'zwei' to 'deux'" -o out.owl
+annotate -i temporary-importing.ofn --annotation rdfs:comment again kgcl:mint --minted-id-prefix http://purl.obolibrary.org/obo/IM_ --min-id 1 -o out.ofn

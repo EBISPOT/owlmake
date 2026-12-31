@@ -1,0 +1,73 @@
+Prefix(:=<http://example.org/second-kind.owl#>)
+Prefix(e:=<http://e.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/second-kind.owl>
+Import(<http://example.org/second-kind-import.owl>)
+
+Declaration(Class(e:c1))
+Declaration(Class(e:c2))
+Declaration(Class(e:c3))
+Declaration(ObjectProperty(e:b))
+Declaration(ObjectProperty(e:f))
+Declaration(DataProperty(e:a))
+Declaration(DataProperty(e:a1))
+Declaration(DataProperty(e:d1))
+Declaration(NamedIndividual(e:i))
+Declaration(NamedIndividual(e:j))
+############################
+#   Object Properties
+############################
+
+# Object Property: e:a1 (e:a1)
+
+SubObjectPropertyOf(e:a1 e:a)
+
+# Object Property: e:d1 (e:d1)
+
+SubObjectPropertyOf(e:d1 e:d)
+
+# Object Property: e:f (e:f)
+
+SymmetricObjectProperty(e:f)
+
+
+
+
+############################
+#   Classes
+############################
+
+# Class: e:c1 (e:c1)
+
+SubClassOf(e:c1 ObjectMaxCardinality(1 e:a))
+
+# Class: e:c2 (e:c2)
+
+SubClassOf(e:c2 ObjectMaxCardinality(1 e:b))
+
+# Class: e:c3 (e:c3)
+
+SubClassOf(e:c3 ObjectMinCardinality(1 e:d))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: e:i (e:i)
+
+ObjectPropertyAssertion(e:a e:i e:j)
+ObjectPropertyAssertion(e:b e:i e:j)
+ObjectPropertyAssertion(e:d e:i e:j)
+DataPropertyAssertion(e:a e:i "x")
+DataPropertyAssertion(e:b e:i "x")
+DataPropertyAssertion(e:d e:i "x")
+
+
+)

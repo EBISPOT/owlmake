@@ -1,0 +1,6 @@
+exit 0
+echo "sharp" > one.txt
+echo "bitter [$TASTE]" > two.txt
+echo "plain" > three.txt
+echo "[sharp] [bitter] []" > four.txt
+cat one.txt two.txt three.txt four.txt > out.txt

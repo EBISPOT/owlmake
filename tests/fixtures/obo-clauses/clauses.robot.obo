@@ -1,0 +1,42 @@
+format-version: 1.2
+synonymtypedef: st "a type" exact
+synonymtypedef: su "another" EXACT
+synonymtypedef: sv "a third" {seeAlso="z"}
+default-namespace: dn
+ontology: c
+
+[Term]
+id: C:1
+name: one
+namespace: other
+def: "first" [A:1]
+def: "second" [B:1, http://en.wikipedia.org/wiki/1\,2-dimethyl]
+synonym: "s" EXACT [http://e.org/1\,2-y, X:1\,X\:2, Y:3]
+xref: EC:No 216/2009 MOL
+xref: URL: http\://example.org/a\,b {source="q"}
+xref: W:1\,2-x "labelled, too" {source="q"}
+is_a: C:2 {near="w", seeAlso="v"}
+property_value: near C:2 {seeAlso="u"}
+
+[Term]
+id: C:2
+
+[Typedef]
+id: R:1
+name: r one
+name: r_one
+def: "d1" []
+def: "d2" [Z:1]
+holds_over_chain: R:2 R:3 {source="c1"}
+is_a: R:2 {source="i"}
+inverse_of: R:3 {source="v"}
+transitive_over: R:3 {source="t"}
+equivalent_to_chain: R:2 R:3 {source="c2"}
+equivalent_to_chain: R:3 R:2
+
+[Typedef]
+id: R:2
+
+[Typedef]
+id: R:3
+

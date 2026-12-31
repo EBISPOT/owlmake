@@ -1,0 +1,47 @@
+Prefix(:=<http://example.org/merge-mentions/b.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/merge-mentions/b.owl>
+
+Declaration(Class(<http://example.org/A>))
+Declaration(Class(<http://example.org/B>))
+Declaration(NamedIndividual(<http://example.org/i>))
+Declaration(AnnotationProperty(<http://example.org/p>))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/A> (<http://example.org/A>)
+
+AnnotationAssertion(<http://example.org/p> <http://example.org/A> _:genid2147483659)
+
+# Class: <http://example.org/B> (<http://example.org/B>)
+
+AnnotationAssertion(<http://example.org/p> <http://example.org/B> _:genid2147483651)
+AnnotationAssertion(<http://example.org/p> <http://example.org/B> _:genid2147483655)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://example.org/i> (<http://example.org/i>)
+
+ClassAssertion(<http://example.org/A> <http://example.org/i>)
+ClassAssertion(<http://example.org/B> <http://example.org/i>)
+
+
+ClassAssertion(<http://example.org/B> _:genid2147483650)
+ClassAssertion(<http://example.org/B> _:genid2147483654)
+ClassAssertion(<http://example.org/A> _:genid2147483658)
+AnnotationAssertion(rdfs:label _:genid2147483651 "anon in b")
+AnnotationAssertion(rdfs:label _:genid2147483655 "anon in b")
+AnnotationAssertion(rdfs:label _:genid2147483659 "anon in a")
+)

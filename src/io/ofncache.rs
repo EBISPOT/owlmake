@@ -1,26 +1,25 @@
-//! The state an `*.ofn` cache carries about the document it stands in for, held
-//! in a companion file rather than in the document's own bytes.
+//! The state an `*.ofn` file one command of a build hands another carries about
+//! the ontology it stands in for, held in a companion file rather than in the
+//! document's own bytes.
 //!
-//! A functional-syntax cache has to carry things the syntax cannot say: the
-//! xmlns block of the RDF/XML it stands for, which anonymous expressions were
-//! ONE blank node, whether the prefix map was cleared. Writing them into the
-//! document as `#…` lines makes every such file differ from what the reference
-//! writes, and a repo's own declared intermediates are exactly the files that
-//! must not — `tmp/merged-cl-edit.ofn` and `tmp/validate.ofn` are targets a
-//! build compares, not owlmake's scratch.
+//! Such a file has to carry things the syntax cannot say: the xmlns block of the
+//! RDF/XML the ontology was read from, the syntax it was read in, which anonymous
+//! expressions were ONE blank node, whether the prefix map was cleared, of which
+//! datatype its bare strings are.
+//!
+//! Only a file of the run's own has a companion ([`companion_path`]): one in the
+//! directory the run works in, which is removed when the run ends. A file a step
+//! names is a document of the repository's and says what its text says, no more:
+//! a step that reads one reads the same whichever command wrote it, and nothing
+//! is left beside it.
 //!
 //! # What makes a companion honest
 //!
 //! State kept beside a file is a lie the moment something else rewrites the
-//! file. The directory a path sits in cannot tell owlmake that: a repo's `tmp/`
-//! holds both its own declared intermediates and owlmake's caches, and the same
-//! path can be rewritten by a later step in the same build.
-//!
-//! So the companion names the exact bytes it describes. A rewrite by any other
-//! step — ROBOT, a shell redirect, a later owlmake write — changes those bytes
+//! file, and one path is written by a later step of the same build. So the
+//! companion names the exact bytes it describes. A rewrite changes those bytes
 //! and the fingerprint no longer matches, and a companion that does not match is
-//! not consulted. The failure mode is a cache MISS, which is the behaviour the
-//! build had before any of this existed; it is never a stale answer.
+//! not consulted; it is never a stale answer.
 //!
 //! A rewrite that produces byte-identical output leaves the companion valid, and
 //! that is correct rather than lucky: it describes the same document.
@@ -28,10 +27,21 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-/// The `#…` state a cache used to carry inline.
+use crate::model::{DocLabel, ImportSource, Opened, ReadFrom};
+
+/// The state a companion carries.
 #[derive(Default, Debug, Clone)]
 pub struct Markers {
+    /// The syntax of the document the ontology was read from, where that is not
+    /// the functional one this file is in.
+    pub syntax: Option<crate::io::Format>,
     pub prefixes_cleared: bool,
+    /// Nothing is read for what the ontology says it imports
+    /// ([`crate::model::Model::imports_unread`]).
+    pub imports_unread: bool,
+    /// The strings with no datatype are `xsd:string`
+    /// ([`crate::model::Model::plain_literals_typed`]).
+    pub strings_typed: bool,
     pub rdf_prefixes: Vec<(String, String)>,
     pub explicit_prefixes: Vec<(String, String)>,
     pub idspaces: Vec<(String, String)>,
@@ -39,23 +49,48 @@ pub struct Markers {
     pub anonshare: HashMap<String, HashSet<u64>>,
     /// owner IRI → the `(class, property, filler)` keys the RDF scan derived.
     pub sharedowner: HashMap<String, HashSet<String>>,
+    /// entity IRI → its label among the ontology and those it once imported, where
+    /// it imports none of them any more.
+    pub labels: HashMap<String, DocLabel>,
+    /// The documents of the ontology's imports closure, where that outlives its
+    /// imports ([`crate::model::ImportsClosure::outlives_imports`]) and no import
+    /// says what it is of.
+    pub closure: Vec<ImportSource>,
+    /// The axioms of the document that a command made and none stated, each as a line of
+    /// functional syntax, in order ([`crate::model::Model::made_of_one`]).
+    pub made_of_one: Vec<String>,
+    /// The counts of the run, where the document names its unnamed individuals by the
+    /// numbers they have in the run ([`crate::io::hand_on`]).
+    pub counts: Option<crate::io::Counts>,
+    /// How the ontology came to be open.
+    pub opened: Opened,
 }
 
 impl Markers {
     pub fn is_empty(&self) -> bool {
-        !self.prefixes_cleared
+        self.syntax.is_none()
+            && !self.prefixes_cleared
+            && !self.imports_unread
+            && !self.strings_typed
             && self.rdf_prefixes.is_empty()
             && self.explicit_prefixes.is_empty()
             && self.idspaces.is_empty()
             && self.anonshare.is_empty()
             && self.sharedowner.is_empty()
+            && self.labels.is_empty()
+            && self.closure.is_empty()
+            && self.made_of_one.is_empty()
+            && self.counts.is_none()
+            && self.opened == Opened::default()
     }
 }
 
-/// Where a document's companion lives: a hidden directory beside it, so the
-/// repository tree gains no file next to its own intermediates and a comparison
-/// that walks the tree can skip one name.
+/// Where a document's companion lives: a directory beside it. `None` for a
+/// document that is not a file of the run's own, which has none.
 pub fn companion_path(doc: &Path) -> Option<PathBuf> {
+    if !crate::build::is_work_file(doc) {
+        return None;
+    }
     let dir = doc.parent()?;
     let name = doc.file_name()?.to_str()?;
     Some(dir.join(".omcache").join(format!("{name}.omcache")))
@@ -102,8 +137,20 @@ pub fn write(doc_path: &Path, doc: &[u8], m: &Markers) {
     let mut out = String::new();
     out.push_str("#omcache 1\n");
     out.push_str(&format!("#doc {}\n", fingerprint(doc)));
+    if let Some(syntax) = m.syntax {
+        out.push_str(&format!("#syntax {syntax}\n"));
+    }
+    if let Some(crate::io::Counts { nodes, unlabelled, made }) = m.counts {
+        out.push_str(&format!("#counts {nodes} {unlabelled} {made}\n"));
+    }
     if m.prefixes_cleared {
         out.push_str("#prefixes-cleared\n");
+    }
+    if m.imports_unread {
+        out.push_str("#imports-unread\n");
+    }
+    if m.strings_typed {
+        out.push_str("#strings-typed\n");
     }
     for (tag, pairs) in [
         ("#rdfxmlns ", &m.rdf_prefixes),
@@ -145,6 +192,33 @@ pub fn write(doc_path: &Path, doc: &[u8], m: &Markers) {
         }
         out.push_str(&format!("#sharedowner {owner} {}\n", v.join(" ")));
     }
+    let mut labels: Vec<_> = m.labels.iter().collect();
+    labels.sort_by_key(|(iri, _)| *iri);
+    // A literal's text is quoted, and an IRI stands bare.
+    for (iri, label) in labels.into_iter().filter(|(iri, _)| !iri.contains(' ')) {
+        let label = match label {
+            DocLabel::Literal(text) => serde_json::Value::from(text.as_str()).to_string(),
+            DocLabel::Iri(iri) => iri.clone(),
+        };
+        out.push_str(&format!("#label {iri} {label}\n"));
+    }
+    // Whatever reads this runs in a folder of its own.
+    for source in &m.closure {
+        let path = source.path.as_deref().map(|path| std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()));
+        out.push_str(&format!("#closure {}\n", serde_json::json!([source.iri, path])));
+    }
+    for axiom in &m.made_of_one {
+        out.push_str(&format!("#made-of-one {}\n", serde_json::Value::from(axiom.as_str())));
+    }
+    if m.opened != Opened::default() {
+        let Opened { from, unnamed, named, imports_named, read_back } = &m.opened;
+        let (file, iri) = match from {
+            Some(ReadFrom::File(path)) => (Some(std::path::absolute(path).unwrap_or_else(|_| path.clone())), None),
+            Some(ReadFrom::Iri(iri)) => (None, Some(iri)),
+            None => (None, None),
+        };
+        out.push_str(&format!("#opened {}\n", serde_json::json!([file, iri, unnamed, named, imports_named, read_back])));
+    }
     if let Some(dir) = p.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
@@ -168,6 +242,16 @@ pub fn read(doc_path: &Path, doc: &[u8]) -> Option<Markers> {
     for l in text.lines() {
         if l.trim_end() == "#prefixes-cleared" {
             m.prefixes_cleared = true;
+        } else if l.trim_end() == "#imports-unread" {
+            m.imports_unread = true;
+        } else if l.trim_end() == "#strings-typed" {
+            m.strings_typed = true;
+        } else if let Some(r) = l.strip_prefix("#syntax ") {
+            m.syntax = crate::io::Format::from_name(r.trim()).ok();
+        } else if let Some(r) = l.strip_prefix("#counts ") {
+            let mut counts = r.split_whitespace().map(str::parse);
+            let mut count = || counts.next()?.ok();
+            m.counts = Some(crate::io::Counts { nodes: count()?, unlabelled: count()?, made: count()? });
         } else if let Some(r) = l.strip_prefix("#rdfxmlns ") {
             m.rdf_prefixes = dec(r);
         } else if let Some(r) = l.strip_prefix("#explicit-prefixes ") {
@@ -182,6 +266,22 @@ pub fn read(doc_path: &Path, doc: &[u8]) -> Option<Markers> {
                     it.filter_map(|h| u64::from_str_radix(h, 16).ok()).collect(),
                 );
             }
+        } else if let Some((iri, label)) = l.strip_prefix("#label ").and_then(|r| r.split_once(' ')) {
+            let label = match serde_json::from_str(label) {
+                Ok(text) => DocLabel::Literal(text),
+                Err(_) => DocLabel::Iri(label.to_string()),
+            };
+            m.labels.insert(iri.to_string(), label);
+        } else if let Some(r) = l.strip_prefix("#closure ") {
+            let (iri, path) = serde_json::from_str(r).ok()?;
+            m.closure.push(ImportSource { iri, path, direct: false });
+        } else if let Some(r) = l.strip_prefix("#made-of-one ") {
+            m.made_of_one.push(serde_json::from_str(r).ok()?);
+        } else if let Some(r) = l.strip_prefix("#opened ") {
+            type Stated = (Option<PathBuf>, Option<String>, u32, u32, bool, u32);
+            let (file, iri, unnamed, named, imports_named, read_back): Stated = serde_json::from_str(r).ok()?;
+            let from = file.map(ReadFrom::File).or(iri.map(ReadFrom::Iri));
+            m.opened = Opened { from, unnamed, named, imports_named, read_back };
         } else if let Some(r) = l.strip_prefix("#sharedowner ") {
             let mut it = r.split_whitespace();
             if let Some(owner) = it.next() {
@@ -199,22 +299,26 @@ pub fn read(doc_path: &Path, doc: &[u8]) -> Option<Markers> {
 mod tests {
     use super::*;
 
-    /// A scratch directory on the build volume — never the system temp dir,
-    /// which on this machine is a RAM filesystem shared with everything else.
+    /// A working directory of a build: a document has a companion in no other.
     fn scratch(tag: &str) -> PathBuf {
-        let d = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("target")
-            .join(format!("omcache-test-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
+        let d = crate::scratch::dir().join(format!(".owlmake-work-{tag}"));
         std::fs::create_dir_all(&d).unwrap();
         d
     }
 
     fn sample() -> Markers {
-        let mut m = Markers { prefixes_cleared: true, ..Default::default() };
+        let mut m = Markers { prefixes_cleared: true, syntax: Some(crate::io::Format::Obo), ..Default::default() };
         m.rdf_prefixes = vec![("obo".into(), "http://purl.obolibrary.org/obo/".into())];
         m.anonshare.insert("http://x/A".into(), [1u64, 2].into_iter().collect());
         m.sharedowner.insert("http://x/B".into(), ["k1\u{1}k2".to_string()].into_iter().collect());
+        m.labels.insert("http://x/C".into(), DocLabel::Literal("a \"label\"\nof two lines".into()));
+        m.labels.insert("http://x/D".into(), DocLabel::Iri("http://x/name".into()));
+        m.closure = vec![
+            ImportSource { iri: "http://x/part.owl".into(), path: Some("/a folder/part.ofn".into()), direct: false },
+            ImportSource { iri: "http://x/web.owl".into(), path: None, direct: false },
+        ];
+        m.made_of_one = vec!["EquivalentClasses(Annotation(rdfs:comment \"of\ntwo\") <http://x/A> <http://x/A>)".into()];
+        m.opened = Opened { from: Some(ReadFrom::File("/a folder/x.ofn".into())), unnamed: 3, named: 4, imports_named: true, read_back: 1 };
         m
     }
 
@@ -227,9 +331,14 @@ mod tests {
         write(&doc, bytes, &sample());
         let back = read(&doc, bytes).expect("companion describes these bytes");
         assert!(back.prefixes_cleared);
+        assert_eq!(back.syntax, Some(crate::io::Format::Obo));
         assert_eq!(back.rdf_prefixes.len(), 1);
         assert_eq!(back.anonshare["http://x/A"].len(), 2);
         assert_eq!(back.sharedowner["http://x/B"].iter().next().unwrap(), "k1\u{1}k2");
+        assert_eq!(back.labels, sample().labels);
+        assert_eq!(back.closure, sample().closure);
+        assert_eq!(back.made_of_one, sample().made_of_one);
+        assert_eq!(back.opened, sample().opened);
     }
 
     /// The guard that makes a companion honest: another step rewrites the
@@ -259,5 +368,14 @@ mod tests {
         assert!(companion_path(&doc).unwrap().exists());
         write(&doc, bytes, &Markers::default());
         assert!(!companion_path(&doc).unwrap().exists(), "a stale companion is removed");
+    }
+
+    /// A file a step names is a document of the repository's, whatever its name
+    /// and directory: it has no companion, to write or to read.
+    #[test]
+    fn a_file_of_the_repository_has_no_companion() {
+        for doc in ["tmp/mondo.owl.ofn", "efo-edit.owl.ofn", "x.ofn", "tmp/.owlmake-work-1.ofn"] {
+            assert_eq!(companion_path(Path::new(doc)), None, "{doc}");
+        }
     }
 }

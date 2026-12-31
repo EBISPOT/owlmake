@@ -1,0 +1,7 @@
+2 axioms in left ontology but not in right ontology:
+- AnnotationAssertion(rdfs:label <http://example.org/x#B> "b")
+- OntologyID(OntologyIRI(<http://example.org/x>) VersionIRI(<null>))
+
+2 axioms in right ontology but not in left ontology:
++ AnnotationAssertion(rdfs:label <http://example.org/x#B> "bb")
++ OntologyID(OntologyIRI(<http://example.org/y>) VersionIRI(<null>))

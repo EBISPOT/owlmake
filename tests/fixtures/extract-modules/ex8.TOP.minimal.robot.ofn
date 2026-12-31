@@ -1,0 +1,56 @@
+Prefix(:=<http://e.org/x#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/x>
+
+Declaration(Class(:C0))
+Declaration(Class(:C1))
+Declaration(Class(:C6))
+Declaration(ObjectProperty(:p0))
+Declaration(ObjectProperty(:p2))
+Declaration(ObjectProperty(:p3))
+Declaration(DataProperty(:d0))
+Declaration(DataProperty(:d1))
+Declaration(DataProperty(:d2))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: :p2 (:p2)
+
+ObjectPropertyDomain(:p2 DataAllValuesFrom(:d2 DatatypeRestriction(xsd:integer xsd:minInclusive "3"^^xsd:integer)))
+DisjointObjectProperties(:p2 :p3)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: :d1 (:d1)
+
+SubDataPropertyOf(:d1 :d0)
+FunctionalDataProperty(:d1)
+
+# Data Property: :d2 (x)
+
+AnnotationAssertion(rdfs:label :d2 "x")
+
+
+
+############################
+#   Classes
+############################
+
+# Class: :C0 (:C0)
+
+EquivalentClasses(:C0 DataAllValuesFrom(:d0 xsd:boolean))
+
+
+DisjointClasses(ObjectIntersectionOf(:C6 DataMinCardinality(2 :d0)) ObjectComplementOf(ObjectMaxCardinality(0 :p0 :C0)))
+)

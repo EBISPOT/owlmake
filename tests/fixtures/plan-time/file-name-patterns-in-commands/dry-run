@@ -1,0 +1,16 @@
+exit 0
+rm -f 'composite-*' "parts/*.txt" parts/\*.txt
+echo "parts/*.txt" > quoted.txt
+mkdir -p copied && cp parts/*.txt copied && cat copied/*.txt > in-a-chain.txt
+jq -c . parts/*.json > given-to-a-tool.txt
+rm -rf ./composite-*
+echo done > removed.txt
+rm -f nosuch-*
+rm nosuch-* 2>/dev/null || echo none > nothing.txt
+rm stale-*.tmp || true
+echo done > may-fail.txt
+if [ -d parts ]; then rm -f branch-?.tmp; fi
+echo done > in-a-branch.txt
+mkdir -p moved
+mv from-[ab].txt moved
+echo done > moved.txt

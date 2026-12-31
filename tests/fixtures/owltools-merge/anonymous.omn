@@ -1,0 +1,6 @@
+Prefix: obo: <http://purl.obolibrary.org/obo/>
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Ontology:
+Class: obo:X_5
+    SubClassOf: obo:X_1
+Class: obo:X_1

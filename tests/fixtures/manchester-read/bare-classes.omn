@@ -1,0 +1,36 @@
+Prefix: : <http://z.org/>
+Prefix: e: <http://e.org/>
+
+Ontology: <http://e.org/o>
+
+ObjectProperty: e:p
+    Domain: Thing
+    Range: Thing
+
+AnnotationProperty: Nothing
+
+Class: e:A
+    Annotations: rdfs:seeAlso Thing, Nothing "Thing"@en
+    SubClassOf: Annotations: rdfs:comment "Thing" Thing, e:p some Thing, e:p value Thing
+
+Class: e:B
+    EquivalentTo: Thing and (e:p only (e:A or Nothing)), {Thing, e:i}
+    DisjointWith: Nothing, :Nothing
+
+Class: Thing
+    Annotations: rdfs:label "thing"
+
+Class: :Nothing
+    SubClassOf: Nothing # Thing
+
+Individual: Thing
+    Annotations: rdfs:label "a thing"
+    Types: Thing
+    Facts: e:p e:i
+
+Individual: e:i
+    Facts: e:p Thing
+
+DisjointClasses: e:A, Nothing
+
+Rule: Thing(?x), e:p(?x, ?y) -> e:A(?y)

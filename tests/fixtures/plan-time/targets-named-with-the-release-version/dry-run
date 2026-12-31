@@ -1,0 +1,6 @@
+exit 0
+mkdir -p rel/1.2/ && cat a.src > rel/1.2/a.txt
+echo rel/1.2/a.txt >> rel/1.2/a.txt
+mkdir -p days/ && echo days/2020-01-01.txt > days/2020-01-01.txt
+mkdir -p rel/1.2/ && echo b b.src > rel/1.2/b.txt
+echo say-1.2 rel/1.2/b.txt > said.txt

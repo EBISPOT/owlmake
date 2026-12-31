@@ -1,17 +1,4 @@
-//! `oort` — the one release-variant primitive owlmake's other ops do not already
-//! cover: the `--simple` artefact's "core class subset".
-//!
-//! The variants themselves decompose into owlmake's existing ops (the plan-level
-//! `rewrite_oort` pass emits `merge → relax → reason → reduce [→ remove --axioms
-//! equivalent] [→ simple-subset] → annotate`):
-//!
-//!  * **main** (`<id>.owl`): relax equivalence definitions into existential
-//!    `SubClassOf`, assert inferred direct named superclasses (`owl:Thing`
-//!    skipped), drop redundant named subclass axioms. Equivalence axioms kept.
-//!    → `relax → reason → reduce`.
-//!  * **relaxed** (`<id>-relaxed.owl`): main, then `remove --axioms equivalent`.
-//!  * **simple** (`<id>-simple.owl`, the artefact older releases name "basic"):
-//!    relaxed, then this module's [`simple_subset`].
+//! `simple-subset`: the core class subset of an ontology.
 //!
 //! [`simple_subset`] keeps only classes in the ontology's own OBO ID-space,
 //! dropping every logical axiom that references an external/imported class and
@@ -27,32 +14,6 @@ use horned_owl::model::{AnnotationSubject, Class, Component, RcStr};
 use horned_owl::visitor::immutable::{Visit, Walk};
 
 use crate::model::Model;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Variant {
-    Main,
-    Relaxed,
-    Simple,
-}
-
-impl Variant {
-    /// Classify a release-variant output target by its filename suffix
-    /// (`<id>-simple.owl` → Simple, `<id>-relaxed.*` → Relaxed, otherwise the
-    /// main ontology).
-    pub fn classify(target: &str) -> Variant {
-        let stem = std::path::Path::new(target)
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or(target);
-        if stem.ends_with("-simple") {
-            Variant::Simple
-        } else if stem.ends_with("-relaxed") {
-            Variant::Relaxed
-        } else {
-            Variant::Main
-        }
-    }
-}
 
 /// Keep only classes in the ontology's own OBO ID-space (`ont_id`), dropping every
 /// axiom whose logical class signature includes an external (imported/upper-
@@ -174,13 +135,5 @@ mod tests {
         );
         assert_eq!(space("<http://example.org/slim.owl>"), None);
         assert_eq!(space(""), None);
-    }
-
-    #[test]
-    fn variant_classification() {
-        assert_eq!(Variant::classify("wbbt-simple.owl"), Variant::Simple);
-        assert_eq!(Variant::classify("wbbt-relaxed.owl"), Variant::Relaxed);
-        assert_eq!(Variant::classify("wbbt.owl"), Variant::Main);
-        assert_eq!(Variant::classify("wbbt-simple.obo"), Variant::Simple);
     }
 }

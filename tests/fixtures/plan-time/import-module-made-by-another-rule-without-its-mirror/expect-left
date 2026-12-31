@@ -1,0 +1,8 @@
+Makefile
+edit.txt
+imports/bfo_import.owl
+imports/ro_import.owl
+imports/ro_terms.txt
+mirror/ro.owl
+out.txt
+seed.txt

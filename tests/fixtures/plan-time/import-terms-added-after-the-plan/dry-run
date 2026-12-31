@@ -1,0 +1,2 @@
+exit 0
+grep -o 'HP_[0-9]*' imports/hp_import.owl | sort -u > out.txt

@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<Ontology xmlns="http://www.w3.org/2002/07/owl#" xml:base="http://example.org/root.owl" ontologyIRI="http://example.org/root.owl">
+    <Prefix name="ex" IRI="http://example.org/"/>
+    <Prefix name="rdfs" IRI="http://www.w3.org/2000/01/rdf-schema#"/>
+    <Import>http://example.org/imp2.owl</Import>
+    <Import>http://example.org/imp1.owl</Import>
+    <Annotation><AnnotationProperty abbreviatedIRI="rdfs:seeAlso"/><AnonymousIndividual nodeID="_:head"/></Annotation>
+    <ClassAssertion><Class abbreviatedIRI="ex:C"/><AnonymousIndividual nodeID="_:b"/></ClassAssertion>
+    <ClassAssertion><Class abbreviatedIRI="ex:C"/><AnonymousIndividual nodeID="_:a"/></ClassAssertion>
+    <ObjectPropertyAssertion><ObjectProperty abbreviatedIRI="ex:op"/><AnonymousIndividual nodeID="_:a"/><AnonymousIndividual nodeID="_:b"/></ObjectPropertyAssertion>
+</Ontology>

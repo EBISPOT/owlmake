@@ -1,0 +1,9 @@
+format-version: 1.2
+idspace: e http://example.org/ 
+ontology: http://example.org/edit.owl
+
+[Term]
+id: e:A
+name: a
+is_a: e:B
+

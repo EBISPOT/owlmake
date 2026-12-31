@@ -1,0 +1,40 @@
+format-version: 1.2
+data-version: releases/2020-01-02
+ontology: tiny
+
+[Term]
+id: EX:1
+name: example
+relationship: near TINY:long_name ! long
+
+[Term]
+id: TINY:0000001
+name: one
+xref: X:1 {note="kept"}
+created_by: cur
+creation_date: 2020-01-02T00:00:00Z
+
+[Term]
+id: TINY:0000002
+name: old
+is_obsolete: true
+replaced_by: TINY:0000001
+consider: EX:1
+
+[Term]
+id: TINY:long_name
+name: long
+property_value: rdfs:seeAlso "there" xsd:string
+
+[Typedef]
+id: near
+name: near
+xref: note:1
+xref: RO:0000001
+
+[Typedef]
+id: note
+name: note
+xref: EX:note
+is_metadata_tag: true
+

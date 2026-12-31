@@ -1,0 +1,31 @@
+#curie_map:
+#  EX: http://x.org/EX_
+#  XA: http://x.org/XA_
+#mapping_set_id: http://x.org/set
+#license: http://x.org/l
+#sssom_version: "1.1"
+subject_id	predicate_id	object_id	subject_type	object_type	predicate_type	mapping_justification
+EX:op	owl:equivalentProperty	EX:op2				semapv:LexicalMatching
+EX:dp	owl:equivalentProperty	EX:dp2				semapv:LexicalMatching
+EX:ap	owl:equivalentProperty	EX:ap2				semapv:LexicalMatching
+EX:op	owl:equivalentProperty	EX:dp2				semapv:LexicalMatching
+EX:op	rdfs:subPropertyOf	EX:op2				semapv:LexicalMatching
+EX:dp	rdfs:subPropertyOf	EX:dp2				semapv:LexicalMatching
+EX:ap	rdfs:subPropertyOf	EX:ap2				semapv:LexicalMatching
+EX:ap	rdfs:subPropertyOf	EX:dp2				semapv:LexicalMatching
+EX:no	rdfs:subPropertyOf	EX:no2				semapv:LexicalMatching
+EX:n1	rdfs:subPropertyOf	EX:n2	owl object property	owl object property		semapv:LexicalMatching
+EX:n1	owl:equivalentProperty	EX:n3	owl object property	owl object property		semapv:LexicalMatching
+EX:n4	rdfs:subPropertyOf	EX:op	owl object property			semapv:LexicalMatching
+EX:1	EX:op	EX:2				semapv:LexicalMatching
+EX:1	EX:op	XA:2				semapv:LexicalMatching
+EX:1	EX:op	XA:3		owl class		semapv:LexicalMatching
+EX:1	EX:op	XA:4		skos concept		semapv:LexicalMatching
+EX:1	EX:op	XA:5		rdfs resource		semapv:LexicalMatching
+EX:1	EX:ap	XA:6				semapv:LexicalMatching
+EX:1	EX:dp	XA:7				semapv:LexicalMatching
+EX:1	EX:zz	XA:8				semapv:LexicalMatching
+EX:1	EX:zz	XA:10			owl object property	semapv:LexicalMatching
+EX:1	owl:sameAs	XA:11			owl data property	semapv:LexicalMatching
+EX:1	rdfs:subClassOf	XA:12			owl annotation property	semapv:LexicalMatching
+EX:1	rdfs:subClassOf	XA:13				semapv:LexicalMatching

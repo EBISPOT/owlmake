@@ -1,0 +1,5 @@
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://e.org/n>
+Declaration(Class(<http://e.org/n#A>))
+AnnotationAssertion(Annotation(Annotation(<http://zed.org/v#q> "x") rdfs:seeAlso "y") rdfs:comment <http://e.org/n#A> "c")
+)

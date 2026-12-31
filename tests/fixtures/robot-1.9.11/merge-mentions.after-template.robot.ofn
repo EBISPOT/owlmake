@@ -1,0 +1,39 @@
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://example.org/B>))
+Declaration(Class(<http://example.org/T>))
+Declaration(NamedIndividual(<http://example.org/i>))
+Declaration(AnnotationProperty(<http://example.org/p>))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/B> (<http://example.org/B>)
+
+AnnotationAssertion(<http://example.org/p> <http://example.org/B> _:genid2147483651)
+
+# Class: <http://example.org/T> (t)
+
+AnnotationAssertion(rdfs:label <http://example.org/T> "t")
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://example.org/i> (<http://example.org/i>)
+
+ClassAssertion(<http://example.org/B> <http://example.org/i>)
+
+
+ClassAssertion(<http://example.org/B> _:genid2147483650)
+AnnotationAssertion(rdfs:label _:genid2147483651 "anon in b")
+)

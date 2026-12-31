@@ -1,0 +1,12 @@
+made imports/a_terms.txt
+made imports/a_import.owl
+made a-classes.txt
+made a-count.txt
+made imports/b_terms.txt
+made imports/b_import.owl
+made named.txt
+made imports/b_terms.txt
+made imports/b_import.owl
+made named.txt
+made imports/a_terms.txt
+made imports/a_import.owl

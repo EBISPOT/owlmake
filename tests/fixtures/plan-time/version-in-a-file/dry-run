@@ -1,0 +1,3 @@
+exit 0
+echo "releases/2025-02-02/x.owl" > dated.txt
+echo "2025-02-02 of $(cat dated.txt)" > out.txt

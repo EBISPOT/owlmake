@@ -1,0 +1,4 @@
+url b.yaml
+url c.yaml
+[http://example.org/b.yaml http://example.org/c.yaml] [] [http://example.org/b.yaml http://example.org/c.yaml]
+[   http://example.org/b.yaml    	http://example.org/c.yaml	]

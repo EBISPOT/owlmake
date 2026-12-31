@@ -1,0 +1,8 @@
+exit 0
+cat tmp/y-a.r > a.q
+cat z-b.p > tmp/y-b.r
+cat tmp/y-b.r > b.q
+cat z-c.p > tmp/y-c.r
+cat tmp/y-c.r > c.q
+cat a.q b.q c.q > out.txt
+rm tmp/y-c.r

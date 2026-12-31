@@ -1,0 +1,12 @@
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - run: make out.txt
+    - name: Everything
+      run: |
+        # make out.txt PARTS=none.txt
+        cd . && make out.txt PARTS="a.txt b.txt c.txt" \
+          KIND=long | tee build.log

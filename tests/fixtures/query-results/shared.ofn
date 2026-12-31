@@ -1,0 +1,12 @@
+Prefix(:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Ontology(<http://example.org/shared.owl>
+AnnotationAssertion(:has :a _:l1)
+AnnotationAssertion(:has :b _:l1)
+AnnotationAssertion(:first _:l1 :b)
+AnnotationAssertion(:rest _:l1 _:l2)
+AnnotationAssertion(:first _:l2 :c)
+AnnotationAssertion(:rest _:l2 :nil)
+)

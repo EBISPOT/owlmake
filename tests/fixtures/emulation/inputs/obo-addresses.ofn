@@ -1,0 +1,18 @@
+Prefix(:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+
+Ontology(<http://purl.obolibrary.org/obo/x.owl>
+Declaration(Class(:X_1))
+AnnotationAssertion(rdfs:label :X_1 "x1")
+Declaration(AnnotationProperty(:A_1))
+Declaration(Class(<urn:x:y>))
+Declaration(Class(<file:///a/b#c>))
+AnnotationAssertion(rdfs:label <file:///a/b#c> "file")
+SubClassOf(<urn:x:y> :X_1)
+SubClassOf(<file:///a/b#c> :X_1)
+AnnotationAssertion(:A_1 :X_1 <mailto:a@b.org>)
+AnnotationAssertion(Annotation(:A_1 <mailto:a@b.org>) :A_1 :X_1 "v")
+)

@@ -1,0 +1,9 @@
+defined_class	defined_class_label	aaa	aaa_label
+http://purl.obolibrary.org/obo/MONDO_7000006	same	http://purl.obolibrary.org/obo/MONDO_7000294	e filler
+http://purl.obolibrary.org/obo/MONDO_7000005	same	http://purl.obolibrary.org/obo/MONDO_7000295	t filler
+http://purl.obolibrary.org/obo/MONDO_7000004	same	http://purl.obolibrary.org/obo/MONDO_7000296	q filler
+http://purl.obolibrary.org/obo/MONDO_7000003	same	http://purl.obolibrary.org/obo/MONDO_7000297	r filler
+http://purl.obolibrary.org/obo/MONDO_7000002	same	http://purl.obolibrary.org/obo/MONDO_7000298	y filler
+http://purl.obolibrary.org/obo/MONDO_7000001	same	http://purl.obolibrary.org/obo/MONDO_7000299	w filler
+http://purl.obolibrary.org/obo/MONDO_7000010	twice	http://purl.obolibrary.org/obo/MONDO_7000101	zzz
+http://purl.obolibrary.org/obo/MONDO_7000010	twice	http://purl.obolibrary.org/obo/MONDO_7000102	aaa

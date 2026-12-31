@@ -1,0 +1,226 @@
+Prefix(:=<http://purl.obolibrary.org/obo/n.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/n.owl>
+Annotation(<http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion> "1.2")
+
+Declaration(Class(<http://purl.obolibrary.org/obo/N_1>))
+Declaration(Class(<http://purl.obolibrary.org/obo/N_2>))
+Declaration(Class(<http://purl.obolibrary.org/obo/N_3>))
+Declaration(Class(<http://purl.obolibrary.org/obo/N_4>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/BFO_0000050>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/N_200>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/RO_0000001>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/RO_0000009>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/n#bare>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/n#undeclared>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/n#odd%27rel>))
+Declaration(NamedIndividual(<http://purl.obolibrary.org/obo/N_1>))
+Declaration(NamedIndividual(<http://purl.obolibrary.org/obo/N_3>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/BFO_0000050>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/N_200>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/OMO_0003000>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/RO_0000002>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/n#bare>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/n#my_subset>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/n#seeAlso>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/n#some_name>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/n#st1>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/n#undeclared2>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/n#odd%27name>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#SubsetProperty>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#SynonymTypeProperty>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasDbXref>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasExactSynonym>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasRelatedSynonym>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasScope>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasSynonymType>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#id>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#inSubset>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#is_metadata_tag>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#shorthand>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#unknown>))
+Declaration(AnnotationProperty(rdfs:comment))
+Declaration(AnnotationProperty(rdfs:label))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: <http://purl.obolibrary.org/obo/BFO_0000050> (<http://purl.obolibrary.org/obo/BFO_0000050>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/BFO_0000050> "BFO:0000050")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/BFO_0000050> "twice")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#shorthand> <http://purl.obolibrary.org/obo/BFO_0000050> "twice")
+
+# Annotation Property: <http://purl.obolibrary.org/obo/N_200> (<http://purl.obolibrary.org/obo/N_200>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/N_200> "N:200")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/N_200> "other")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/N_200> "other")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/N_200> "viabare")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#shorthand> <http://purl.obolibrary.org/obo/N_200> "other")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#shorthand> <http://purl.obolibrary.org/obo/N_200> "viabare")
+
+# Annotation Property: <http://purl.obolibrary.org/obo/OMO_0003000> (a renamed type)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/OMO_0003000> "OMO:0003000")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/OMO_0003000> "renamed")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#is_metadata_tag> <http://purl.obolibrary.org/obo/OMO_0003000> "true"^^xsd:boolean)
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#shorthand> <http://purl.obolibrary.org/obo/OMO_0003000> "renamed")
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/OMO_0003000> "a renamed type")
+SubAnnotationPropertyOf(<http://purl.obolibrary.org/obo/OMO_0003000> <http://www.geneontology.org/formats/oboInOwl#SynonymTypeProperty>)
+
+# Annotation Property: <http://purl.obolibrary.org/obo/n#bare> (<http://purl.obolibrary.org/obo/n#bare>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/n#bare> "bare")
+
+# Annotation Property: <http://purl.obolibrary.org/obo/n#my_subset> (<http://purl.obolibrary.org/obo/n#my_subset>)
+
+AnnotationAssertion(rdfs:comment <http://purl.obolibrary.org/obo/n#my_subset> "a subset")
+SubAnnotationPropertyOf(<http://purl.obolibrary.org/obo/n#my_subset> <http://www.geneontology.org/formats/oboInOwl#SubsetProperty>)
+
+# Annotation Property: <http://purl.obolibrary.org/obo/n#some_name> (<http://purl.obolibrary.org/obo/n#some_name>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/n#some_name> "some_name")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/n#some_name> "meta")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#is_metadata_tag> <http://purl.obolibrary.org/obo/n#some_name> "true"^^xsd:boolean)
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#shorthand> <http://purl.obolibrary.org/obo/n#some_name> "meta")
+
+# Annotation Property: <http://purl.obolibrary.org/obo/n#st1> (a type)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasScope> <http://purl.obolibrary.org/obo/n#st1> <http://www.geneontology.org/formats/oboInOwl#hasExactSynonym>)
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/n#st1> "a type")
+SubAnnotationPropertyOf(<http://purl.obolibrary.org/obo/n#st1> <http://www.geneontology.org/formats/oboInOwl#SynonymTypeProperty>)
+
+# Annotation Property: <http://purl.obolibrary.org/obo/n#odd%27name> (<http://purl.obolibrary.org/obo/n#odd%27name>)
+
+AnnotationAssertion(rdfs:comment <http://purl.obolibrary.org/obo/n#odd%27name> "an odd one")
+SubAnnotationPropertyOf(<http://purl.obolibrary.org/obo/n#odd%27name> <http://www.geneontology.org/formats/oboInOwl#SubsetProperty>)
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#SubsetProperty> (subset_property)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#SubsetProperty> "subset_property")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#SynonymTypeProperty> (synonym_type_property)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#SynonymTypeProperty> "synonym_type_property")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#hasDbXref> (database_cross_reference)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#hasDbXref> "database_cross_reference")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#hasExactSynonym> (has_exact_synonym)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#hasExactSynonym> "has_exact_synonym")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion> (has_obo_format_version)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion> "has_obo_format_version")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#hasRelatedSynonym> (has_related_synonym)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#hasRelatedSynonym> "has_related_synonym")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#hasScope> (has_scope)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#hasScope> "has_scope")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#hasSynonymType> (has_synonym_type)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#hasSynonymType> "has_synonym_type")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#id> (id)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#id> "id")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#inSubset> (in_subset)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#inSubset> "in_subset")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#shorthand> (shorthand)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#shorthand> "shorthand")
+
+
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://purl.obolibrary.org/obo/BFO_0000050> (<http://purl.obolibrary.org/obo/BFO_0000050>)
+
+SubObjectPropertyOf(<http://purl.obolibrary.org/obo/BFO_0000050> <http://purl.obolibrary.org/obo/N_200>)
+InverseObjectProperties(<http://purl.obolibrary.org/obo/BFO_0000050> <http://purl.obolibrary.org/obo/n#bare>)
+
+# Object Property: <http://purl.obolibrary.org/obo/RO_0000001> (<http://purl.obolibrary.org/obo/RO_0000001>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/RO_0000001> "BFO:0000003")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/RO_0000001> "N:100")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/RO_0000001> "RO:0000001")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/RO_0000001> "RO:0000002")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/RO_0000001> "viaxref")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#shorthand> <http://purl.obolibrary.org/obo/RO_0000001> "viaxref")
+
+# Object Property: <http://purl.obolibrary.org/obo/RO_0000009> (<http://purl.obolibrary.org/obo/RO_0000009>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/RO_0000009> "RO:0000009")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/RO_0000009> "N:rel")
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/N_1> (one)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/n#seeAlso> <http://purl.obolibrary.org/obo/N_1> <http://purl.obolibrary.org/obo/RO_0000001>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/n#some_name> <http://purl.obolibrary.org/obo/N_1> <http://purl.obolibrary.org/obo/N_3>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/n#some_name> <http://purl.obolibrary.org/obo/N_1> "v")
+AnnotationAssertion(<http://purl.obolibrary.org/obo/n#undeclared2> <http://purl.obolibrary.org/obo/N_1> "w")
+AnnotationAssertion(Annotation(<http://purl.obolibrary.org/obo/n#bare> "1") Annotation(<http://www.geneontology.org/formats/oboInOwl#hasSynonymType> <http://purl.obolibrary.org/obo/n#st1>) <http://www.geneontology.org/formats/oboInOwl#hasExactSynonym> <http://purl.obolibrary.org/obo/N_1> "s")
+AnnotationAssertion(Annotation(<http://www.geneontology.org/formats/oboInOwl#hasSynonymType> <http://purl.obolibrary.org/obo/OMO_0003000>) <http://www.geneontology.org/formats/oboInOwl#hasRelatedSynonym> <http://purl.obolibrary.org/obo/N_1> "t")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/N_1> "N:1")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#inSubset> <http://purl.obolibrary.org/obo/N_1> <http://purl.obolibrary.org/obo/n#my_subset>)
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#inSubset> <http://purl.obolibrary.org/obo/N_1> <http://purl.obolibrary.org/obo/n#odd%27name>)
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/N_1> "one")
+SubClassOf(Annotation(<http://purl.obolibrary.org/obo/BFO_0000050> "4") Annotation(<http://purl.obolibrary.org/obo/N_200> "3") Annotation(<http://purl.obolibrary.org/obo/RO_0000002> "2") Annotation(<http://purl.obolibrary.org/obo/n#bare> "1") Annotation(<http://www.geneontology.org/formats/oboInOwl#unknown> "5") <http://purl.obolibrary.org/obo/N_1> <http://purl.obolibrary.org/obo/N_2>)
+SubClassOf(<http://purl.obolibrary.org/obo/N_1> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/BFO_0000050> <http://purl.obolibrary.org/obo/N_4>))
+SubClassOf(<http://purl.obolibrary.org/obo/N_1> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/N_200> <http://purl.obolibrary.org/obo/N_3>))
+SubClassOf(<http://purl.obolibrary.org/obo/N_1> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/RO_0000001> <http://purl.obolibrary.org/obo/N_3>))
+SubClassOf(<http://purl.obolibrary.org/obo/N_1> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/RO_0000009> <http://purl.obolibrary.org/obo/N_3>))
+SubClassOf(<http://purl.obolibrary.org/obo/N_1> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/n#bare> <http://purl.obolibrary.org/obo/N_2>))
+SubClassOf(<http://purl.obolibrary.org/obo/N_1> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/n#undeclared> <http://purl.obolibrary.org/obo/N_3>))
+SubClassOf(<http://purl.obolibrary.org/obo/N_1> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/n#odd%27rel> <http://purl.obolibrary.org/obo/N_3>))
+
+# Class: <http://purl.obolibrary.org/obo/N_2> (<http://purl.obolibrary.org/obo/N_2>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/N_2> "N:2")
+EquivalentClasses(<http://purl.obolibrary.org/obo/N_2> ObjectIntersectionOf(<http://purl.obolibrary.org/obo/N_3> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/N_200> <http://purl.obolibrary.org/obo/N_4>)))
+
+# Class: <http://purl.obolibrary.org/obo/N_3> (<http://purl.obolibrary.org/obo/N_3>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/N_3> "N:3")
+
+# Class: <http://purl.obolibrary.org/obo/N_4> (<http://purl.obolibrary.org/obo/N_4>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/N_4> "N:4")
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://purl.obolibrary.org/obo/N_1> (one)
+
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/RO_0000001> <http://purl.obolibrary.org/obo/N_1> <http://purl.obolibrary.org/obo/N_3>)
+
+
+SubObjectPropertyOf(ObjectPropertyChain(<http://purl.obolibrary.org/obo/BFO_0000050> <http://purl.obolibrary.org/obo/RO_0000009>) <http://purl.obolibrary.org/obo/BFO_0000050>)
+SubObjectPropertyOf(ObjectPropertyChain(<http://purl.obolibrary.org/obo/n#bare> <http://purl.obolibrary.org/obo/RO_0000001>) <http://purl.obolibrary.org/obo/BFO_0000050>)
+)

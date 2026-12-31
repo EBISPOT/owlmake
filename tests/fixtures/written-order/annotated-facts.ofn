@@ -1,0 +1,14 @@
+Prefix(ex:=<http://example.org/t#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+
+Ontology(<http://example.org/facts>
+Declaration(Annotation(Annotation(ex:r "n") ex:s "a") Annotation(Annotation(ex:r "m") ex:s "a") Class(ex:A))
+Declaration(NamedIndividual(ex:i))
+Declaration(Class(ex:B))
+Declaration(NamedIndividual(ex:j))
+Declaration(ObjectProperty(ex:p))
+Declaration(AnnotationProperty(ex:r))
+Declaration(AnnotationProperty(ex:s))
+ObjectPropertyAssertion(Annotation(Annotation(ex:r "n") ex:s "a, b") Annotation(Annotation(ex:r "m") ex:s "a, b") ex:p ex:i ex:j)
+SubClassOf(Annotation(Annotation(Annotation(ex:r "n") ex:s "a") Annotation(Annotation(ex:r ex:A) ex:s "a") ex:s "c") ex:A ex:B)
+)

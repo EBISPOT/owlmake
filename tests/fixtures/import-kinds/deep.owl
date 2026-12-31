@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns:owl="http://www.w3.org/2002/07/owl#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#" xmlns:ex="http://example.org/">
+<owl:Ontology rdf:about="http://example.org/deep.owl"/>
+<owl:DatatypeProperty rdf:about="http://example.org/deepdp"/>
+<owl:Class rdf:about="http://example.org/D"><rdfs:subClassOf><owl:Restriction><owl:onProperty rdf:resource="http://example.org/op"/><owl:someValuesFrom rdf:resource="http://example.org/C"/></owl:Restriction></rdfs:subClassOf></owl:Class>
+</rdf:RDF>

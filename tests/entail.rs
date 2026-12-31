@@ -126,3 +126,54 @@ fn data_property_domain_entails_membership() {
     })]);
     assert!(entails(&premise, &conc), "a : Person follows from the data-property domain");
 }
+
+/// An assertion about an anonymous individual says that there is one: it follows
+/// from any that is, and two about the same one are not decided apart.
+#[test]
+fn an_anonymous_individual_is_one_there_is() {
+    let b = Build::new_rc();
+    let someone = |label: &str| Individual::Anonymous(b.anon(label));
+    let is = |ce: CE<horned_owl::model::RcStr>, i| Component::ClassAssertion(ClassAssertion { ce, i });
+    let premise = model(vec![is(ce("Cat"), ind("tom"))]);
+    assert!(entails(&premise, &model(vec![is(ce("Cat"), someone("x"))])));
+    assert!(!entails(&premise, &model(vec![is(ce("Dog"), someone("x"))])));
+    let one_of = CE::ObjectOneOf(vec![ind("tom")]);
+    assert!(entails(&model(vec![]), &model(vec![is(one_of, someone("x"))])));
+
+    let chases = |from, to| {
+        Component::ObjectPropertyAssertion(horned_owl::model::ObjectPropertyAssertion {
+            ope: horned_owl::model::ObjectPropertyExpression::ObjectProperty(b.object_property(format!("{NS}chases"))),
+            from,
+            to,
+        })
+    };
+    let premise = model(vec![chases(ind("tom"), ind("jerry"))]);
+    for (from, to, follows) in [
+        (ind("tom"), someone("x"), true),
+        (someone("x"), ind("jerry"), true),
+        (someone("x"), someone("y"), true),
+        (someone("x"), someone("x"), false),
+        (ind("jerry"), someone("x"), false),
+    ] {
+        let said = format!("{from:?} {to:?}");
+        assert_eq!(entails(&premise, &model(vec![chases(from, to)])), follows, "{said}");
+    }
+    let both = model(vec![chases(ind("tom"), someone("x")), chases(someone("x"), ind("jerry"))]);
+    assert!(!entails(&premise, &both), "the two together do not follow");
+}
+
+/// A key follows where two members of the class that agree on it are one: always
+/// for a class of nothing, and never for a class of anything.
+#[test]
+fn a_key_of_an_empty_class_follows() {
+    let b = Build::new_rc();
+    let key = |class: CE<horned_owl::model::RcStr>| {
+        Component::HasKey(horned_owl::model::HasKey {
+            ce: class,
+            vpe: vec![horned_owl::model::PropertyExpression::DataProperty(DataProperty(b.iri(format!("{NS}id"))))],
+        })
+    };
+    let nothing = CE::Class(b.class("http://www.w3.org/2002/07/owl#Nothing"));
+    assert!(entails(&model(vec![]), &model(vec![key(nothing)])));
+    assert!(!entails(&model(vec![]), &model(vec![key(ce("Cat"))])));
+}

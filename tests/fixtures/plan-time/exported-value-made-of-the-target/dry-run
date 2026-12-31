@@ -1,0 +1,12 @@
+exit 0
+echo "[$MAKES] [$FIRST] [$NAME]" > out.txt
+sh -c 'echo "$MAKES"' >> out.txt
+mkdir -p sub
+echo "[$MAKES] [$FIRST]" > sub/deep.txt
+echo "[$MAKES] [$FIRST] [$NAME]" > one.seen
+echo "[$NAME]" > own.txt
+echo "[$NAME] [$ALONE]" > kept.txt
+make inner.txt
+echo "[$NAME] [$ALONE]" > inner.txt
+cp inner.txt sums.txt
+echo "[$MAKES]" > all

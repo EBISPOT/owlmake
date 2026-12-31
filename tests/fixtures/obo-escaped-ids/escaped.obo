@@ -1,0 +1,53 @@
+format-version: 1.2
+subsetdef: http://e.org/sub\{8\} "eight"
+synonymtypedef: http://e.org/st\{7\} "seven" EXACT
+ontology: escaped
+
+[Term]
+id: X:1
+name: a \{one\}
+alt_id: http://e.org/alt\{9\}
+subset: http://e.org/sub\{8\}
+is_a: http://e.org/a\{1\} ! a {one}
+is_a: http://e.org/b\{1\} {source="s"} ! b
+is_a: http://e.org/c\{2\}{source="a"}
+union_of: http://e.org/a\{1\} ! a {one}
+union_of: http://e.org/c\{2\}
+equivalent_to: http://e.org/c\{2\}
+disjoint_from: http://e.org/c\{2\}
+relationship: http://e.org/p\{3\} http://e.org/a\{1\} ! a {one}
+relationship: http://e.org/p\{3\} http://e.org/a\{2\} {source="t"}
+relationship: http://e.org/m\{3\} http://e.org/a\{2\}
+synonym: "s" EXACT http://e.org/st\{7\} [X:3\{a\}]
+property_value: http://e.org/ap\{5\} http://e.org/v\{6\}
+property_value: http://e.org/ap\{5\} "v" xsd:string
+property_value: http://e.org/ap\{5\} w\{6\} xsd:string
+property_value: http://e.org/ap\{5\} http://e.org/v\{7\} {source="q"}
+
+[Term]
+id: http://e.org/t\{1\} {source="i"} ! one
+name: t1
+intersection_of: http://e.org/a\{1\} ! a {one}
+intersection_of: http://e.org/p\{3\} http://e.org/a\{1\} ! a {one}
+is_obsolete: true
+replaced_by: http://e.org/a\{1\}
+consider: http://e.org/a\{2\}
+
+[Typedef]
+id: http://e.org/m\{3\}
+name: metadata
+is_metadata_tag: true
+is_a: http://e.org/m\{4\}
+domain: http://e.org/a\{1\}
+
+[Typedef]
+id: http://e.org/q {source="j"} ! q
+domain: http://e.org/a\{1\} ! a {one}
+range: http://e.org/a\{1\} ! a {one}
+holds_over_chain: http://e.org/p\{3\} http://e.org/q
+is_a: http://e.org/p\{3\}
+equivalent_to: http://e.org/p\{3\}
+disjoint_from: http://e.org/p\{3\}
+inverse_of: http://e.org/p\{3\}
+transitive_over: http://e.org/p\{3\}
+relationship: http://e.org/p\{3\} http://e.org/q\{5\}

@@ -1,0 +1,2 @@
+exit 0
+echo "another numbered same v5" > out.txt

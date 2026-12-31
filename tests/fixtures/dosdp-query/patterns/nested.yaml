@@ -1,0 +1,16 @@
+pattern_name: nested
+pattern_iri: http://example.org/patterns/nested.yaml
+classes:
+  acquired: MONDO:0021141
+  disease: MONDO:0000001
+  owl_thing: owl:Thing
+relations:
+  has characteristic: RO:0000053
+annotationProperties:
+  exact_synonym: oio:hasExactSynonym
+vars:
+  disease: "'disease'"
+  inner: "'disease'"
+equivalentTo:
+  text: "%s and 'has characteristic' some ('disease' and 'has characteristic' some %s)"
+  vars: [disease, inner]

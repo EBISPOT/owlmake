@@ -1,0 +1,4 @@
+OTHER=1 :: exit 2 :: Makefile:4: *** WHO is unset: say who runs the build.  Stop.
+WHO= ; WHERE=here :: exit 2 :: Makefile:4: *** WHO is unset: say who runs the build.  Stop.
+WHO=ann :: exit 2 :: Makefile:8: *** ann runs the build, and WHERE is unset.  Stop.
+WHO=bob ; WHERE=   :: exit 2 :: Makefile:8: *** bob runs the build, and WHERE is unset.  Stop.

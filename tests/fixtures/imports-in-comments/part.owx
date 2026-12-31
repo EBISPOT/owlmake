@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<Ontology xmlns="http://www.w3.org/2002/07/owl#" ontologyIRI="http://example.org/part.owl">
+    <Prefix name="rdfs" IRI="http://www.w3.org/2000/01/rdf-schema#"/>
+    <!-- <Import>file:///gone/before.owl</Import> -->
+    <Import>http://example.org/below.owl</Import>
+    <!--
+    <Import>file:///gone/between.owl</Import>
+    -->
+    <Import>http://example.org/beside.owl</Import>
+    <Annotation>
+        <AnnotationProperty abbreviatedIRI="rdfs:comment"/>
+        <Literal><![CDATA[<Import>file:///gone/quoted.owl</Import>]]></Literal>
+    </Annotation>
+    <Declaration><Class IRI="http://example.org/A"/></Declaration>
+</Ontology>

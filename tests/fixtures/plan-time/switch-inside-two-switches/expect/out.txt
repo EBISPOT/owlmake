@@ -1,0 +1,2 @@
+deep and wide
+from deep.txt

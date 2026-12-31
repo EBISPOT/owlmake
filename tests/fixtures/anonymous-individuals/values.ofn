@@ -1,0 +1,11 @@
+Prefix(:=<http://example.org/values#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/values>
+Declaration(ObjectProperty(:q))
+Declaration(AnnotationProperty(:ap))
+Declaration(NamedIndividual(:a))
+Declaration(NamedIndividual(:i))
+Declaration(NamedIndividual(:z))
+ObjectPropertyAssertion(Annotation(rdfs:comment _:x) :q :z :i)
+DifferentIndividuals(Annotation(:ap _:x) :a :i :z)
+)

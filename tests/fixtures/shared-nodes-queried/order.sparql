@@ -1,0 +1,5 @@
+# The nodes in their own order, each with what it has.
+SELECT ?p ?v {
+  ?s ?p ?o FILTER(isBlank(?s))
+  BIND(IF(isBlank(?o), "node", STR(?o)) AS ?v)
+} ORDER BY ?s ?p ?v

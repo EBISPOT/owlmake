@@ -1,0 +1,2 @@
+exit 0
+cat parts/a.txt parts/b.txt > all.txt

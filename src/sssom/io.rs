@@ -6,15 +6,13 @@
 //! (reified-axiom) RDF rendering, and parse OBO Graphs JSON and Alignment-API XML
 //! inputs for `sssom parse`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 
-use super::{
-    flatten_value, Mapping, MappingSet, BUILTIN_PREFIXES,
-    MAPPING_JUSTIFICATION_UNSPECIFIED,
-};
+use super::{Mapping, MappingSet, BUILTIN_PREFIXES, MAPPING_JUSTIFICATION_UNSPECIFIED, NUMERIC_SLOTS};
+use crate::emulation::Behaviour;
 
 /// Separator for a serialisation name (`csv` → comma, everything else → tab).
 pub fn separator(serialisation: &str) -> char {
@@ -27,12 +25,8 @@ pub fn separator(serialisation: &str) -> char {
 
 // ───────────────────────────── TSV/CSV reading ──────────────────────────────
 
-/// Parse a SSSOM table (TSV or CSV) from `text`. An external metadata YAML may be
-/// supplied (used when the table has no embedded `# ` header, or to override it).
-/// A cell whose text is one of the table reader's null markers holds no value:
-/// the string `None` in an object_label column is an absent label, not a label
-/// spelled "None", and it round-trips to an empty cell. The marker set is the
-/// dataframe convention this table dialect inherits.
+/// Whether a cell's text is one of the null markers of a table, which say in a column of
+/// numbers that there is none.
 fn is_na_cell(val: &str) -> bool {
     matches!(
         val,
@@ -41,104 +35,199 @@ fn is_na_cell(val: &str) -> bool {
     )
 }
 
+/// The slots `yaml` gives a date, written as one and not as a text in quotes.
+fn dates_in(yaml: &str) -> impl Iterator<Item = String> + '_ {
+    static DATE: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"(?m)^([a-z_]+): +[0-9]{4}-[0-9]{2}-[0-9]{2} *(?: #.*)?\r?$").unwrap());
+    DATE.captures_iter(yaml).map(|c| c[1].to_string())
+}
+
+/// The value `text` states in YAML. A map that gives one key two values is refused, or has
+/// the last of them where `lost`, the fault of the tool that reads it so, is reproduced.
+pub(crate) fn yaml_value(text: &str, lost: Behaviour) -> serde_yaml::Result<serde_yaml::Value> {
+    if lost.is_reproduced() {
+        return serde_yaml::from_str::<LastOfEachKey>(text).map(|read| read.0);
+    }
+    serde_yaml::from_str(text)
+}
+
+/// A YAML value in whose maps a key may stand more than once.
+struct LastOfEachKey(serde_yaml::Value);
+
+impl<'de> serde::Deserialize<'de> for LastOfEachKey {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        struct Read;
+        impl<'de> serde::de::Visitor<'de> for Read {
+            type Value = serde_yaml::Value;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("any YAML value")
+            }
+            fn visit_bool<E>(self, value: bool) -> std::result::Result<Self::Value, E> {
+                Ok(value.into())
+            }
+            fn visit_i64<E>(self, value: i64) -> std::result::Result<Self::Value, E> {
+                Ok(value.into())
+            }
+            fn visit_u64<E>(self, value: u64) -> std::result::Result<Self::Value, E> {
+                Ok(value.into())
+            }
+            fn visit_f64<E>(self, value: f64) -> std::result::Result<Self::Value, E> {
+                Ok(value.into())
+            }
+            fn visit_str<E>(self, value: &str) -> std::result::Result<Self::Value, E> {
+                Ok(value.into())
+            }
+            fn visit_unit<E>(self) -> std::result::Result<Self::Value, E> {
+                Ok(serde_yaml::Value::Null)
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut items: A) -> std::result::Result<Self::Value, A::Error> {
+                let mut read = Vec::new();
+                while let Some(LastOfEachKey(item)) = items.next_element()? {
+                    read.push(item);
+                }
+                Ok(serde_yaml::Value::Sequence(read))
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut entries: A) -> std::result::Result<Self::Value, A::Error> {
+                let mut read = serde_yaml::Mapping::new();
+                while let Some((LastOfEachKey(key), LastOfEachKey(value))) = entries.next_entry()? {
+                    read.insert(key, value);
+                }
+                Ok(serde_yaml::Value::Mapping(read))
+            }
+            fn visit_enum<A: serde::de::EnumAccess<'de>>(self, tagged: A) -> std::result::Result<Self::Value, A::Error> {
+                use serde::de::VariantAccess;
+                let (tag, value) = tagged.variant::<String>()?;
+                let LastOfEachKey(value) = value.newtype_variant()?;
+                let tag = serde_yaml::value::Tag::new(tag);
+                Ok(serde_yaml::Value::Tagged(Box::new(serde_yaml::value::TaggedValue { tag, value })))
+            }
+        }
+        deserializer.deserialize_any(Read).map(LastOfEachKey)
+    }
+}
+
+/// Parse a SSSOM table (TSV or CSV) from `text`. An external metadata YAML may be
+/// supplied (used when the table has no embedded `# ` header, or to override it).
 pub fn read_table(text: &str, sep: char, external_meta: Option<&str>) -> Result<MappingSet> {
     let mut header_yaml = String::new();
-    let mut body_start = 0usize;
-    let lines: Vec<&str> = text.lines().collect();
-    for (i, line) in lines.iter().enumerate() {
-        if let Some(rest) = line.strip_prefix('#') {
-            // Drop exactly one leading space: a header line is `#` or `# ` followed
-            // by the YAML line, and further indentation is part of the YAML.
-            let rest = rest.strip_prefix(' ').unwrap_or(rest);
-            header_yaml.push_str(rest);
-            header_yaml.push('\n');
-            body_start = i + 1;
-        } else {
-            body_start = i;
-            break;
-        }
+    let mut body = text;
+    while let Some(line) = body.strip_prefix('#') {
+        let (line, after) = line.split_once('\n').unwrap_or((line, ""));
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        header_yaml.push_str(line);
+        header_yaml.push('\n');
+        body = after;
+    }
+
+    // A header line is `#` or `# ` followed by the YAML line. Where some have the space and
+    // some have not, the space belongs to the YAML; and where that makes none, to neither.
+    let unspaced: String = header_yaml.lines().map(|line| line.strip_prefix(' ').unwrap_or(line).to_string() + "\n").collect();
+    let all_spaced = header_yaml.lines().all(|line| line.is_empty() || line.starts_with(' '));
+    if all_spaced || yaml_value(&header_yaml, Behaviour::KeyStatedTwiceIsLostInParse).is_err() {
+        header_yaml = unspaced;
     }
 
     let mut ms = MappingSet::new();
 
-    // Metadata: embedded header overlaid by an external metadata file.
+    // What the set says of itself comes before what a metadata file says of it, slot by
+    // slot, and so does the namespace it gives a prefix.
     let mut meta_map: serde_yaml::Mapping = serde_yaml::Mapping::new();
     if !header_yaml.trim().is_empty() {
-        let v: serde_yaml::Value = serde_yaml::from_str(&header_yaml)
-            .context("parsing embedded SSSOM metadata header")?;
+        let v = yaml_value(&header_yaml, Behaviour::KeyStatedTwiceIsLostInParse).context("parsing embedded SSSOM metadata header")?;
         if let serde_yaml::Value::Mapping(m) = v {
             meta_map = m;
         }
     }
+    let stated: Vec<String> = meta_map.keys().map(super::value_to_cell).collect();
     if let Some(ext) = external_meta {
-        let v: serde_yaml::Value =
-            serde_yaml::from_str(ext).context("parsing external SSSOM metadata file")?;
+        let v = yaml_value(ext, Behaviour::KeyStatedTwiceIsLostInParse).context("parsing external SSSOM metadata file")?;
         if let serde_yaml::Value::Mapping(m) = v {
             for (k, val) in m {
-                meta_map.insert(k, val);
+                match (meta_map.get_mut(&k), val) {
+                    (None, val) => {
+                        meta_map.insert(k, val);
+                    }
+                    (Some(serde_yaml::Value::Mapping(own)), serde_yaml::Value::Mapping(prefixes)) => {
+                        for (prefix, namespace) in prefixes {
+                            own.entry(prefix).or_insert(namespace);
+                        }
+                    }
+                    (Some(_), _) => {}
+                }
             }
         }
     }
     apply_metadata(&mut ms, meta_map);
+    ms.dates.extend(dates_in(&header_yaml));
+    let of_the_file = external_meta.into_iter().flat_map(dates_in);
+    ms.dates.extend(of_the_file.filter(|slot| !stated.contains(slot)));
 
     // Body: first non-comment line is the column header.
-    if body_start < lines.len() {
-        let columns: Vec<String> =
-            split_row(lines[body_start], sep).into_iter().map(|s| s.to_string()).collect();
-        ms.columns = columns.clone();
-        for line in &lines[body_start + 1..] {
-            if line.is_empty() {
-                continue;
-            }
-            let cells = split_row(line, sep);
-            let mut rec = BTreeMap::new();
-            for (j, col) in columns.iter().enumerate() {
-                if let Some(val) = cells.get(j) {
-                    if !val.is_empty() && !is_na_cell(val) {
-                        rec.insert(col.clone(), val.clone());
-                    }
-                }
-            }
-            if !rec.is_empty() {
-                ms.mappings.push(rec);
+    let mut rows = rows_of(body, sep).into_iter();
+    if let Some(columns) = rows.next() {
+        for cells in rows {
+            let given = columns.iter().cloned().zip(cells).filter(|(_, cell)| !cell.is_empty());
+            let mapping: BTreeMap<String, String> = given.collect();
+            if !mapping.is_empty() {
+                ms.mappings.push(mapping);
             }
         }
+        ms.columns = columns;
     }
     Ok(ms)
 }
 
-/// Split a delimited row, supporting minimal CSV quoting for the `csv` flavour.
-fn split_row(line: &str, sep: char) -> Vec<String> {
-    if sep == '\t' {
-        return line.split('\t').map(|s| s.to_string()).collect();
-    }
-    // Minimal RFC-4180-ish CSV parsing.
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let mut in_quotes = false;
-    let mut chars = line.chars().peekable();
-    while let Some(c) = chars.next() {
-        if in_quotes {
-            if c == '"' {
-                if chars.peek() == Some(&'"') {
-                    cur.push('"');
-                    chars.next();
-                } else {
-                    in_quotes = false;
-                }
-            } else {
-                cur.push(c);
+/// The rows of a table and their cells. A cell that opens with a quotation mark goes on to
+/// the one that closes it, over separators and line breaks, with two of them for one of its
+/// text; a mark that nothing closes, and one inside a cell, is text. A line with nothing on
+/// it is no row.
+pub(super) fn rows_of(text: &str, sep: char) -> Vec<Vec<String>> {
+    let mut rows = Vec::new();
+    let mut row: Vec<String> = Vec::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        let mut cell = String::new();
+        if let Some((quoted, after)) = rest.strip_prefix('"').and_then(quoted_text) {
+            cell = quoted;
+            rest = after;
+        }
+        let end = rest.find([sep, '\n']).unwrap_or(rest.len());
+        let ends_row = !rest[end..].starts_with(sep);
+        let text = &rest[..end];
+        cell.push_str(if ends_row { text.strip_suffix('\r').unwrap_or(text) } else { text });
+        rest = rest[end..].strip_prefix([sep, '\n']).unwrap_or("");
+        row.push(cell);
+        if ends_row {
+            if row.iter().any(|cell| !cell.is_empty()) || row.len() > 1 {
+                rows.push(std::mem::take(&mut row));
             }
-        } else if c == '"' {
-            in_quotes = true;
-        } else if c == sep {
-            out.push(std::mem::take(&mut cur));
-        } else {
-            cur.push(c);
+            row.clear();
         }
     }
-    out.push(cur);
-    out
+    if !row.is_empty() {
+        // The text ends behind a separator, which has an empty cell after it.
+        row.push(String::new());
+        rows.push(row);
+    }
+    rows
+}
+
+/// The text up to the quotation mark that closes it, and what follows that.
+fn quoted_text(text: &str) -> Option<(String, &str)> {
+    let mut quoted = String::new();
+    let mut rest = text;
+    loop {
+        let (part, after) = rest.split_once('"')?;
+        quoted.push_str(part);
+        match after.strip_prefix('"') {
+            Some(after) => {
+                quoted.push('"');
+                rest = after;
+            }
+            None => return Some((quoted, after)),
+        }
+    }
 }
 
 /// Distribute a parsed metadata YAML mapping into `curie_map` and `metadata`.
@@ -176,176 +265,74 @@ fn apply_metadata(ms: &mut MappingSet, map: serde_yaml::Mapping) {
 
 // ───────────────────────────── TSV/CSV writing ──────────────────────────────
 
-/// The licence a [`MetaStyle::Java`] set states when it carries none.
-const JAVA_DEFAULT_LICENSE: &str = "https://w3id.org/sssom/license/all-rights-reserved";
-
-/// The columns a [`MetaStyle::Java`] table of an empty set is written with.
-const EMPTY_SET_COLUMNS: [&str; 4] = ["subject_id", "predicate_id", "object_id", "mapping_justification"];
-
-/// Which SSSOM/TSV header convention to write. Mapping sets in circulation use
-/// two, and a build both writes new sets and reads back sets of either shape.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum MetaStyle {
-    /// `# ` before every header line, with the keys sorted alphabetically.
-    Python,
-    /// A bare `#`, with the set-level slots in the order the SSSOM schema declares
-    /// them rather than alphabetically — `mapping_set_id` before `license` before
-    /// `subject_source`. `curie_map` leads either way.
-    Java,
-}
-
-/// The SSSOM schema's declaration order for the set-level slots
-/// [`MetaStyle::Java`] leads with. Anything not named here follows,
-/// alphabetically.
-/// `curie_map` leads; everything after it follows the schema's own declaration
-/// order, which is already written down once as [`SLOT_ORDER`]. Keeping a second,
-/// shorter copy here meant a slot the copy omitted fell to the alphabetical
-/// fallback: `creator_id` sorted AFTER `license`, where the schema — and the
-/// reference output for a merged set — puts it before.
-fn java_meta_rank(k: &str) -> usize {
-    if k == "curie_map" {
-        return 0;
-    }
-    crate::sssom::SLOT_ORDER
-        .iter()
-        .position(|s| *s == k)
-        .map_or(usize::MAX - 1, |i| i + 1)
-}
-
-/// Serialize a mapping set as a SSSOM table (embedded YAML header + TSV/CSV
-/// body). `condense` lifts constant propagatable columns; `sort` canonicalizes.
+/// Serialize a mapping set as a SSSOM table: a header, its slots by their names, each line
+/// behind `# `, and the rows. `condense` lifts constant propagatable columns; `sort` puts the
+/// columns and the rows in order.
 pub fn write_table(ms: &MappingSet, sep: char, condense: bool, sort: bool) -> Result<String> {
-    write_table_styled(ms, sep, condense, sort, MetaStyle::Python)
-}
-
-pub fn write_table_styled(
-    ms: &MappingSet,
-    sep: char,
-    condense: bool,
-    sort: bool,
-    style: MetaStyle,
-) -> Result<String> {
     let mut ms = ms.clone();
     if condense {
         ms.condense();
     }
     if sort {
-        ms.sort_columns();
-        ms.sort_rows();
-    }
-    // A set written in the Java convention always states a licence: one the set
-    // does not carry is written as all rights reserved.
-    if style == MetaStyle::Java {
-        ms.metadata
-            .entry("license".into())
-            .or_insert_with(|| serde_yaml::Value::String(JAVA_DEFAULT_LICENSE.into()));
+        crate::sssom::table::Table::read(&ms).into_set(&mut ms);
     }
 
-    // Header: metadata + curie_map, dumped as YAML.
-    let mut pairs: Vec<(String, serde_yaml::Value)> =
-        ms.metadata.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    let mut meta: BTreeMap<String, serde_yaml::Value> = ms.metadata.clone();
     if !ms.curie_map.is_empty() {
-        let mut cm = serde_yaml::Mapping::new();
-        for (p, n) in &ms.curie_map {
-            cm.insert(serde_yaml::Value::String(p.clone()), serde_yaml::Value::String(n.clone()));
-        }
-        pairs.push(("curie_map".to_string(), serde_yaml::Value::Mapping(cm)));
+        let prefixes = ms.curie_map.iter().map(|(p, n)| (serde_yaml::Value::from(p.clone()), serde_yaml::Value::from(n.clone())));
+        meta.insert("curie_map".to_string(), serde_yaml::Value::Mapping(prefixes.collect()));
     }
-    let rank = |k: &str| -> usize {
-        match style {
-            MetaStyle::Python => 0,
-            MetaStyle::Java => {
-                java_meta_rank(k)
-            }
-        }
-    };
-    pairs.sort_by(|a, b| rank(&a.0).cmp(&rank(&b.0)).then_with(|| a.0.cmp(&b.0)));
-    let mut meta = serde_yaml::Mapping::new();
-    for (k, v) in pairs {
-        meta.insert(serde_yaml::Value::String(k), v);
-    }
-
     let mut out = String::new();
     if !meta.is_empty() {
-        let yaml = serde_yaml::to_string(&serde_yaml::Value::Mapping(meta))
-            .context("serializing SSSOM metadata header")?;
-        for line in yaml.lines() {
-            if line == "---" || line.is_empty() {
-                continue;
-            }
-            out.push_str(match style {
-                MetaStyle::Python => "# ",
-                MetaStyle::Java => "#",
-            });
-            // `serde_yaml` writes a block sequence flush with its key; the Java
-            // writer indents it under the key. So a `creator_id` list reads
-            // `#  - ORCID:…`, not `#- ORCID:…`.
-            if style == MetaStyle::Java && line.starts_with("- ") {
-                out.push_str("  ");
-            }
+        let meta = meta.into_iter().map(|(k, v)| (serde_yaml::Value::String(k), v)).collect();
+        let unicode = !crate::emulation::Behaviour::HeaderEscapesUnicode.is_reproduced();
+        let yaml = super::header::to_yaml(&meta, |slot| ms.dates.contains(slot), unicode);
+        for line in yaml.lines().filter(|line| !line.is_empty() && *line != "---") {
+            out.push_str("# ");
             out.push_str(line);
             out.push('\n');
         }
     }
 
-    // Body. A set with no mappings has no columns of its own; the Java convention
-    // still writes the four required ones, so the table reads back as a table.
-    let cols = &ms.columns;
-    if cols.is_empty() && style == MetaStyle::Java {
-        out.push_str(&EMPTY_SET_COLUMNS.join(&sep.to_string()));
-    } else {
-        out.push_str(&cols.join(&sep.to_string()));
-    }
+    out.push_str(&ms.columns.join(&sep.to_string()));
     out.push('\n');
     for m in &ms.mappings {
-        let row: Vec<String> = cols
-            .iter()
-            .map(|c| {
-                let raw = m.get(c).map(String::as_str).unwrap_or("");
-                let cell = if style == MetaStyle::Java
-                    && !raw.is_empty()
-                    && crate::sssom::NUMERIC_SLOTS.contains(&c.as_str())
-                {
-                    render_numeric(raw)
-                } else {
-                    raw.to_string()
-                };
-                escape_cell(&cell, sep)
-            })
-            .collect();
-        out.push_str(&row.join(&sep.to_string()));
+        let cells: Vec<String> =
+            ms.columns.iter().map(|c| escape_cell(m.get(c).map(String::as_str).unwrap_or(""), sep)).collect();
+        out.push_str(&cells.join(&sep.to_string()));
         out.push('\n');
     }
     Ok(out)
 }
 
-/// Render a numeric cell as the table carries numbers: the value rounded to
-/// three decimal places, with trailing zeros and any trailing point removed.
-///
-/// So `0.10` is written `0.1`, `1.0` is written `1`, and a confidence carrying
-/// more precision than the column keeps — `0.3333333333333333` — is written
-/// `0.333`. Rounding is of the value itself rather than of the digits it was
-/// spelled with, which is why `0.1235` gives `0.123`: the nearest double to
-/// `0.1235` is below it, so three places round down.
-///
-/// A cell that is not a number is left exactly as it stands.
-fn render_numeric(v: &str) -> String {
-    match v.trim().parse::<f64>() {
-        Ok(x) if x.is_finite() => {
-            let s = format!("{x:.3}");
-            let s = s.trim_end_matches('0').trim_end_matches('.');
-            if s.is_empty() || s == "-" {
-                "0".to_string()
-            } else {
-                s.to_string()
-            }
-        }
-        _ => v.to_string(),
-    }
+/// Whether a text written plain would be read by a YAML 1.1 reader as a value
+/// of another kind: a truth value, a number (an integer in any base, with
+/// underscores or sexagesimal, a float, an infinity or not-a-number), a date
+/// or a time, nothing, a merge key or `=`.
+pub(super) fn reads_as_a_value_in_yaml_1_1(text: &str) -> bool {
+    static KINDS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            "^(?:",
+            "yes|Yes|YES|no|No|NO|true|True|TRUE|false|False|FALSE|on|On|ON|off|Off|OFF",
+            r"|[-+]?[0-9][0-9_]*\.[0-9_]*(?:[eE][-+][0-9]+)?",
+            r"|\.[0-9][0-9_]*(?:[eE][-+][0-9]+)?",
+            r"|[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+\.[0-9_]*",
+            r"|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN)",
+            r"|[-+]?0b[0-1_]+|[-+]?0[0-7_]+|[-+]?(?:0|[1-9][0-9_]*)|[-+]?0x[0-9a-fA-F_]+",
+            r"|[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+",
+            "|<<|~|null|Null|NULL|=",
+            "|[0-9]{4}-[0-9]{2}-[0-9]{2}",
+            r"|[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(?:[Tt]|[ \t]+)[0-9]{1,2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]*)?",
+            r"(?:[ \t]*(?:Z|[-+][0-9]{1,2}(?::[0-9]{2})?))?",
+            ")$"
+        ))
+        .unwrap()
+    });
+    KINDS.is_match(text)
 }
 
 fn escape_cell(v: &str, sep: char) -> String {
-    if sep == ',' && (v.contains(',') || v.contains('"') || v.contains('\n')) {
+    if v.contains([sep, '"', '\n', '\r']) {
         format!("\"{}\"", v.replace('"', "\"\""))
     } else {
         v.to_string()
@@ -354,59 +341,19 @@ fn escape_cell(v: &str, sep: char) -> String {
 
 // ───────────────────────────────── JSON ─────────────────────────────────────
 
-/// Serialize a mapping set as SSSOM JSON (a JSON object with mapping-set metadata,
-/// `curie_map`, and a `mappings` array).
-pub fn to_json(ms: &MappingSet, condense: bool) -> Result<String> {
-    let mut ms = ms.clone();
-    if condense {
-        ms.condense();
-    }
-    let mut obj = serde_json::Map::new();
-    for (k, v) in &ms.metadata {
-        obj.insert(k.clone(), yaml_to_json(v));
-    }
-    if !ms.curie_map.is_empty() {
-        let cm: serde_json::Map<String, serde_json::Value> = ms
-            .curie_map
-            .iter()
-            .map(|(p, n)| (p.clone(), serde_json::Value::String(n.clone())))
-            .collect();
-        obj.insert("curie_map".into(), serde_json::Value::Object(cm));
-    }
-    let maps: Vec<serde_json::Value> = ms
-        .mappings
-        .iter()
-        .map(|m| {
-            let mut row = serde_json::Map::new();
-            for (k, v) in m {
-                if super::is_multivalued(k) {
-                    row.insert(
-                        k.clone(),
-                        serde_json::Value::Array(
-                            super::split_multivalued(v)
-                                .into_iter()
-                                .map(serde_json::Value::String)
-                                .collect(),
-                        ),
-                    );
-                } else {
-                    row.insert(k.clone(), serde_json::Value::String(v.clone()));
-                }
-            }
-            serde_json::Value::Object(row)
-        })
-        .collect();
-    obj.insert("mappings".into(), serde_json::Value::Array(maps));
-    Ok(serde_json::to_string_pretty(&serde_json::Value::Object(obj))?)
-}
+pub use super::json::to_json;
 
-/// Parse SSSOM JSON into a mapping set.
+/// Parse SSSOM JSON into a mapping set. Its prefixes are those of a `curie_map`, and those
+/// its `@context` gives; of the ones the schema's own context has, only those the set uses.
 pub fn read_json(text: &str) -> Result<MappingSet> {
     let v: serde_json::Value = serde_json::from_str(text).context("parsing SSSOM JSON")?;
     let obj = v.as_object().context("SSSOM JSON: expected a top-level object")?;
     let mut ms = MappingSet::new();
+    let mut of_context = Vec::new();
     for (k, val) in obj {
         match k.as_str() {
+            "@type" => {}
+            "@context" => of_context = super::json::prefixes(val)?,
             "mappings" => {
                 if let Some(arr) = val.as_array() {
                     for m in arr {
@@ -434,6 +381,12 @@ pub fn read_json(text: &str) -> Result<MappingSet> {
             }
         }
     }
+    let used = ms.prefixes_used();
+    for (prefix, namespace, of_the_schema) in of_context {
+        if !of_the_schema || used.contains(&prefix) {
+            ms.curie_map.entry(prefix).or_insert(namespace);
+        }
+    }
     ms.recompute_columns();
     Ok(ms)
 }
@@ -455,7 +408,7 @@ fn json_scalar(v: &serde_json::Value) -> String {
     }
 }
 
-fn yaml_to_json(v: &serde_yaml::Value) -> serde_json::Value {
+pub(super) fn yaml_to_json(v: &serde_yaml::Value) -> serde_json::Value {
     match v {
         serde_yaml::Value::Null => serde_json::Value::Null,
         serde_yaml::Value::Bool(b) => serde_json::Value::Bool(*b),
@@ -495,217 +448,6 @@ fn json_to_yaml(v: &serde_json::Value) -> serde_yaml::Value {
     }
 }
 
-// ───────────────────────────── RDF / OWL output ─────────────────────────────
-
-/// Render the mapping set as RDF/Turtle. Each mapping is an `owl:Axiom`
-/// (reified) node hanging off the set via `sssom:mappings`. The `owl` form
-/// additionally emits the direct `subject predicate object` triple and types the
-/// set as an `owl:Ontology`, so the mappings arrive as asserted axioms an OWL
-/// consumer can reason over rather than as annotations about a set.
-pub fn to_turtle(ms: &MappingSet, owl: bool) -> Result<String> {
-    let pm = ms.effective_prefixes();
-    // The prefixes the document DECLARES are the ones its terms use — a declared
-    // prefix no term needs is not written. `owl:` is always among them: the type
-    // of the set and of every reified record.
-    let mut used: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-    used.insert("owl".to_string());
-    let mut out = String::new();
-
-    let set_iri = ms
-        .metadata
-        .get("mapping_set_id")
-        .map(super::value_to_cell)
-        .unwrap_or_else(|| format!("{}mappings/unknown", super::SSSOM_URI_PREFIX));
-    let set_term = curie_term(&set_iri, &pm, &mut used);
-
-    if !owl {
-        used.insert("sssom".to_string());
-    }
-    out.push_str(&format!("{set_term} a {} ", if owl { "owl:Ontology" } else { "sssom:MappingSet" }));
-    // Set-level metadata.
-    for (k, v) in &ms.metadata {
-        if k == "mapping_set_id" {
-            continue;
-        }
-        for s in flatten_value(v) {
-            let pred = super::slot_predicate(k);
-            note_prefix(&pred, &mut used);
-            out.push_str(&format!(";\n    {pred} {} ", lit_or_iri(k, &s, &pm, &mut used)));
-        }
-    }
-    out.push_str(".\n\n");
-
-    for m in &ms.mappings {
-        let subj = m.get("subject_id").cloned().unwrap_or_default();
-        let pred = m.get("predicate_id").cloned().unwrap_or_default();
-        let obj = m.get("object_id").cloned().unwrap_or_default();
-
-        if owl && !subj.is_empty() && !pred.is_empty() && !obj.is_empty() {
-            // Direct, hydrated triple.
-            out.push_str(&format!(
-                "{} {} {} .\n",
-                curie_term(&subj, &pm, &mut used),
-                curie_term(&pred, &pm, &mut used),
-                curie_term(&obj, &pm, &mut used)
-            ));
-        }
-
-        // Reified record: a standalone blank node in OWL mode, otherwise hung off
-        // the mapping set via `sssom:mappings`.
-        if owl {
-            out.push_str("[ a owl:Axiom");
-        } else {
-            used.insert("sssom".to_string());
-            out.push_str(&format!("{set_term} sssom:mappings [ a owl:Axiom"));
-        }
-        if !subj.is_empty() {
-            out.push_str(&format!(
-                " ;\n    owl:annotatedSource {}",
-                curie_term(&subj, &pm, &mut used)
-            ));
-        }
-        if !pred.is_empty() {
-            out.push_str(&format!(
-                " ;\n    owl:annotatedProperty {}",
-                curie_term(&pred, &pm, &mut used)
-            ));
-        }
-        if !obj.is_empty() {
-            out.push_str(&format!(
-                " ;\n    owl:annotatedTarget {}",
-                curie_term(&obj, &pm, &mut used)
-            ));
-        }
-        for (k, v) in m {
-            if matches!(k.as_str(), "subject_id" | "predicate_id" | "object_id") {
-                continue;
-            }
-            for s in v.split('|') {
-                let slot_pred = super::slot_predicate(k);
-                note_prefix(&slot_pred, &mut used);
-                out.push_str(&format!(" ;\n    {slot_pred} {}", lit_or_iri(k, s, &pm, &mut used)));
-            }
-        }
-        if owl {
-            out.push_str(" ] .\n");
-        } else {
-            out.push_str(" ] .\n");
-        }
-    }
-    // The declarations, in one alphabetical run. A prefix a slot's own name needs
-    // but the set's `curie_map` does not declare — `dcterms:`, `pav:`, `prov:` —
-    // is declared here too, or the document does not parse.
-    let mut decls: BTreeMap<&str, &str> = BTreeMap::new();
-    for (p, n) in &pm {
-        if used.contains(p) {
-            decls.insert(p.as_str(), n.as_str());
-        }
-    }
-    for (p, n) in SLOT_PREFIXES {
-        if used.contains(*p) {
-            decls.entry(p).or_insert(n);
-        }
-    }
-    let mut doc = String::new();
-    for (p, n) in &decls {
-        doc.push_str(&format!("@prefix {p}: <{n}> .\n"));
-    }
-    doc.push('\n');
-    doc.push_str(&out);
-    Ok(doc)
-}
-
-/// The namespaces of the prefixes a slot's own RDF name can use, for a set whose
-/// `curie_map` does not declare them.
-const SLOT_PREFIXES: &[(&str, &str)] = &[
-    ("dcterms", "http://purl.org/dc/terms/"),
-    ("owl", "http://www.w3.org/2002/07/owl#"),
-    ("pav", "http://purl.org/pav/"),
-    ("prov", "http://www.w3.org/ns/prov#"),
-    ("rdfs", "http://www.w3.org/2000/01/rdf-schema#"),
-    ("sssom", "https://w3id.org/sssom/"),
-];
-
-/// Record the prefix a written CURIE uses, so the document declares it.
-fn note_prefix(term: &str, used: &mut std::collections::BTreeSet<String>) {
-    if let Some((p, _)) = term.split_once(':') {
-        if !p.is_empty() && !term.starts_with('<') {
-            used.insert(p.to_string());
-        }
-    }
-}
-
-/// A slot's RDF object: an IRI term for entity references, a typed literal for
-/// the numeric/date slots (per the SSSOM schema's slot ranges), else a plain
-/// string literal.
-fn lit_or_iri(
-    slot: &str,
-    val: &str,
-    pm: &BTreeMap<String, String>,
-    used: &mut std::collections::BTreeSet<String>,
-) -> String {
-    if super::is_uri_valued(slot) {
-        return curie_term(val, pm, used);
-    }
-    let esc = val.replace('\\', "\\\\").replace('"', "\\\"");
-    match slot_datatype(slot) {
-        // Only type a numeric slot when the value actually parses, so a malformed
-        // cell degrades to a plain string rather than an invalid typed literal.
-        Some(dt @ "http://www.w3.org/2001/XMLSchema#double") if val.parse::<f64>().is_ok() => {
-            format!("\"{esc}\"^^<{dt}>")
-        }
-        Some(dt @ "http://www.w3.org/2001/XMLSchema#date") if is_xsd_date(val) => {
-            format!("\"{esc}\"^^<{dt}>")
-        }
-        _ => format!("\"{esc}\""),
-    }
-}
-
-/// Whether `s` is a well-formed `xsd:date` (`YYYY-MM-DD`), so a malformed cell
-/// degrades to a plain literal instead of an invalid typed literal.
-fn is_xsd_date(s: &str) -> bool {
-    let b = s.as_bytes();
-    b.len() == 10
-        && b[4] == b'-'
-        && b[7] == b'-'
-        && b[..4].iter().all(u8::is_ascii_digit)
-        && b[5..7].iter().all(u8::is_ascii_digit)
-        && b[8..10].iter().all(u8::is_ascii_digit)
-}
-
-/// The XSD datatype IRI for a typed SSSOM slot (double / date), per the schema's
-/// slot ranges; `None` for plain-string slots.
-fn slot_datatype(slot: &str) -> Option<&'static str> {
-    match slot {
-        "confidence" | "similarity_score" | "mapping_set_confidence" => {
-            Some("http://www.w3.org/2001/XMLSchema#double")
-        }
-        "mapping_date" | "publication_date" | "review_date" | "last_updated" => {
-            Some("http://www.w3.org/2001/XMLSchema#date")
-        }
-        _ => None,
-    }
-}
-
-/// Render a CURIE/IRI as a Turtle term: keep prefixed form if the prefix is known,
-/// else as a full `<IRI>`.
-fn curie_term(
-    curie: &str,
-    pm: &BTreeMap<String, String>,
-    used: &mut std::collections::BTreeSet<String>,
-) -> String {
-    if curie.starts_with("http://") || curie.starts_with("https://") {
-        return format!("<{curie}>");
-    }
-    match curie.split_once(':') {
-        Some((p, _)) if pm.contains_key(p) => {
-            used.insert(p.to_string());
-            curie.to_string()
-        }
-        _ => format!("<{curie}>"),
-    }
-}
-
 // ────────────────────────── alternative input parsers ───────────────────────
 
 /// Read mappings out of an OBO Graphs document.
@@ -726,10 +468,12 @@ fn curie_term(
 /// [`crate::sssom::converter`]); a field whose IRI no prefix covers is left
 /// OUT of the record, and any record then missing a required slot is dropped.
 /// Labels come from the nodes' own `lbl`.
-pub fn parse_obographs_json(text: &str, external_meta: Option<&str>) -> Result<MappingSet> {
+///
+/// `predicates` replaces that set where it names any, as a CURIE, an IRI or a file with one on
+/// each line: OBA takes `BFO:0000051`, "has part". What is none of these is refused by name.
+pub fn parse_obographs_json(text: &str, external_meta: Option<&str>, predicates: &[String]) -> Result<MappingSet> {
     use crate::sssom::converter::Converter;
 
-    /// `DEFAULT_MAPPING_PROPERTIES` (`sssom/constants.py`).
     const MAPPING_PREDICATES: &[&str] = &[
         "http://www.w3.org/2004/02/skos/core#exactMatch",
         "http://www.w3.org/2004/02/skos/core#closeMatch",
@@ -746,13 +490,17 @@ pub fn parse_obographs_json(text: &str, external_meta: Option<&str>) -> Result<M
     let v: serde_json::Value = serde_json::from_str(text).context("parsing OBO Graphs JSON")?;
     let mut ms = MappingSet::new();
     if let Some(ext) = external_meta {
-        let y: serde_yaml::Value =
-            serde_yaml::from_str(ext).context("parsing external SSSOM metadata file")?;
+        let y = yaml_value(ext, Behaviour::KeyStatedTwiceIsLostInParse).context("parsing external SSSOM metadata file")?;
         if let serde_yaml::Value::Mapping(m) = y {
             apply_metadata(&mut ms, m);
         }
+        ms.dates.extend(dates_in(ext));
     }
-    let converter = Converter::merged_with_metadata(&ms.curie_map);
+    let converter = Converter::merged_with_metadata(&ms.curie_map, crate::emulation::Emulation::current());
+    let taken: BTreeSet<String> = match predicates {
+        [] => MAPPING_PREDICATES.iter().map(|p| p.to_string()).collect(),
+        _ => predicate_iris(predicates, &converter)?,
+    };
 
     let Some(graphs) = v.get("graphs").and_then(|g| g.as_array()) else {
         bail!("obographs-json: no `graphs` array found");
@@ -773,13 +521,16 @@ pub fn parse_obographs_json(text: &str, external_meta: Option<&str>) -> Result<M
 
     // `_make_mdict` + `_add_valid_mapping_to_list`: compress each of the three
     // ids, omitting any that will not compress, then keep the record only if
-    // every required slot survived.
+    // every required slot survived, and name one that is left out.
+    let mut curies: HashMap<String, Option<String>> = HashMap::new();
+    let mut curie = |id: &str| match curies.get(id) {
+        Some(curie) => curie.clone(),
+        None => curies.entry(id.to_string()).or_insert(converter.safe_compress(id)).clone(),
+    };
     let mut push = |ms: &mut MappingSet, subject: &str, predicate: &str, object: &str| {
         let mut row: Mapping = BTreeMap::new();
         row.insert("mapping_justification".into(), MAPPING_JUSTIFICATION_UNSPECIFIED.to_string());
-        let s = converter.safe_compress(subject);
-        let p = converter.safe_compress(predicate);
-        let o = converter.safe_compress(object);
+        let (s, p, o) = (curie(subject), curie(predicate), curie(object));
         if let Some(s) = &s {
             row.insert("subject_id".into(), s.clone());
         }
@@ -795,8 +546,16 @@ pub fn parse_obographs_json(text: &str, external_meta: Option<&str>) -> Result<M
         if let Some(l) = labels.get(object) {
             row.insert("object_label".into(), (*l).to_string());
         }
-        if s.is_none() || p.is_none() || o.is_none() {
-            return;
+        for (id, short) in [(subject, &s), (predicate, &p), (object, &o)] {
+            if short.is_none() {
+                eprintln!(
+                    "warning: the mapping {} {} {} is left out, as no prefix covers {id}",
+                    s.as_deref().unwrap_or(subject),
+                    p.as_deref().unwrap_or(predicate),
+                    o.as_deref().unwrap_or(object),
+                );
+                return;
+            }
         }
         ms.mappings.push(row);
     };
@@ -805,7 +564,8 @@ pub fn parse_obographs_json(text: &str, external_meta: Option<&str>) -> Result<M
         for n in g.get("nodes").and_then(|n| n.as_array()).unwrap_or(&empty) {
             let Some(id) = n.get("id").and_then(|x| x.as_str()) else { continue };
             let Some(meta) = n.get("meta") else { continue };
-            for x in meta.get("xrefs").and_then(|x| x.as_array()).unwrap_or(&empty) {
+            let xrefs = meta.get("xrefs").and_then(|x| x.as_array()).filter(|_| taken.contains(HAS_DB_XREF));
+            for x in xrefs.unwrap_or(&empty) {
                 if let Some(val) = x.get("val").and_then(|v| v.as_str()) {
                     push(&mut ms, id, HAS_DB_XREF, val);
                 }
@@ -818,7 +578,7 @@ pub fn parse_obographs_json(text: &str, external_meta: Option<&str>) -> Result<M
                 ) else {
                     continue;
                 };
-                if MAPPING_PREDICATES.contains(&pred) {
+                if taken.contains(pred) {
                     push(&mut ms, id, pred, val);
                 }
             }
@@ -832,11 +592,12 @@ pub fn parse_obographs_json(text: &str, external_meta: Option<&str>) -> Result<M
                 continue;
             };
             let pred = if pred == "is_a" { SUBCLASS_OF } else { pred };
-            if MAPPING_PREDICATES.contains(&pred) {
+            if taken.contains(pred) {
                 push(&mut ms, sub, pred, obj);
             }
         }
-        for set in g.get("equivalentNodesSets").and_then(|x| x.as_array()).unwrap_or(&empty) {
+        let sets = g.get("equivalentNodesSets").and_then(|x| x.as_array()).filter(|_| taken.contains(EQUIVALENT_CLASS));
+        for set in sets.unwrap_or(&empty) {
             let Some(ids) = set.get("nodeIds").and_then(|x| x.as_array()) else { continue };
             let ids: Vec<&str> = ids.iter().filter_map(|x| x.as_str()).collect();
             for s in &ids {
@@ -866,6 +627,23 @@ pub fn parse_obographs_json(text: &str, external_meta: Option<&str>) -> Result<M
     }
     ms.recompute_columns();
     Ok(ms)
+}
+
+/// The IRIs of the predicates `given` names: each is a CURIE, an IRI, or a file with one on
+/// each line.
+fn predicate_iris(given: &[String], converter: &crate::sssom::converter::Converter) -> Result<BTreeSet<String>> {
+    let mut iris = BTreeSet::new();
+    for name in given {
+        if Path::new(name).is_file() {
+            let text = std::fs::read_to_string(name).with_context(|| format!("reading {name}"))?;
+            let lines: Vec<String> = text.lines().map(str::to_string).collect();
+            iris.extend(predicate_iris(&lines, converter)?);
+            continue;
+        }
+        let iri = converter.safe_compress(name).and_then(|curie| converter.expand(&curie));
+        iris.insert(iri.with_context(|| format!("`{name}` is no predicate: no file, and no IRI or CURIE of a known prefix"))?);
+    }
+    Ok(iris)
 }
 
 /// Parse Alignment-API XML (the `<map><Cell>` form) into SSSOM mappings.
@@ -943,15 +721,50 @@ fn tag_text(s: &str, tag: &str) -> Option<String> {
 
 // ─────────────────────────── file convenience ──────────────────────────────
 
+/// The format a mapping set at `path` is read as: the one named, else the one its
+/// extension names, else a table.
+pub fn format_of(path: &Path, format: Option<&str>) -> String {
+    format
+        .or_else(|| path.extension().and_then(|e| e.to_str()))
+        .unwrap_or("tsv")
+        .to_string()
+}
+
+/// Read a mapping set as [`read_path`] does, and where it is a table take the null
+/// markers (see [`is_na_cell`]) out of its columns of numbers, as the set commands read one.
+/// In any other column such a word is the text of the cell. The mappings of an OBO Graphs
+/// document are those of `predicates`.
+pub fn read_path_without_null_markers(
+    path: &Path,
+    format: Option<&str>,
+    metadata: Option<&Path>,
+    predicates: &[String],
+) -> Result<MappingSet> {
+    let mut ms = read_path_for(path, format, metadata, predicates)?;
+    if matches!(format_of(path, format).as_str(), "tsv" | "csv") {
+        for mapping in &mut ms.mappings {
+            mapping.retain(|slot, cell| {
+                let may_be_one = NUMERIC_SLOTS.contains(&slot.as_str()) || Behaviour::NullWordsAreEmpty.is_reproduced();
+                !(may_be_one && is_na_cell(cell))
+            });
+        }
+        ms.mappings.retain(|mapping| !mapping.is_empty());
+    }
+    Ok(ms)
+}
+
 /// Read a mapping set from a path, dispatching on the (optional) input format,
 /// else the file extension.
 pub fn read_path(path: &Path, format: Option<&str>, metadata: Option<&Path>) -> Result<MappingSet> {
+    read_path_for(path, format, metadata, &[])
+}
+
+/// [`read_path`], where the mappings of an OBO Graphs document are those of `predicates`
+/// ([`parse_obographs_json`]).
+fn read_path_for(path: &Path, format: Option<&str>, metadata: Option<&Path>, predicates: &[String]) -> Result<MappingSet> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("reading {}", path.display()))?;
-    let fmt = format
-        .map(str::to_string)
-        .or_else(|| path.extension().and_then(|e| e.to_str()).map(str::to_string))
-        .unwrap_or_else(|| "tsv".to_string());
+    let fmt = format_of(path, format);
     let ext_meta = match metadata {
         Some(p) => Some(
             std::fs::read_to_string(p).with_context(|| format!("reading metadata {}", p.display()))?,
@@ -962,7 +775,7 @@ pub fn read_path(path: &Path, format: Option<&str>, metadata: Option<&Path>) -> 
         "tsv" => read_table(&text, '\t', ext_meta.as_deref()),
         "csv" => read_table(&text, ',', ext_meta.as_deref()),
         "json" => read_json(&text),
-        "obographs-json" => parse_obographs_json(&text, ext_meta.as_deref()),
+        "obographs-json" => parse_obographs_json(&text, ext_meta.as_deref(), predicates),
         "alignment-api-xml" => parse_alignment_xml(&text),
         "rdf" => bail!("sssom: rdf input parsing is not yet supported"),
         other => bail!("sssom: unknown input format '{other}'"),

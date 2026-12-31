@@ -1,0 +1,2 @@
+PROBLEM	Unsatisfiable: TINY:0000003 'c'
+PROBLEM	Unsatisfiable: TINY:0000004 'd'

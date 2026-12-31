@@ -1,0 +1,15 @@
+#curie_map:
+#  X: http://ex/x/
+#  Y: http://ex/y/
+#mapping_set_id: http://ex/sets/denied.sssom.tsv
+#license: https://creativecommons.org/publicdomain/zero/1.0/
+subject_id	predicate_id	predicate_modifier	object_id	mapping_justification	confidence
+X:1	skos:exactMatch		Y:1	semapv:ManualMappingCuration	0.9
+X:1	skos:exactMatch	Not	Y:1	semapv:ManualMappingCuration	0.5
+X:2	skos:exactMatch		Y:2	semapv:ManualMappingCuration	0.8
+X:2	skos:broadMatch	Not	Y:2	semapv:ManualMappingCuration	0.8
+X:3	skos:exactMatch		Y:3	semapv:ManualMappingCuration	0.8
+X:3	skos:broadMatch		Y:3	semapv:ManualMappingCuration	0.8
+X:3	owl:equivalentClass	Not	Y:3	semapv:ManualMappingCuration	0.8
+X:4	skos:exactMatch	Not	Y:4	semapv:ManualMappingCuration	0.8
+X:4	skos:exactMatch	Not	Y:4	semapv:ManualMappingCuration	0.4

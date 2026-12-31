@@ -1,0 +1,14 @@
+a_import.owl
+b_import.owl
+c_import.owl
+d_import.owl
+Not refreshing mirror/a.owl because the mirrors are off (MIR=false).
+Not refreshing mirror/c.owl.
+Not refreshing mirror/d.owl.
+Not refreshing mirror/f.owl because the mirrors are off (MIR=false).
+made imports/a_import.owl
+made imports/c_import.owl
+looked at mirror/d.owl
+made imports/d_import.owl
+made from-e.txt
+made from-f.txt

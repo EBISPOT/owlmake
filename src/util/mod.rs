@@ -12,77 +12,29 @@
 //! Every backend here is pure Rust, preserving the no-C-toolchain,
 //! single-static-binary property the crate is built around:
 //!
-//!   * `sed`  — uutils' POSIX/GNU `sed` (`sed` crate). BRE-compatible, which
-//!     matters: the `sed` scripts in build recipes use basic regular expressions.
-//!   * `comm` — uutils' `comm` (`uu_comm` crate).
-//!   * `grep` — a thin CLI (see [`grep`]) over ripgrep's pure-Rust matcher /
-//!     searcher / printer libraries. We deliberately avoid uutils' `uu_grep`,
-//!     which links the Oniguruma C library and would break the static binary.
-//!
-//! The uutils backends expose a `uumain(args: impl uucore::Args) -> i32` entry
-//! point (the `#[uucore::main]` proc-macro wraps their `UResult`-returning body
-//! into an exit-code-returning function), so driving them is just a matter of
-//! handing over an argv whose first element is the program name.
+//!   * `sed` and `grep` — owlmake's own (see [`sed`] and [`grep`]), over the pure-Rust
+//!     `regex` engine.
+//!   * `comm` — uutils' `comm` (`uu_comm` crate). It exposes a
+//!     `uumain(args: impl uucore::Args) -> i32` entry point (the `#[uucore::main]`
+//!     proc-macro wraps its `UResult`-returning body into an exit-code-returning
+//!     function), so driving it is just a matter of handing over an argv whose first
+//!     element is the program name.
 
 use std::ffi::OsString;
 
+pub(crate) mod bunzip2;
+mod deflate;
 pub mod grep;
 mod gzip;
-pub mod gzip_deflate;
 pub use gzip::gzip_main;
+mod options;
+mod pattern;
+pub mod sed;
 
-/// Run the bundled `sed` (uutils' POSIX/GNU sed). `args` are the arguments
-/// *after* the `sed` word. Returns the process exit code.
+/// Run the bundled `sed`. `args` are the arguments after `sed`. Returns the process exit
+/// code.
 pub fn sed_main(args: &[String]) -> i32 {
-    // (The published `sed` 0.1.1 carries its own older `uucore`, separate from
-    // the `uucore` this crate depends on, and does not need the localization
-    // setup `comm` does below — driving its `uumain` directly is enough.)
-    sed::sed::uumain(argv("sed", &normalize_in_place(args)))
-}
-
-/// GNU `sed`'s `-i` takes an OPTIONAL suffix, and only when ATTACHED (`-i.bak`);
-/// a following token is the script. The bundled sed 0.1.1 instead wants the
-/// suffix as a separate value, so `sed -i 's/x//' f` would swallow the script as
-/// the suffix and then read stdin, failing with "Reading metadata of '-' for
-/// in-place edit". Give the parser the empty suffix it is looking for.
-fn normalize_in_place(args: &[String]) -> Vec<String> {
-    let mut out = Vec::with_capacity(args.len() + 1);
-    let mut past_options = false;
-    for a in args {
-        // Only rewrite while still in the option section; a literal `-i` operand
-        // after `--` (or after the script) is a filename, not a flag.
-        if !past_options && (a == "-i" || a == "--in-place") {
-            out.push(a.clone());
-            out.push(String::new());
-            continue;
-        }
-        if a == "--" || !a.starts_with('-') {
-            past_options = true;
-        }
-        out.push(a.clone());
-    }
-    out
-}
-
-#[cfg(test)]
-mod sed_tests {
-    #[test]
-    fn bare_in_place_gains_an_empty_suffix() {
-        let a: Vec<String> = ["-i", "s/x//", "f.txt"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(super::normalize_in_place(&a), vec!["-i", "", "s/x//", "f.txt"]);
-    }
-    /// An ATTACHED suffix is already the form the parser wants.
-    #[test]
-    fn attached_suffix_is_untouched() {
-        let a: Vec<String> = ["-i.bak", "s/x//", "f.txt"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(super::normalize_in_place(&a), a);
-    }
-    /// A file literally named `-i` (after the script) is an operand.
-    #[test]
-    fn operand_named_dash_i_is_untouched() {
-        let a: Vec<String> = ["s/x//", "-i"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(super::normalize_in_place(&a), a);
-    }
+    sed::main(args)
 }
 
 /// Run the bundled `comm` (uutils). `args` are the arguments after `comm`.

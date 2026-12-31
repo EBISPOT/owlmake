@@ -1,0 +1,306 @@
+8
+-http://purl.obolibrary.org/obo/RO_0004027|2 1 0|1 -http://purl.obolibrary.org/obo/BFO_0000050 1|1 -http://purl.obolibrary.org/obo/RO_0004027 0
+-http://www.ebi.ac.uk/efo/EFO_0000784|4 0 1|0  2|0 -http://www.ebi.ac.uk/efo/EFO_0000784 1|0 http://www.ebi.ac.uk/efo/EFO_0000785 1|2 http://www.ebi.ac.uk/efo/EFO_0000785 3|3  1
+-http://www.ebi.ac.uk/efo/EFO_0000785|2 1 0|1 -http://www.ebi.ac.uk/efo/EFO_0000785 0
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+http://purl.obolibrary.org/obo/RO_0004027|2 0 1|0 http://purl.obolibrary.org/obo/RO_0004027 1|1 http://purl.obolibrary.org/obo/BFO_0000050 1
+http://www.ebi.ac.uk/efo/EFO_0000784|6 1 0|1  3|1  5|1 -http://www.ebi.ac.uk/efo/EFO_0000785 0|1 http://www.ebi.ac.uk/efo/EFO_0000784 0|2  0|3 -http://www.ebi.ac.uk/efo/EFO_0000785 2|4  0|5 -http://www.ebi.ac.uk/efo/EFO_0000785 4
+http://www.ebi.ac.uk/efo/EFO_0000785|8 0 1|0  2|0 http://www.ebi.ac.uk/efo/EFO_0000785 1|2  4|2  6|2 -http://www.ebi.ac.uk/efo/EFO_0000784 3|2 http://www.ebi.ac.uk/efo/EFO_0000785 3|3  1|4 http://www.ebi.ac.uk/efo/EFO_0000785 5|5  3|6 http://www.ebi.ac.uk/efo/EFO_0000785 7|7  3
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+8
+-http://purl.obolibrary.org/obo/RO_0004027|2 1 0|1 -http://purl.obolibrary.org/obo/BFO_0000050 1|1 -http://purl.obolibrary.org/obo/RO_0004027 0
+-http://www.ebi.ac.uk/efo/EFO_0000785|6 0 1|0  2|0 -http://www.ebi.ac.uk/efo/EFO_0000785 1|0 http://x/disease_location 1|2  4|2 http://purl.obolibrary.org/obo/RO_0004027 3|2 http://x/disease_location 3|3  1|4 http://purl.obolibrary.org/obo/RO_0004027 5|5  3|5 http://purl.obolibrary.org/obo/BFO_0000050 5
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/disease_location|4 1 0|1  3|1 -http://purl.obolibrary.org/obo/RO_0004027 0|1 -http://x/disease_location 0|2  0|3 -http://purl.obolibrary.org/obo/BFO_0000050 3|3 -http://purl.obolibrary.org/obo/RO_0004027 2
+http://purl.obolibrary.org/obo/RO_0004027|2 0 1|0 http://purl.obolibrary.org/obo/RO_0004027 1|1 http://purl.obolibrary.org/obo/BFO_0000050 1
+http://www.ebi.ac.uk/efo/EFO_0000785|10 1 0|1  3|1  7|1 -http://x/disease_location 0|1 http://www.ebi.ac.uk/efo/EFO_0000785 0|2  0|3  5|3 -http://purl.obolibrary.org/obo/RO_0004027 2|3 -http://x/disease_location 2|4  2|5 -http://purl.obolibrary.org/obo/BFO_0000050 5|5 -http://purl.obolibrary.org/obo/RO_0004027 4|6  0|7  9|7 -http://purl.obolibrary.org/obo/RO_0004027 6|7 -http://x/disease_location 6|8  6|9 -http://purl.obolibrary.org/obo/BFO_0000050 9|9 -http://purl.obolibrary.org/obo/RO_0004027 8
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/disease_location|14 0 1|0  2|0  4|0 http://purl.obolibrary.org/obo/RO_0004027 1|0 http://x/disease_location 1|10  12|10 http://purl.obolibrary.org/obo/RO_0004027 11|10 http://x/disease_location 11|11  5|12 http://purl.obolibrary.org/obo/RO_0004027 13|13  11|13 http://purl.obolibrary.org/obo/BFO_0000050 13|2 http://purl.obolibrary.org/obo/RO_0004027 3|3  1|3 http://purl.obolibrary.org/obo/BFO_0000050 3|4  10|4  6|4 -http://www.ebi.ac.uk/efo/EFO_0000785 5|4 http://x/disease_location 5|5  1|6  8|6 http://purl.obolibrary.org/obo/RO_0004027 7|6 http://x/disease_location 7|7  5|8 http://purl.obolibrary.org/obo/RO_0004027 9|9  7|9 http://purl.obolibrary.org/obo/BFO_0000050 9
+8
+-http://purl.obolibrary.org/obo/BFO_0000065|4 1 0|1  3|1 -http://purl.obolibrary.org/obo/BFO_0000065 0|1 -http://x/develops_from 0|2  0|2  3|3 -http://x/develops_from 2
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/develops_from|2 1 0|0  1|1 -http://x/develops_from 0
+-http://y.org/ont#xbn|6 0 1|0  2|0 -http://y.org/ont#xbn 1|0 http://purl.obolibrary.org/obo/BFO_0000065 1|2  4|2 http://purl.obolibrary.org/obo/BFO_0000065 3|2 http://x/develops_from 3|3  1|4 http://x/develops_from 5|5  3|5  4
+http://purl.obolibrary.org/obo/BFO_0000065|10 0 1|0  2|0  4|0 http://purl.obolibrary.org/obo/BFO_0000065 1|0 http://x/develops_from 1|2 http://x/develops_from 3|3  1|3  2|4  6|4 -http://y.org/ont#xbn 5|4 http://purl.obolibrary.org/obo/BFO_0000065 5|5  1|6  8|6 http://purl.obolibrary.org/obo/BFO_0000065 7|6 http://x/develops_from 7|7  5|8 http://x/develops_from 9|9  7|9  8
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/develops_from|2 0 1|0 http://x/develops_from 1|1  0
+http://y.org/ont#xbn|16 1 0|1  3|1  7|1 -http://purl.obolibrary.org/obo/BFO_0000065 0|1 http://y.org/ont#xbn 0|10  6|11  13|11 -http://purl.obolibrary.org/obo/BFO_0000065 10|11 http://y.org/ont#xbn 10|12  10|13  15|13 -http://purl.obolibrary.org/obo/BFO_0000065 12|13 -http://x/develops_from 12|14  12|14  15|15 -http://x/develops_from 14|2  0|3  5|3 -http://purl.obolibrary.org/obo/BFO_0000065 2|3 -http://x/develops_from 2|4  2|4  5|5 -http://x/develops_from 4|6  0|7  11|7  9|7 -http://purl.obolibrary.org/obo/BFO_0000065 6|7 -http://x/develops_from 6|8  6|8  9|9 -http://x/develops_from 8
+4
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/xoe_joa|3 1 0|1 -http://purl.obolibrary.org/obo/BFO_0000038 2|1 -http://x/xoe_joa 0|2 -http://x/part_of 0
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/xoe_joa|3 0 1|0 http://x/part_of 2|0 http://x/xoe_joa 1|2 http://purl.obolibrary.org/obo/BFO_0000038 1
+6
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/develops_from|2 1 0|0  1|1 -http://x/develops_from 0
+-http://y.org/ont#vme|4 0 1|0  2|0 -http://y.org/ont#vme 1|0 http://x/develops_from 1|2 http://x/develops_from 3|3  1|3  2
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/develops_from|8 0 1|0  2|0 http://x/develops_from 1|1  0|2  4|2  6|2 -http://y.org/ont#vme 3|2 http://x/develops_from 3|3  1|4 http://x/develops_from 5|5  3|5  4|6 http://x/develops_from 7|7  3|7  6
+http://y.org/ont#vme|6 1 0|1  3|1  5|1 -http://x/develops_from 0|1 http://y.org/ont#vme 0|2  0|2  3|3 -http://x/develops_from 2|4  0|4  5|5 -http://x/develops_from 4
+6
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/nka|4 0 1|0  2|0 -http://x/nka 1|0 http://y.org/ont#fse 1|2 http://y.org/ont#fse 3|3  1|3  2
+-http://y.org/ont#fse|2 1 0|0  1|1 -http://y.org/ont#fse 0
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/nka|6 1 0|1  3|1  5|1 -http://y.org/ont#fse 0|1 http://x/nka 0|2  0|2  3|3 -http://y.org/ont#fse 2|4  0|4  5|5 -http://y.org/ont#fse 4
+http://y.org/ont#fse|8 0 1|0  2|0 http://y.org/ont#fse 1|1  0|2  4|2  6|2 -http://x/nka 3|2 http://y.org/ont#fse 3|3  1|4 http://y.org/ont#fse 5|5  3|5  4|6 http://y.org/ont#fse 7|7  3|7  6
+6
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/causes|6 1 0|0  1|1  3|1 -http://x/causes 0|2  0|2  3|3  5|3 -http://x/causes 2|4  2|4  5|5 -http://x/causes 4
+-http://x/regulates|3 0 1|0 -http://x/regulates 1|0 http://y.org/ont#rui 2|2 http://y.org/ont#rui 1
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/causes|4 0 1|0  2|0 http://x/causes 1|1  0|2 http://x/causes 3|3  1|3  2
+http://x/regulates|3 1 0|1 -http://y.org/ont#rui 2|1 http://x/regulates 0|2 -http://y.org/ont#rui 0
+4
+-http://purl.obolibrary.org/obo/RO_0004835|2 1 0|1 -http://purl.obolibrary.org/obo/RO_0004835 0|1 -http://x/regulates 1
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+http://purl.obolibrary.org/obo/RO_0004835|2 0 1|0 http://purl.obolibrary.org/obo/RO_0004835 1|1 http://x/regulates 1
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+4
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://y.org/ont#rwi|2 1 0|1 -http://purl.obolibrary.org/obo/BFO_0000011 1|1 -http://y.org/ont#rwi 0
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://y.org/ont#rwi|2 0 1|0 http://y.org/ont#rwi 1|1 http://purl.obolibrary.org/obo/BFO_0000011 1
+4
+-http://www.ebi.ac.uk/efo/EFO_0001779|3 1 0|1 -http://www.ebi.ac.uk/efo/EFO_0001779 0|1 -http://x/oa 2|2 http://x/oa 0
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+http://www.ebi.ac.uk/efo/EFO_0001779|3 0 1|0 -http://x/oa 2|0 http://www.ebi.ac.uk/efo/EFO_0001779 1|2 http://x/oa 1
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+4
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/develops_from|3 1 0|1 -http://x/develops_from 0|1 -http://x/fa 2|2 -http://y.org/ont#gxi 0
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/develops_from|3 0 1|0 http://x/develops_from 1|0 http://y.org/ont#gxi 2|2 http://x/fa 1
+4
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/r|2 1 0|0 -http://x/located_in 0|1 -http://x/r 0
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/r|2 0 1|0 http://x/located_in 0|0 http://x/r 1
+8
+-http://purl.obolibrary.org/obo/BFO_0000040|7 0 1|0  2|0  4|0 -http://purl.obolibrary.org/obo/BFO_0000040 1|0 http://x/tpwa 1|0 http://y.org/ont#yvx 1|2 http://x/tpwa 3|3  1|4 http://x/tpwa 6|4 http://y.org/ont#yvx 5|5  1|6 http://y.org/ont#nor 5
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/tpwa|2 1 0|1 -http://x/tpwa 0
+-http://y.org/ont#yvx|3 1 0|1 -http://y.org/ont#nor 2|1 -http://y.org/ont#yvx 0|2 -http://x/tpwa 0
+http://purl.obolibrary.org/obo/BFO_0000040|16 1 0|1  3|1  5|1  8|1 -http://x/tpwa 0|1 -http://y.org/ont#yvx 0|1 http://purl.obolibrary.org/obo/BFO_0000040 0|10  12|10  14|10 -http://x/tpwa 9|10 -http://y.org/ont#yvx 9|10 http://purl.obolibrary.org/obo/BFO_0000040 9|11  9|12 -http://x/tpwa 11|13  9|14 -http://y.org/ont#nor 15|14 -http://y.org/ont#yvx 13|15 -http://x/tpwa 13|2  0|3 -http://x/tpwa 2|4  0|5 -http://y.org/ont#nor 6|5 -http://y.org/ont#yvx 4|6 -http://x/tpwa 4|7  0|8  10|8 -http://x/tpwa 7|9  7
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/tpwa|9 0 1|0  2|0 http://x/tpwa 1|2  4|2  6|2 -http://purl.obolibrary.org/obo/BFO_0000040 3|2 http://x/tpwa 3|2 http://y.org/ont#yvx 3|3  1|4 http://x/tpwa 5|5  3|6 http://x/tpwa 8|6 http://y.org/ont#yvx 7|7  3|8 http://y.org/ont#nor 7
+http://y.org/ont#yvx|3 0 1|0 http://x/tpwa 2|0 http://y.org/ont#yvx 1|2 http://y.org/ont#nor 1
+8
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/r|4 1 0|1 -http://x/overlaps 3|1 -http://y.org/ont#ixn 0|2 -http://x/overlaps 0|3 -http://x/overlaps 2
+-http://y.org/ont#ixn|4 1 0|1 -http://x/overlaps 3|1 -http://y.org/ont#ixn 0|2 -http://x/overlaps 0|3 -http://x/overlaps 2
+-http://y.org/ont#sgn|6 1 0|1  3|1 -http://y.org/ont#ixn 0|1 -http://y.org/ont#sgn 0|2  0|3 -http://x/overlaps 5|3 -http://y.org/ont#ixn 2|4 -http://x/overlaps 2|5 -http://x/overlaps 4
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/r|4 0 1|0 http://x/overlaps 2|0 http://y.org/ont#ixn 1|2 http://x/overlaps 3|3 http://x/overlaps 1
+http://y.org/ont#ixn|4 0 1|0 http://x/overlaps 2|0 http://y.org/ont#ixn 1|2 http://x/overlaps 3|3 http://x/overlaps 1
+http://y.org/ont#sgn|6 0 1|0  2|0 http://y.org/ont#ixn 1|0 http://y.org/ont#sgn 1|2 http://x/overlaps 4|2 http://y.org/ont#ixn 3|3  1|4 http://x/overlaps 5|5 http://x/overlaps 3
+8
+-http://www.ebi.ac.uk/efo/EFO_0001167|2 1 0|1 -http://purl.obolibrary.org/obo/BFO_0000001 1|1 -http://www.ebi.ac.uk/efo/EFO_0001167 0
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/treats|4 1 0|1  3|1 -http://www.ebi.ac.uk/efo/EFO_0001167 0|1 -http://x/treats 0|2  0|3 -http://purl.obolibrary.org/obo/BFO_0000001 3|3 -http://www.ebi.ac.uk/efo/EFO_0001167 2
+-http://y.org/ont#ymz|4 0 1|0  2|0 -http://y.org/ont#ymz 1|0 http://www.ebi.ac.uk/efo/EFO_0001167 1|2 http://www.ebi.ac.uk/efo/EFO_0001167 3|3  1|3 http://purl.obolibrary.org/obo/BFO_0000001 3
+http://www.ebi.ac.uk/efo/EFO_0001167|6 0 1|0  2|0 http://www.ebi.ac.uk/efo/EFO_0001167 1|1 http://purl.obolibrary.org/obo/BFO_0000001 1|2  4|2 -http://y.org/ont#ymz 3|2 http://www.ebi.ac.uk/efo/EFO_0001167 3|3  1|4 http://www.ebi.ac.uk/efo/EFO_0001167 5|5  3|5 http://purl.obolibrary.org/obo/BFO_0000001 5
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/treats|4 0 1|0  2|0 http://www.ebi.ac.uk/efo/EFO_0001167 1|0 http://x/treats 1|2 http://www.ebi.ac.uk/efo/EFO_0001167 3|3  1|3 http://purl.obolibrary.org/obo/BFO_0000001 3
+http://y.org/ont#ymz|10 1 0|1  3|1  5|1 -http://www.ebi.ac.uk/efo/EFO_0001167 0|1 http://y.org/ont#ymz 0|2  0|3 -http://purl.obolibrary.org/obo/BFO_0000001 3|3 -http://www.ebi.ac.uk/efo/EFO_0001167 2|4  0|5  7|5 -http://purl.obolibrary.org/obo/BFO_0000001 5|5 -http://www.ebi.ac.uk/efo/EFO_0001167 4|6  4|7  9|7 -http://www.ebi.ac.uk/efo/EFO_0001167 6|7 http://y.org/ont#ymz 6|8  6|9 -http://purl.obolibrary.org/obo/BFO_0000001 9|9 -http://www.ebi.ac.uk/efo/EFO_0001167 8
+4
+-http://www.ebi.ac.uk/efo/EFO_0001995|4 1 0|1 -http://purl.obolibrary.org/obo/RO_0003890 3|1 -http://www.ebi.ac.uk/efo/EFO_0001995 0|2 -http://x/vayzeia 0|3 -http://x/vayzeia 2
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+http://www.ebi.ac.uk/efo/EFO_0001995|4 0 1|0 http://www.ebi.ac.uk/efo/EFO_0001995 1|0 http://x/vayzeia 2|2 http://x/vayzeia 3|3 http://purl.obolibrary.org/obo/RO_0003890 1
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+8
+-http://purl.obolibrary.org/obo/BFO_0000059|2 1 0|1 -http://purl.obolibrary.org/obo/BFO_0000059 0
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/treats|4 1 0|1  3|1 -http://purl.obolibrary.org/obo/BFO_0000059 0|1 -http://x/treats 0|2  0|3 -http://purl.obolibrary.org/obo/BFO_0000059 2
+-http://y.org/ont#jjw|2 0 1|0 http://purl.obolibrary.org/obo/BFO_0000059 1
+http://purl.obolibrary.org/obo/BFO_0000059|2 0 1|0 http://purl.obolibrary.org/obo/BFO_0000059 1
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/treats|4 0 1|0  2|0 http://purl.obolibrary.org/obo/BFO_0000059 1|0 http://x/treats 1|2 http://purl.obolibrary.org/obo/BFO_0000059 3|3  1
+http://y.org/ont#jjw|2 1 0|1 -http://purl.obolibrary.org/obo/BFO_0000059 0
+6
+-http://purl.obolibrary.org/obo/BFO_0000032|2 1 0|0  1|1 -http://purl.obolibrary.org/obo/BFO_0000032 0
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/afea|4 0 1|0  2|0 -http://x/afea 1|0 http://purl.obolibrary.org/obo/BFO_0000032 1|2 http://purl.obolibrary.org/obo/BFO_0000032 3|3  1|3  2
+http://purl.obolibrary.org/obo/BFO_0000032|6 0 1|0  2|0 http://purl.obolibrary.org/obo/BFO_0000032 1|1  0|2  4|2 -http://x/afea 3|2 http://purl.obolibrary.org/obo/BFO_0000032 3|3  1|4 http://purl.obolibrary.org/obo/BFO_0000032 5|5  3|5  4
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/afea|10 1 0|1  3|1  5|1 -http://purl.obolibrary.org/obo/BFO_0000032 0|1 http://x/afea 0|2  0|2  3|3 -http://purl.obolibrary.org/obo/BFO_0000032 2|4  0|4  5|5  7|5 -http://purl.obolibrary.org/obo/BFO_0000032 4|6  4|7  9|7 -http://purl.obolibrary.org/obo/BFO_0000032 6|7 http://x/afea 6|8  6|8  9|9 -http://purl.obolibrary.org/obo/BFO_0000032 8
+6
+-http://purl.obolibrary.org/obo/RO_0003659|3 1 0|1 -http://purl.obolibrary.org/obo/RO_0003659 0|1 -http://x/overlaps 2|2 -http://x/overlaps 0
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://y.org/ont#znc|5 1 0|1  3|1 -http://purl.obolibrary.org/obo/RO_0003659 0|1 -http://y.org/ont#znc 0|2  0|3 -http://purl.obolibrary.org/obo/RO_0003659 2|3 -http://x/overlaps 4|4 -http://x/overlaps 2
+http://purl.obolibrary.org/obo/RO_0003659|3 0 1|0 http://purl.obolibrary.org/obo/RO_0003659 1|0 http://x/overlaps 2|2 http://x/overlaps 1
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://y.org/ont#znc|5 0 1|0  2|0 http://purl.obolibrary.org/obo/RO_0003659 1|0 http://y.org/ont#znc 1|2 http://purl.obolibrary.org/obo/RO_0003659 3|2 http://x/overlaps 4|3  1|4 http://x/overlaps 3
+4
+-http://purl.obolibrary.org/obo/BFO_0000052|3 1 0|1 -http://purl.obolibrary.org/obo/BFO_0000052 0|1 http://y.org/ont#nni 2|2 -http://x/ovrcvsua 0
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+http://purl.obolibrary.org/obo/BFO_0000052|3 0 1|0 http://purl.obolibrary.org/obo/BFO_0000052 1|0 http://x/ovrcvsua 2|2 -http://y.org/ont#nni 1
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+4
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://y.org/ont#fhl|2 1 0|0  1|1 -http://y.org/ont#fhl 0
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://y.org/ont#fhl|2 0 1|0 http://y.org/ont#fhl 1|1  0
+4
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/_oea|3 1 0|1 -http://x/_oea 0|1 -http://x/laurcnha 2|2 -http://y.org/ont#vso 0
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/_oea|3 0 1|0 http://x/_oea 1|0 http://y.org/ont#vso 2|2 http://x/laurcnha 1
+4
+-http://www.ebi.ac.uk/efo/EFO_0001033|3 1 0|1 -http://www.ebi.ac.uk/efo/EFO_0001033 0|1 http://purl.obolibrary.org/obo/BFO_0000066 2|2 -http://x/yrida 0
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+http://www.ebi.ac.uk/efo/EFO_0001033|3 0 1|0 http://www.ebi.ac.uk/efo/EFO_0001033 1|0 http://x/yrida 2|2 -http://purl.obolibrary.org/obo/BFO_0000066 1
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+4
+-http://www.ebi.ac.uk/efo/EFO_0000604|2 1 0|0  1|1 -http://www.ebi.ac.uk/efo/EFO_0000604 0
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+http://www.ebi.ac.uk/efo/EFO_0000604|2 0 1|0 http://www.ebi.ac.uk/efo/EFO_0000604 1|1  0
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+6
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/s|2 1 0|1 -http://purl.obolibrary.org/obo/BFO_0000038 1|1 -http://x/thgpvtada 0
+-http://x/thgpvtada|2 1 0|1 -http://purl.obolibrary.org/obo/BFO_0000038 1|1 -http://x/thgpvtada 0
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/s|2 0 1|0 http://x/thgpvtada 1|1 http://purl.obolibrary.org/obo/BFO_0000038 1
+http://x/thgpvtada|2 0 1|0 http://x/thgpvtada 1|1 http://purl.obolibrary.org/obo/BFO_0000038 1
+4
+-http://www.ebi.ac.uk/efo/EFO_0001411|3 0 1|0 -http://www.ebi.ac.uk/efo/EFO_0001411 1|0 http://purl.obolibrary.org/obo/BFO_0000056 2|2 http://purl.obolibrary.org/obo/BFO_0000048 1
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+http://www.ebi.ac.uk/efo/EFO_0001411|3 1 0|1 -http://purl.obolibrary.org/obo/BFO_0000048 2|1 http://www.ebi.ac.uk/efo/EFO_0001411 0|2 -http://purl.obolibrary.org/obo/BFO_0000056 0
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+8
+-http://www.ebi.ac.uk/efo/EFO_0001994|2 1 0|0  1|1 -http://www.ebi.ac.uk/efo/EFO_0001994 0
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/t|4 0 1|0  2|0 -http://x/t 1|0 http://www.ebi.ac.uk/efo/EFO_0001994 1|2 http://www.ebi.ac.uk/efo/EFO_0001994 3|3  1|3  2
+-http://y.org/ont#bdq|6 1 0|1  3|1 -http://y.org/ont#bdq 0|1 http://x/t 0|2  0|3  5|3 -http://www.ebi.ac.uk/efo/EFO_0001994 2|3 http://x/t 2|4  2|4  5|5 -http://www.ebi.ac.uk/efo/EFO_0001994 4
+http://www.ebi.ac.uk/efo/EFO_0001994|6 0 1|0  2|0 http://www.ebi.ac.uk/efo/EFO_0001994 1|1  0|2  4|2 -http://x/t 3|2 http://www.ebi.ac.uk/efo/EFO_0001994 3|3  1|4 http://www.ebi.ac.uk/efo/EFO_0001994 5|5  3|5  4
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/t|10 1 0|1  3|1  5|1 -http://www.ebi.ac.uk/efo/EFO_0001994 0|1 http://x/t 0|2  0|2  3|3 -http://www.ebi.ac.uk/efo/EFO_0001994 2|4  0|4  5|5  7|5 -http://www.ebi.ac.uk/efo/EFO_0001994 4|6  4|7  9|7 -http://www.ebi.ac.uk/efo/EFO_0001994 6|7 http://x/t 6|8  6|8  9|9 -http://www.ebi.ac.uk/efo/EFO_0001994 8
+http://y.org/ont#bdq|6 0 1|0  2|0 -http://x/t 1|0 http://y.org/ont#bdq 1|2  4|2 -http://x/t 3|2 http://www.ebi.ac.uk/efo/EFO_0001994 3|3  1|4 http://www.ebi.ac.uk/efo/EFO_0001994 5|5  3|5  4
+4
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/ha|3 1 0|0  1|1 -http://x/ha 0|1 http://x/has_part 2|2 -http://y.org/ont#dpa 0
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/ha|3 0 1|0 http://x/ha 1|0 http://y.org/ont#dpa 2|1  0|2 -http://x/has_part 1
+6
+-http://purl.obolibrary.org/obo/BFO_0000026|4 1 0|1 -http://purl.obolibrary.org/obo/BFO_0000026 0|1 -http://x/ddrokoa 3|2 http://y.org/ont#ach 0|3 -http://y.org/ont#ach 2
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/vb_lisga|6 0 1|0  2|0 -http://x/vb_lisga 1|0 http://purl.obolibrary.org/obo/BFO_0000026 1|2 -http://y.org/ont#ach 4|2 http://purl.obolibrary.org/obo/BFO_0000026 3|3  1|4 http://y.org/ont#ach 5|5 http://x/ddrokoa 3
+http://purl.obolibrary.org/obo/BFO_0000026|14 0 1|0  4|0 -http://y.org/ont#ach 2|0 http://purl.obolibrary.org/obo/BFO_0000026 1|10 -http://y.org/ont#ach 12|10 http://purl.obolibrary.org/obo/BFO_0000026 11|11  5|12 http://y.org/ont#ach 13|13 http://x/ddrokoa 11|2 http://y.org/ont#ach 3|3 http://x/ddrokoa 1|4  10|4  6|4 -http://x/vb_lisga 5|4 http://purl.obolibrary.org/obo/BFO_0000026 5|5  1|6 -http://y.org/ont#ach 8|6 http://purl.obolibrary.org/obo/BFO_0000026 7|7  5|8 http://y.org/ont#ach 9|9 http://x/ddrokoa 7
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/vb_lisga|10 1 0|1  3|1  7|1 -http://purl.obolibrary.org/obo/BFO_0000026 0|1 http://x/vb_lisga 0|2  0|3 -http://purl.obolibrary.org/obo/BFO_0000026 2|3 -http://x/ddrokoa 5|4 http://y.org/ont#ach 2|5 -http://y.org/ont#ach 4|6  0|7 -http://purl.obolibrary.org/obo/BFO_0000026 6|7 -http://x/ddrokoa 9|8 http://y.org/ont#ach 6|9 -http://y.org/ont#ach 8
+4
+-http://purl.obolibrary.org/obo/BFO_0000059|3 1 0|1 -http://purl.obolibrary.org/obo/BFO_0000059 0|1 -http://x/p 2|2 -http://x/develops_from 0
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+http://purl.obolibrary.org/obo/BFO_0000059|3 0 1|0 http://purl.obolibrary.org/obo/BFO_0000059 1|0 http://x/develops_from 2|2 http://x/p 1
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+refused
+refused
+4
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/treats|6 1 0|0  1|1  3|1 -http://x/treats 0|2  0|2  3|3  5|3 -http://x/treats 2|4  2|4  5|5 -http://x/treats 4
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/treats|4 0 1|0  2|0 http://x/treats 1|1  0|2 http://x/treats 3|3  1|3  2
+8
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/develops_from|2 1 0|0  1|1 -http://x/develops_from 0|1 http://x/naffa 0
+-http://x/naffa|2 1 0|1 -http://x/naffa 0
+-http://y.org/ont#trm|2 0 1|0 -http://y.org/ont#trm 1|0 http://x/naffa 1|1  0
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/develops_from|2 0 1|0 -http://x/naffa 1|0 http://x/develops_from 1|1  0
+http://x/naffa|4 0 1|0  2|0 http://x/naffa 1|2 -http://y.org/ont#trm 3|2 http://x/naffa 3|3  1|3  2
+http://y.org/ont#trm|6 1 0|0  1|1  3|1 -http://x/naffa 0|1 http://y.org/ont#trm 0|2  0|3  5|3 -http://x/naffa 2|4  2|4  5|5 -http://x/naffa 4|5 http://y.org/ont#trm 4
+8
+-http://purl.obolibrary.org/obo/RO_0002568|4 0 1|0  2|0 -http://purl.obolibrary.org/obo/RO_0002568 1|0 http://www.ebi.ac.uk/efo/EFO_0000301 1|2 http://www.ebi.ac.uk/efo/EFO_0000301 3|3  1
+-http://www.ebi.ac.uk/efo/EFO_0000301|2 1 0|1 -http://www.ebi.ac.uk/efo/EFO_0000301 0
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/located_in|3 1 0|1 -http://www.ebi.ac.uk/efo/EFO_0000301 0|1 -http://x/ivubdsa 2|1 -http://x/located_in 0|2 -http://x/ivubdsa 0
+http://purl.obolibrary.org/obo/RO_0002568|10 1 0|1  3|1  5|1 -http://www.ebi.ac.uk/efo/EFO_0000301 0|1 http://purl.obolibrary.org/obo/RO_0002568 0|2  0|3 -http://www.ebi.ac.uk/efo/EFO_0000301 2|4  0|5  7|5 -http://www.ebi.ac.uk/efo/EFO_0000301 4|6  4|7  9|7 -http://www.ebi.ac.uk/efo/EFO_0000301 6|7 http://purl.obolibrary.org/obo/RO_0002568 6|8  6|9 -http://www.ebi.ac.uk/efo/EFO_0000301 8
+http://www.ebi.ac.uk/efo/EFO_0000301|6 0 1|0  2|0 http://www.ebi.ac.uk/efo/EFO_0000301 1|2  4|2 -http://purl.obolibrary.org/obo/RO_0002568 3|2 http://www.ebi.ac.uk/efo/EFO_0000301 3|3  1|4 http://www.ebi.ac.uk/efo/EFO_0000301 5|5  3
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/located_in|3 0 1|0 http://www.ebi.ac.uk/efo/EFO_0000301 1|0 http://x/ivubdsa 2|0 http://x/located_in 1|2 http://x/ivubdsa 1
+6
+-http://purl.obolibrary.org/obo/RO_0004939|2 1 0|1 -http://purl.obolibrary.org/obo/BFO_0000032 1|1 -http://purl.obolibrary.org/obo/RO_0004939 0
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/muoma|4 0 1|0  2|0 -http://x/muoma 1|0 http://purl.obolibrary.org/obo/RO_0004939 1|2 http://purl.obolibrary.org/obo/RO_0004939 3|3  1|3 http://purl.obolibrary.org/obo/BFO_0000032 3
+http://purl.obolibrary.org/obo/RO_0004939|6 0 1|0  2|0 http://purl.obolibrary.org/obo/RO_0004939 1|1 http://purl.obolibrary.org/obo/BFO_0000032 1|2  4|2 -http://x/muoma 3|2 http://purl.obolibrary.org/obo/RO_0004939 3|3  1|4 http://purl.obolibrary.org/obo/RO_0004939 5|5  3|5 http://purl.obolibrary.org/obo/BFO_0000032 5
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/muoma|10 1 0|1  3|1  5|1 -http://purl.obolibrary.org/obo/RO_0004939 0|1 http://x/muoma 0|2  0|3 -http://purl.obolibrary.org/obo/BFO_0000032 3|3 -http://purl.obolibrary.org/obo/RO_0004939 2|4  0|5  7|5 -http://purl.obolibrary.org/obo/BFO_0000032 5|5 -http://purl.obolibrary.org/obo/RO_0004939 4|6  4|7  9|7 -http://purl.obolibrary.org/obo/RO_0004939 6|7 http://x/muoma 6|8  6|9 -http://purl.obolibrary.org/obo/BFO_0000032 9|9 -http://purl.obolibrary.org/obo/RO_0004939 8
+4
+-http://purl.obolibrary.org/obo/RO_0004905|6 1 0|1  3|1 -http://purl.obolibrary.org/obo/RO_0004905 0|1 -http://www.ebi.ac.uk/efo/EFO_0000552 2|2 -http://www.ebi.ac.uk/efo/EFO_0000552 0|3 http://purl.obolibrary.org/obo/RO_0004905 4|3 http://www.ebi.ac.uk/efo/EFO_0000552 5|4  0|5 http://www.ebi.ac.uk/efo/EFO_0000552 4
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+http://purl.obolibrary.org/obo/RO_0004905|12 0 1|0  4|0  7|0 http://purl.obolibrary.org/obo/RO_0004905 1|0 http://www.ebi.ac.uk/efo/EFO_0000552 2|10  6|11 http://www.ebi.ac.uk/efo/EFO_0000552 10|2 http://www.ebi.ac.uk/efo/EFO_0000552 1|3  1|4 -http://purl.obolibrary.org/obo/RO_0004905 3|4 -http://www.ebi.ac.uk/efo/EFO_0000552 5|5 -http://www.ebi.ac.uk/efo/EFO_0000552 3|6  1|7  9|7 -http://purl.obolibrary.org/obo/RO_0004905 6|7 -http://www.ebi.ac.uk/efo/EFO_0000552 8|8 -http://www.ebi.ac.uk/efo/EFO_0000552 6|9 http://purl.obolibrary.org/obo/RO_0004905 10|9 http://www.ebi.ac.uk/efo/EFO_0000552 11
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+6
+-http://www.ebi.ac.uk/efo/EFO_0000465|3 1 0|1 -http://purl.obolibrary.org/obo/BFO_0000008 2|1 -http://www.ebi.ac.uk/efo/EFO_0000465 0|2 -http://purl.obolibrary.org/obo/BFO_0000008 0
+-http://www.ebi.ac.uk/efo/EFO_0001010|5 1 0|0  1|1  3|1 -http://www.ebi.ac.uk/efo/EFO_0000465 0|1 -http://www.ebi.ac.uk/efo/EFO_0001010 0|2  0|3 -http://purl.obolibrary.org/obo/BFO_0000008 4|3 -http://www.ebi.ac.uk/efo/EFO_0000465 2|4 -http://purl.obolibrary.org/obo/BFO_0000008 2
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+http://www.ebi.ac.uk/efo/EFO_0000465|3 0 1|0 http://purl.obolibrary.org/obo/BFO_0000008 2|0 http://www.ebi.ac.uk/efo/EFO_0000465 1|2 http://purl.obolibrary.org/obo/BFO_0000008 1
+http://www.ebi.ac.uk/efo/EFO_0001010|5 0 1|0  2|0 http://www.ebi.ac.uk/efo/EFO_0000465 1|0 http://www.ebi.ac.uk/efo/EFO_0001010 1|1  0|2 http://purl.obolibrary.org/obo/BFO_0000008 4|2 http://www.ebi.ac.uk/efo/EFO_0000465 3|3  1|4 http://purl.obolibrary.org/obo/BFO_0000008 3
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+6
+-http://purl.obolibrary.org/obo/RO_0004581|2 1 0|1 -http://purl.obolibrary.org/obo/RO_0004581 0
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/part_of|3 0 1|0 -http://x/part_of 1|0 http://purl.obolibrary.org/obo/RO_0004581 1|0 http://y.org/ont#nsh 2|2 http://y.org/ont#nsh 1
+http://purl.obolibrary.org/obo/RO_0004581|8 0 1|0  2|0 http://purl.obolibrary.org/obo/RO_0004581 1|2  6|2 -http://x/part_of 3|2 http://purl.obolibrary.org/obo/RO_0004581 3|2 http://y.org/ont#nsh 4|3  1|4 http://y.org/ont#nsh 3|5  3|6 -http://purl.obolibrary.org/obo/RO_0004581 5|6 -http://y.org/ont#nsh 7|6 http://x/part_of 5|7 -http://y.org/ont#nsh 5
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/part_of|14 1 0|1  3|1  7|1 -http://purl.obolibrary.org/obo/RO_0004581 0|1 -http://y.org/ont#nsh 2|1 http://x/part_of 0|10 -http://y.org/ont#nsh 8|11 -http://x/part_of 12|11 http://purl.obolibrary.org/obo/RO_0004581 12|11 http://y.org/ont#nsh 13|12  8|13 http://y.org/ont#nsh 12|2 -http://y.org/ont#nsh 0|3 -http://x/part_of 4|3 http://purl.obolibrary.org/obo/RO_0004581 4|3 http://y.org/ont#nsh 5|4  0|5 http://y.org/ont#nsh 4|6  0|7  9|7 -http://purl.obolibrary.org/obo/RO_0004581 6|8  6|9  11|9 -http://purl.obolibrary.org/obo/RO_0004581 8|9 -http://y.org/ont#nsh 10|9 http://x/part_of 8
+4
+-http://www.ebi.ac.uk/efo/EFO_0001828|3 1 0|1 -http://www.ebi.ac.uk/efo/EFO_0001828 0|1 -http://x/kxboyna 2|2 -http://x/kxboyna 0
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+http://www.ebi.ac.uk/efo/EFO_0001828|3 0 1|0 http://www.ebi.ac.uk/efo/EFO_0001828 1|0 http://x/kxboyna 2|2 http://x/kxboyna 1
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+4
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://y.org/ont#kbm|3 1 0|1 -http://purl.obolibrary.org/obo/BFO_0000026 2|1 -http://y.org/ont#kbm 0|2 -http://x/vivla 0
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://y.org/ont#kbm|3 0 1|0 http://x/vivla 2|0 http://y.org/ont#kbm 1|2 http://purl.obolibrary.org/obo/BFO_0000026 1
+4
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/xobhoa|4 1 0|1 -http://x/ibgua 3|1 -http://x/xobhoa 0|2 -http://x/ibgua 0|3 http://x/ibgua 2
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/xobhoa|4 0 1|0 http://x/ibgua 2|0 http://x/xobhoa 1|2 -http://x/ibgua 3|3 http://x/ibgua 1
+8
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/bga|3 1 0|0 -http://x/jfa 2|1 -http://x/bga 0|2 -http://x/jfa 0
+-http://x/develops_from|7 0 1|0  2|0 -http://x/develops_from 1|0 http://y.org/ont#wcn 1|2  4|2 http://x/bga 3|2 http://y.org/ont#wcn 3|3  1|4 http://x/bga 5|4 http://x/jfa 6|5  3|6 http://x/jfa 4
+-http://y.org/ont#wcn|5 1 0|1  3|1 -http://x/bga 0|1 -http://y.org/ont#wcn 0|2  0|2 -http://x/jfa 4|3 -http://x/bga 2|4 -http://x/jfa 2
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/bga|3 0 1|0 http://x/bga 1|0 http://x/jfa 2|2 http://x/jfa 0
+http://x/develops_from|19 1 0|1  3|1  8|1 -http://y.org/ont#wcn 0|1 http://x/develops_from 0|10 -http://x/bga 9|11 -http://x/jfa 9|12  7|13  15|13 -http://y.org/ont#wcn 12|13 http://x/develops_from 12|14  12|15  17|15 -http://x/bga 14|15 -http://y.org/ont#wcn 14|16  14|16 -http://x/jfa 18|17 -http://x/bga 16|18 -http://x/jfa 16|2  0|3  5|3 -http://x/bga 2|3 -http://y.org/ont#wcn 2|4  2|4 -http://x/jfa 6|5 -http://x/bga 4|6 -http://x/jfa 4|7  0|8  10|8  13|8 -http://x/bga 7|8 -http://y.org/ont#wcn 7|9  7|9 -http://x/jfa 11
+http://y.org/ont#wcn|12 0 1|0  2|0  5|0 http://x/bga 1|0 http://y.org/ont#wcn 1|10  8|11 http://x/jfa 9|2 http://x/bga 3|2 http://x/jfa 4|3  1|4 http://x/jfa 2|5  7|5 -http://x/develops_from 6|5 http://y.org/ont#wcn 6|6  1|7  9|7 http://x/bga 8|7 http://y.org/ont#wcn 8|8  6|9 http://x/bga 10|9 http://x/jfa 11
+6
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/q|4 0 1|0  2|0 -http://x/q 1|0 http://y.org/ont#wzn 1|2 http://y.org/ont#wzn 3|3  1|3 http://purl.obolibrary.org/obo/RO_0003175 3
+-http://y.org/ont#wzn|2 1 0|1 -http://purl.obolibrary.org/obo/RO_0003175 1|1 -http://y.org/ont#wzn 0
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/q|6 1 0|1  3|1  5|1 -http://y.org/ont#wzn 0|1 http://x/q 0|2  0|3 -http://purl.obolibrary.org/obo/RO_0003175 3|3 -http://y.org/ont#wzn 2|4  0|5 -http://purl.obolibrary.org/obo/RO_0003175 5|5 -http://y.org/ont#wzn 4
+http://y.org/ont#wzn|8 0 1|0  2|0 http://y.org/ont#wzn 1|1 http://purl.obolibrary.org/obo/RO_0003175 1|2  4|2  6|2 -http://x/q 3|2 http://y.org/ont#wzn 3|3  1|4 http://y.org/ont#wzn 5|5  3|5 http://purl.obolibrary.org/obo/RO_0003175 5|6 http://y.org/ont#wzn 7|7  3|7 http://purl.obolibrary.org/obo/RO_0003175 7
+8
+-http://www.w3.org/2002/07/owl#topObjectProperty|6 1 0|0  1|1  3|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0|1 http://www.w3.org/2002/07/owl#topObjectProperty 0|2  0|2  3|3  5|3 -http://www.w3.org/2002/07/owl#topObjectProperty 2|4  2|4  5|5 -http://www.w3.org/2002/07/owl#topObjectProperty 4|5 http://www.w3.org/2002/07/owl#topObjectProperty 4
+-http://x/la|2 1 0|1 -http://x/la 0
+-http://x/overlaps|2 1 0|0  1|1 -http://x/overlaps 0
+-http://y.org/ont#ato|4 0 1|0  2|0 -http://y.org/ont#ato 1|0 http://x/la 1|2 http://x/la 3|3  1
+http://www.w3.org/2002/07/owl#topObjectProperty|8 0 1|0  2|0  5|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0|2 -http://www.w3.org/2002/07/owl#topObjectProperty 3|2 http://www.w3.org/2002/07/owl#topObjectProperty 3|3  1|3  2|4  1|4  5|5  7|5 -http://www.w3.org/2002/07/owl#topObjectProperty 4|6  4|6  7|7 -http://www.w3.org/2002/07/owl#topObjectProperty 6|7 http://www.w3.org/2002/07/owl#topObjectProperty 6
+http://x/la|6 0 1|0  2|0 http://x/la 1|2  4|2 -http://y.org/ont#ato 3|2 http://x/la 3|3  1|4 http://x/la 5|5  3
+http://x/overlaps|2 0 1|0 http://x/overlaps 1|1  0|1  0
+http://y.org/ont#ato|10 1 0|1  3|1  5|1 -http://x/la 0|1 http://y.org/ont#ato 0|2  0|3 -http://x/la 2|4  0|5  7|5 -http://x/la 4|6  4|7  9|7 -http://x/la 6|7 http://y.org/ont#ato 6|8  6|9 -http://x/la 8
+6
+-http://purl.obolibrary.org/obo/RO_0003358|2 1 0|1 -http://purl.obolibrary.org/obo/RO_0003358 0|1 -http://x/oria 1
+-http://www.w3.org/2002/07/owl#topObjectProperty|6 1 0|0  1|1  3|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0|1 http://www.w3.org/2002/07/owl#topObjectProperty 0|2  0|2  3|3  5|3 -http://www.w3.org/2002/07/owl#topObjectProperty 2|4  2|4  5|5 -http://www.w3.org/2002/07/owl#topObjectProperty 4|5 http://www.w3.org/2002/07/owl#topObjectProperty 4
+-http://x/has_part|4 0 1|0  2|0 -http://x/has_part 1|0 http://purl.obolibrary.org/obo/RO_0003358 1|2 http://purl.obolibrary.org/obo/RO_0003358 3|3  1|3 http://x/oria 3
+http://purl.obolibrary.org/obo/RO_0003358|6 0 1|0  2|0 http://purl.obolibrary.org/obo/RO_0003358 1|1 http://x/oria 1|2  4|2 -http://x/has_part 3|2 http://purl.obolibrary.org/obo/RO_0003358 3|3  1|4 http://purl.obolibrary.org/obo/RO_0003358 5|5  3|5 http://x/oria 5
+http://www.w3.org/2002/07/owl#topObjectProperty|8 0 1|0  2|0  5|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0|2 -http://www.w3.org/2002/07/owl#topObjectProperty 3|2 http://www.w3.org/2002/07/owl#topObjectProperty 3|3  1|3  2|4  1|4  5|5  7|5 -http://www.w3.org/2002/07/owl#topObjectProperty 4|6  4|6  7|7 -http://www.w3.org/2002/07/owl#topObjectProperty 6|7 http://www.w3.org/2002/07/owl#topObjectProperty 6
+http://x/has_part|10 1 0|1  3|1  5|1 -http://purl.obolibrary.org/obo/RO_0003358 0|1 http://x/has_part 0|2  0|3 -http://purl.obolibrary.org/obo/RO_0003358 2|3 -http://x/oria 3|4  0|5  7|5 -http://purl.obolibrary.org/obo/RO_0003358 4|5 -http://x/oria 5|6  4|7  9|7 -http://purl.obolibrary.org/obo/RO_0003358 6|7 http://x/has_part 6|8  6|9 -http://purl.obolibrary.org/obo/RO_0003358 8|9 -http://x/oria 9
+4
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://x/nqdjjhzfa|3 1 0|1 -http://www.ebi.ac.uk/efo/EFO_0000911 2|1 -http://x/nqdjjhzfa 0|2 -http://y.org/ont#gqf 0
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://x/nqdjjhzfa|3 0 1|0 http://x/nqdjjhzfa 1|0 http://y.org/ont#gqf 2|2 http://www.ebi.ac.uk/efo/EFO_0000911 1
+4
+-http://www.w3.org/2002/07/owl#topObjectProperty|2 1 0|0  1|1 -http://www.w3.org/2002/07/owl#topObjectProperty 0
+-http://y.org/ont#kqi|2 1 0|1 -http://purl.obolibrary.org/obo/RO_0004898 1|1 -http://y.org/ont#kqi 0
+http://www.w3.org/2002/07/owl#topObjectProperty|2 0 1|0 http://www.w3.org/2002/07/owl#topObjectProperty 1|1  0
+http://y.org/ont#kqi|2 0 1|0 http://y.org/ont#kqi 1|1 http://purl.obolibrary.org/obo/RO_0004898 1
+refused
+refused
