@@ -33,7 +33,9 @@ writes.
 - owlmake wrote `owlmake.yaml` with `om make --plan-only --regenerate`. Then the `Makefile`,
   the `<id>.Makefile`, the `<id>-odk.yaml`, `run.sh` and `run.bat` were taken out of the tree,
   and `om make` ran the same lines in a bare `ubuntu:24.04`, which has no make, no Java and no
-  ROBOT.
+  ROBOT. For the runs of each target it had `rsync` and Python with pandas and rdflib as well: the
+  target `prepare_initial_release` needs the first, as `owlmake.yaml` says under `requires`, and
+  AfPO's own scripts the second.
 - Both sides ran on one day, and got the same downloads from one cache.
 - The lines are those of the repository's workflows, and `make prepare_release IMP=false
   PAT=false MIR=false` where they build no release ("release"). "Release with imports" is
@@ -44,11 +46,14 @@ writes.
 - Every file either side wrote is compared byte for byte. **Same** are those with the same
   bytes. **Different** are the others, and each is explained below. **Carried** are the files of
   the repository that neither side wrote: they say nothing about owlmake. **One side** are files
-  only one side wrote.
+  only one side wrote; "plugins" are ROBOT's `kgcl.jar` and `sssom.jar`, whose commands owlmake has
+  itself. `prepare_release` leaves a file alone that has the right bytes already, so where owlmake
+  wrote such a file again, with the same bytes, it is counted as same.
 - owlmake is om 0.5.0 at `8d17c89d`, which is dev at `aa345d68` with the fix for #1266. The
   binary is the one the tests ran (`cargo test --profile ci`, SHA-256 `c2270e1f21ae…`). That it is
   that commit was seen in the two tests of the fix, which pass with it and fail with a binary
-  of `95d3739c`. The files `owlmake.yaml` were written at `95d3739c`.
+  of `95d3739c`. Each `owlmake.yaml` was written at
+  `95d3739c`, and `8d17c89d` writes the same bytes.
 - Machine: 4 CPUs, 16 GB of memory, no swap. Several builds ran beside each other, so the times
   are rough.
 
@@ -64,19 +69,44 @@ writes.
 | COB | release with imports | 19 | 1: 1 a | 192 | 0 | 0 / 0 | 43 s / 5 s |
 | OHD | checks | 6 | 1: 1 b | 477 | 0 | 0 / 0 | 107 s / 53 s |
 | OHD | release | 17 | 6: 3 a, 3 d | 461 | 0 | 0 / 0 | 247 s / 70 s |
+| OHD | release with imports | 52 | 7: 4 a, 3 d | 449 | 0 | 0 / 0 | 3200 s / 330 s |
 | AfPO | checks | 9 | 1: 1 a | 76 | 0 | 0 / 0 | 68 s / 19 s |
 | AfPO | release | 22 | 6: 4 a, 2 c | 64 | 0 | 0 / 0 | 212 s / 21 s |
 | AfPO | release with imports | 20 | 1: 1 a | 74 | 0 | 2 / 2 | 141 s / 45 s |
+| AfPO | each target by itself | 45 | 7: 4 a, 3 c | 60 | 2, plugins | 0 / 0 | 2490 s / 200 s |
 | COLAO | checks | 6 | 1: 1 c | 134 | 0 | 0 / 0 | 78 s / 13 s |
 | COLAO | release | 12 | 3: 2 a, 1 b | 122 | 0 | 0 / 0 | 134 s / 23 s |
 | COLAO | release with imports | 15 | 3: 2 a, 1 b | 119 | 0 | 0 / 0 | 673 s / 46 s |
+| COLAO | each target by itself | 24 | 8: 5 a, 2 b, 1 c | 114 | 2, plugins | 0 / 0 | 528 s / 161 s |
 | gallont | checks | 4 | 5: 1 a, 1 b, 3 f | 70 | 0 | 0 / 0 | 71 s / 7 s |
 | gallont | release | 6 | 13: 3 a, 1 b, 7 e, 2 f | 61 | 0 | 0 / 0 | 80 s / 12 s |
 | gallont | release with imports | 14 | 22: 4 a, 1 b, 7 e, 10 f | 57 | 0 | 0 / 0 | 142 s / 58 s |
+| gallont | each target by itself | 25 | 24: 4 a, 7 e, 13 f | 57 | 2, plugins | 0 / 0 | 5594 s / 159 s |
 | PPO | checks | 9 | 2: 2 a | 115 | 0 | 0 / 0 | 80 s / 8 s |
 | PPO | release | 17 | 4: 4 a | 107 | 0 | 0 / 0 | 56 s / 18 s |
+| RBO | checks | 6 | 4: 1 a, 1 b, 2 g | 164 | 0 | 0 / 0 | 290 s / 174 s |
+| RBO | release | 10 | 8: 5 a, 1 b, 2 g | 152 | 0 | 0 / 0 | 252 s / 94 s |
+| RBO | `make all` | 12 | 8: 5 a, 1 b, 2 g | 158 | 0 | 0 / 0 | 1853 s / 178 s |
+| RBO | release with imports | 10 | 8: 5 a, 1 b, 2 g | 152 | 0 | 0 / 0 | 1861 s / 176 s |
+| SLSO | checks | 9 | 3: 1 a, 1 b, 1 g | 155 | 0 | 0 / 0 | 152 s / 38 s |
+| SLSO | release | 21 | 7: 4 a, 2 b, 1 g | 137 | 0 | 0 / 0 | 205 s / 63 s |
 | HsapDv, MmusDv, with one line changed | checks | 8 | 1: 1 g | 116 | 0 | 0 / 0 | 446 s / 15 s |
-| HsapDv, MmusDv, with one line changed | release | 66 | 3: 1 a, 2 g | 106 | 2 | 0 / 0 | 1358 s / 28 s |
+| HsapDv, MmusDv, with one line changed | release | 66 | 3: 1 a, 2 g | 106 | 2, plugins | 0 / 0 | 1358 s / 28 s |
+
+## Each target by itself
+
+| Repository | Targets run | Succeed on both | Fail on both | Fail with the ODK alone | Fail with owlmake alone | Files not there on either side |
+|---|---|---|---|---|---|---|
+| AfPO | 82 | 73 | 8 | `validate_idranges` | none | 10 |
+| COLAO | 64 | 62 | 2 | none | none | 4 |
+| gallont | 78 | 76 | 1 | `validate_idranges` | none | 7 |
+
+- `validate_idranges` fails with the ODK since its checker, Ammonite, downloads its libraries as it
+  starts, and the server refused this machine (HTTP 429). owlmake has the check itself.
+- The files not there on either side are release files: a release moves them to the root of the
+  repository, and they are compared there.
+- `om make --list-targets` also prints patterns, such as `subsets/{stem}.owl`. They are no targets, and
+  are in no count.
 
 ## Why files differ
 
@@ -90,7 +120,8 @@ The letters are those of the table.
   reports of RBO, and of 9 runs of ROBOT for `slso.obo` 6 gave owlmake's bytes and 3 make's.
 - **c. Chance in a file of ROBOT's.** ROBOT gives several results for one input, and owlmake's
   is one of them. Shown by running ROBOT again: `afpo.obo` 6 times, 5 with owlmake's bytes;
-  `afpo-full.obo` 9 times, 1 with owlmake's bytes; COLAO's `tmp/colao-preprocess.owl` 9 times,
+  `afpo-full.obo` 9 times, 1 with owlmake's bytes; `afpo-base.obo` and `afpo-simple.obo` 9 times each,
+  7 and 2 with owlmake's bytes; COLAO's `tmp/colao-preprocess.owl` 9 times,
   4 results, 2 with owlmake's bytes.
 - **d. `is_obsolete:` lines in OBO files.** owlmake writes the notes on such a line in
   alphabetical order, and ROBOT in another that is the same on every run (18 of 18). This is
