@@ -6800,6 +6800,18 @@ fn a_string_typed_in_one_axiom_alone_makes_two_where_it_moves_an_annotation() {
     );
 }
 
+/// So it is with two axioms of one document, in each format that states the datatype of a
+/// string or leaves it out. As ROBOT 1.9.10 converts `alone.ofn`, `alone.owx` and
+/// `alone.omn` of `typed-in-part` (`scripts/gen_typed_in_part_fixture.sh`).
+#[test]
+fn a_document_states_two_axioms_where_a_typed_string_moves_an_annotation() {
+    let cases = ["ofn", "owx", "omn"].map(|format| (format!("alone.{format}"), format!("alone.{format}.robot.ofn")));
+    assert_fixture_writes(
+        "typed-in-part",
+        &cases.each_ref().map(|(input, expected)| ("convert", input.as_str(), expected.as_str())),
+    );
+}
+
 /// A label that two classes have, or two properties, one of the ontology and one of its
 /// import, names the one that comes last in the order a hash set holds the entities of both.
 /// As ROBOT 1.9.10 builds `template-labels` (`scripts/gen_template_labels_fixture.sh`).

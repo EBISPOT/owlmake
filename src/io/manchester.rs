@@ -84,8 +84,11 @@ fn load_named(text: &str, cfg: ParserConfiguration<RcStr>) -> Result<Model> {
     let imported = super::imports::named_first(order.into_iter().map(|at| named[at].clone()));
     let text = remint_node_ids(&text);
     let (turned, framed) = with_statements_of_the_other_side(&text);
+    let marked = crate::strings::marked(&turned, &names_of_xsd(&turned));
+    // What is wrong with a document is said of it as it stands.
+    let as_it_stands = |e| axioms_of(&turned, ParserConfiguration::default()).err().unwrap_or(e);
     let (axioms, prefixes) =
-        axioms_of(&turned, cfg).map_err(|e| anyhow::anyhow!("Manchester syntax parse error: {e}"))?;
+        axioms_of(&marked, cfg).map_err(as_it_stands).map_err(|e| anyhow::anyhow!("Manchester syntax parse error: {e}"))?;
     let mut taken = crate::identity::Taken::default();
     axioms.into_iter().for_each(|ac| taken.take(ac));
     let (ont, stated_order) = taken.stated.into_parts();
@@ -99,6 +102,15 @@ fn load_named(text: &str, cfg: ParserConfiguration<RcStr>) -> Result<Model> {
     model.rdf_prefixes = declared(&model.prefixes);
     refuse_undeclared(&model, &text, &imported)?;
     Ok(model)
+}
+
+/// The prefixes a document has for the XSD namespace, each with its colon.
+fn names_of_xsd(text: &str) -> Vec<&str> {
+    let tokens = tokens(text);
+    let word = |i: usize| tokens.get(i).map_or("", |&(_, s, e)| &text[s..e]);
+    let declares = |i: &usize| word(*i).eq_ignore_ascii_case("Prefix:");
+    let of_xsd = |i: usize| word(i + 2).trim_matches(['<', '>']) == crate::strings::XSD;
+    (0..tokens.len()).filter(declares).filter(|i| of_xsd(*i)).map(|i| word(i + 1)).collect()
 }
 
 /// The axioms the document `text` states, in its order, and the prefixes it declares.

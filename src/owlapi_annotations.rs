@@ -28,6 +28,11 @@ pub fn held(added: impl IntoIterator<Item = Annotation<RcStr>>) -> Vec<Annotatio
     taken(added, order)
 }
 
+/// [`hold`], of annotations whose strings a reader has marked ([`crate::strings::marked`]).
+pub(crate) fn hold_marked(added: Vec<Annotation<RcStr>>) -> Vec<Annotation<RcStr>> {
+    hold(crate::strings::taken_annotations(added))
+}
+
 /// The annotations a reader's ontology holds of those it reads, in this
 /// order: those [`held`] holds once their literals are made
 /// ([`crate::model::literal_as_made`]), each as the reader read it, to be made
