@@ -632,7 +632,9 @@ pub fn cast(literal: LiteralRef<'_>, datatype: NamedNodeRef<'_>, rules: Rules) -
     let made = |text: String| Some(Literal::new_typed_literal(text, datatype));
     if own == datatype || own == xsd::STRING {
         let made = Literal::new_typed_literal(value, datatype);
-        return is_written_right(made.as_ref(), rules).then_some(made);
+        let bare = Literal::new_typed_literal(crate::number::without_blanks(value), datatype);
+        let written = if own == datatype { &bare } else { &made };
+        return is_written_right(written.as_ref(), rules).then_some(made);
     }
     if is_duration(datatype) {
         let duration = is_duration(own).then(|| Duration::parse(value, own))??;

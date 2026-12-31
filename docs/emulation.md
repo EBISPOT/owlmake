@@ -19,7 +19,7 @@ the version of a vocabulary. The releases are those of the ODK whose tool does i
 release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
 release before 1.5 has what 1.5 has.
 
-The list has 95 entries, 65 faults and 30 conventions.
+The list has 96 entries, 65 faults and 31 conventions.
 
 ## ROBOT
 
@@ -709,3 +709,12 @@ The list has 95 entries, 65 faults and 30 conventions.
 
 - The tool: Keeps it where the run did not make it.
 - owlmake: Removes it where the run came to it behind another file on the way.
+
+## Java
+
+### Numbers with a point that a tool in Java works out
+
+*convention; ODK 1.6, 1.6.1*
+
+- The tool: Prints a digit more than the number needs now and then, as Java 11 does: `9.2233720368547748E18`.
+- owlmake: Prints the fewest digits that read back as the number, as Java does from release 19 on: `9.223372036854775E18`.

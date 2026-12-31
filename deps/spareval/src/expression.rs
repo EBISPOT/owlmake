@@ -21,6 +21,7 @@ use sha2::{Sha256, Sha384, Sha512};
 use spargebra::algebra::Function;
 use sparopt::algebra::{Expression, GraphPattern};
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -120,7 +121,7 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
         Expression::Or(children) => {
             let children = children
                 .iter()
-                .map(|i| build_expression_evaluator(i, context))
+                .map(|i| build_string_evaluator(i, context))
                 .collect::<Result<Vec<_>, _>>()?;
             Rc::new(move |tuple| {
                 let mut error = false;
@@ -137,7 +138,7 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
         Expression::And(children) => {
             let children = children
                 .iter()
-                .map(|i| build_expression_evaluator(i, context))
+                .map(|i| build_string_evaluator(i, context))
                 .collect::<Result<Vec<_>, _>>()?;
             Rc::new(move |tuple| {
                 let mut error = false;
@@ -152,8 +153,8 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             })
         }
         Expression::Equal(a, b) => {
-            let a = build_expression_evaluator(a, context)?;
-            let b = build_expression_evaluator(b, context)?;
+            let a = build_string_evaluator(a, context)?;
+            let b = build_string_evaluator(b, context)?;
             Rc::new(move |tuple| equals(&a(tuple)?, &b(tuple)?).map(Into::into))
         }
         Expression::SameTerm(a, b) => {
@@ -198,8 +199,8 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                 Expression::Less(..) => Ordering::is_lt,
                 _ => Ordering::is_le,
             };
-            let a = build_expression_evaluator(a, context)?;
-            let b = build_expression_evaluator(b, context)?;
+            let a = build_string_evaluator(a, context)?;
+            let b = build_string_evaluator(b, context)?;
             let rules = context.rules();
             Rc::new(move |tuple| {
                 let (a, b) = (a(tuple)?, b(tuple)?);
@@ -281,7 +282,7 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             })
         }
         Expression::Not(e) => {
-            let e = build_expression_evaluator(e, context)?;
+            let e = build_string_evaluator(e, context)?;
             Rc::new(move |tuple| Some((!e(tuple)?.effective_boolean_value()?).into()))
         }
         Expression::Coalesce(l) => {
@@ -299,7 +300,7 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             })
         }
         Expression::If(a, b, c) => {
-            let a = build_expression_evaluator(a, context)?;
+            let a = build_string_evaluator(a, context)?;
             let b = build_expression_evaluator(b, context)?;
             let c = build_expression_evaluator(c, context)?;
             Rc::new(move |tuple| {
@@ -504,7 +505,7 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             Function::Concat => {
                 let l = parameters
                     .iter()
-                    .map(|e| build_expression_evaluator(e, context))
+                    .map(|e| build_string_evaluator(e, context))
                     .collect::<Result<Vec<_>, _>>()?;
                 Rc::new(move |tuple| {
                     let mut result = String::default();
@@ -525,7 +526,7 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             }
             Function::SubStr => {
                 let ends_early = context.rules().faults.substring_ends_early;
-                let source = build_expression_evaluator(&parameters[0], context)?;
+                let (source, kind) = build_kept_string_evaluator(&parameters[0], context)?;
                 let starting_loc = build_expression_evaluator(&parameters[1], context)?;
                 let length = parameters
                     .get(2)
@@ -551,11 +552,11 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                         let (skipped, kept) = (from as usize - 1, (to - from) as usize);
                         source.chars().skip(skipped).take(kept).collect()
                     };
-                    Some(build_plain_literal(result, language))
+                    Some(kind.of(build_plain_literal(result, language)))
                 })
             }
             Function::StrLen => {
-                let arg = build_expression_evaluator(&parameters[0], context)?;
+                let arg = build_string_evaluator(&parameters[0], context)?;
                 Rc::new(move |tuple| {
                     let (string, _) = to_string_and_language(arg(tuple)?)?;
                     Some(ExpressionTerm::IntegerLiteral(
@@ -616,22 +617,22 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                 }
             }
             Function::UCase => {
-                let e = build_expression_evaluator(&parameters[0], context)?;
+                let (e, kind) = build_kept_string_evaluator(&parameters[0], context)?;
                 Rc::new(move |tuple| {
                     let (value, language) = to_string_and_language(e(tuple)?)?;
-                    Some(build_plain_literal(value.to_uppercase(), language))
+                    Some(kind.of(build_plain_literal(value.to_uppercase(), language)))
                 })
             }
             Function::LCase => {
-                let e = build_expression_evaluator(&parameters[0], context)?;
+                let (e, kind) = build_kept_string_evaluator(&parameters[0], context)?;
                 Rc::new(move |tuple| {
                     let (value, language) = to_string_and_language(e(tuple)?)?;
-                    Some(build_plain_literal(value.to_lowercase(), language))
+                    Some(kind.of(build_plain_literal(value.to_lowercase(), language)))
                 })
             }
             Function::StrStarts => {
-                let arg1 = build_expression_evaluator(&parameters[0], context)?;
-                let arg2 = build_expression_evaluator(&parameters[1], context)?;
+                let arg1 = build_string_evaluator(&parameters[0], context)?;
+                let arg2 = build_string_evaluator(&parameters[1], context)?;
                 Rc::new(move |tuple| {
                     let (arg1, arg2, _) =
                         to_argument_compatible_strings(arg1(tuple)?, arg2(tuple)?)?;
@@ -671,8 +672,8 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                 })
             }
             Function::StrEnds => {
-                let arg1 = build_expression_evaluator(&parameters[0], context)?;
-                let arg2 = build_expression_evaluator(&parameters[1], context)?;
+                let arg1 = build_string_evaluator(&parameters[0], context)?;
+                let arg2 = build_string_evaluator(&parameters[1], context)?;
                 Rc::new(move |tuple| {
                     let (arg1, arg2, _) =
                         to_argument_compatible_strings(arg1(tuple)?, arg2(tuple)?)?;
@@ -680,8 +681,8 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                 })
             }
             Function::Contains => {
-                let arg1 = build_expression_evaluator(&parameters[0], context)?;
-                let arg2 = build_expression_evaluator(&parameters[1], context)?;
+                let arg1 = build_string_evaluator(&parameters[0], context)?;
+                let arg2 = build_string_evaluator(&parameters[1], context)?;
                 Rc::new(move |tuple| {
                     let (arg1, arg2, _) =
                         to_argument_compatible_strings(arg1(tuple)?, arg2(tuple)?)?;
@@ -689,26 +690,26 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                 })
             }
             Function::StrBefore => {
-                let arg1 = build_expression_evaluator(&parameters[0], context)?;
-                let arg2 = build_expression_evaluator(&parameters[1], context)?;
+                let (arg1, kind) = build_kept_string_evaluator(&parameters[0], context)?;
+                let arg2 = build_string_evaluator(&parameters[1], context)?;
                 Rc::new(move |tuple| {
                     let (arg1, arg2, language) =
                         to_argument_compatible_strings(arg1(tuple)?, arg2(tuple)?)?;
                     Some(if let Some(position) = arg1.find(arg2.as_str()) {
-                        build_plain_literal(arg1[..position].into(), language)
+                        kind.of(build_plain_literal(arg1[..position].into(), language))
                     } else {
                         ExpressionTerm::StringLiteral(String::new())
                     })
                 })
             }
             Function::StrAfter => {
-                let arg1 = build_expression_evaluator(&parameters[0], context)?;
-                let arg2 = build_expression_evaluator(&parameters[1], context)?;
+                let (arg1, kind) = build_kept_string_evaluator(&parameters[0], context)?;
+                let arg2 = build_string_evaluator(&parameters[1], context)?;
                 Rc::new(move |tuple| {
                     let (arg1, arg2, language) =
                         to_argument_compatible_strings(arg1(tuple)?, arg2(tuple)?)?;
                     Some(if let Some(position) = arg1.find(arg2.as_str()) {
-                        build_plain_literal(arg1[position + arg2.len()..].into(), language)
+                        kind.of(build_plain_literal(arg1[position + arg2.len()..].into(), language))
                     } else {
                         ExpressionTerm::StringLiteral(String::new())
                     })
@@ -796,8 +797,8 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             Function::Sha512 => build_hash_expression_evaluator::<_, Sha512>(parameters, context)?,
             Function::StrLang => {
                 let any_language = context.rules().faults.any_language;
-                let lexical_form = build_expression_evaluator(&parameters[0], context)?;
-                let lang_tag = build_expression_evaluator(&parameters[1], context)?;
+                let lexical_form = build_string_evaluator(&parameters[0], context)?;
+                let lang_tag = build_string_evaluator(&parameters[1], context)?;
                 Rc::new(move |tuple| {
                     let ExpressionTerm::StringLiteral(value) = lexical_form(tuple)? else {
                         return None;
@@ -1147,6 +1148,81 @@ fn breaks_its_scheme(iri: &str) -> bool {
     }
 }
 
+/// The datatype of the string an evaluator gave last, where that is one of the types derived
+/// from `xsd:string`. What a function makes of the string has it too.
+#[derive(Clone, Default)]
+struct StringKind(Rc<Cell<Option<NamedNode>>>);
+
+impl StringKind {
+    fn of(&self, made: ExpressionTerm) -> ExpressionTerm {
+        match (made, self.0.take()) {
+            (ExpressionTerm::StringLiteral(value), Some(datatype)) => {
+                ExpressionTerm::OtherTypedLiteral { value, datatype }
+            }
+            (made, _) => made,
+        }
+    }
+}
+
+/// [`build_expression_evaluator`] for what a function or an operator takes a string of. The
+/// types derived from `xsd:string` are strings to it as far as they are to
+/// [`Dialect::kinds_of_string`].
+pub fn build_string_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
+    expression: &Expression,
+    context: &mut C,
+) -> Result<ExpressionEvaluator<'a, C::Tuple, ExpressionTerm>, ExpressionEvaluationError<C::Error>> {
+    Ok(build_kept_string_evaluator(expression, context)?.0)
+}
+
+/// [`build_string_evaluator`], and the datatype of each string it gives.
+fn build_kept_string_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
+    expression: &Expression,
+    context: &mut C,
+) -> Result<
+    (ExpressionEvaluator<'a, C::Tuple, ExpressionTerm>, StringKind),
+    ExpressionEvaluationError<C::Error>,
+> {
+    let e = build_expression_evaluator(expression, context)?;
+    let (kind, dialect) = (StringKind::default(), context.rules().dialect);
+    let given = kind.clone();
+    let evaluator: ExpressionEvaluator<'a, C::Tuple, ExpressionTerm> = Rc::new(move |tuple| {
+        given.0.take();
+        match e(tuple)? {
+            ExpressionTerm::OtherTypedLiteral { value, datatype }
+                if is_kind_of_string(&value, datatype.as_ref(), dialect) =>
+            {
+                given.0.set(Some(datatype));
+                Some(ExpressionTerm::StringLiteral(value))
+            }
+            term => Some(term),
+        }
+    });
+    Ok((evaluator, kind))
+}
+
+/// Whether a literal is a string by its datatype, and is written as one of that type.
+pub fn is_kind_of_string(value: &str, datatype: NamedNodeRef<'_>, dialect: Dialect) -> bool {
+    let Some(kind) = datatype.as_str().strip_prefix("http://www.w3.org/2001/XMLSchema#") else {
+        return false;
+    };
+    let in_one_line = !value.contains(['\t', '\n', '\r']);
+    let is_token = in_one_line && !value.starts_with(' ') && !value.ends_with(' ') && !value.contains("  ");
+    let is_name = |c: char| c.is_alphanumeric() || "_:-.\u{b7}".contains(c);
+    let starts_a_name = |c: char| c.is_alphabetic() || c == '_' || c == ':';
+    dialect.kinds_of_string().contains(&kind)
+        && match kind {
+            "normalizedString" => in_one_line,
+            "token" => is_token,
+            "language" => is_language_tag(value) && value.split('-').all(|part| part.len() <= 8),
+            "NMTOKEN" => !value.is_empty() && value.chars().all(is_name),
+            _ => {
+                value.starts_with(starts_a_name)
+                    && value.chars().all(is_name)
+                    && (kind == "Name" || !value.contains(':'))
+            }
+        }
+}
+
 /// Evaluates an expression and returns the term it yields, as that is written
 ///
 /// An [`ExpressionTerm`] holds a number or a date by its value, which is what an
@@ -1178,7 +1254,7 @@ pub fn build_term_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             Rc::new(move |tuple| l.iter().find_map(|e| e(tuple)))
         }
         Expression::If(a, b, c) => {
-            let a = build_expression_evaluator(a, context)?;
+            let a = build_string_evaluator(a, context)?;
             let b = build_term_evaluator(b, context)?;
             let c = build_term_evaluator(c, context)?;
             Rc::new(move |tuple| {
@@ -1198,7 +1274,7 @@ pub fn build_term_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             })
         }
         Expression::FunctionCall(Function::StrDt, parameters) => {
-            let lexical_form = build_expression_evaluator(&parameters[0], context)?;
+            let lexical_form = build_string_evaluator(&parameters[0], context)?;
             let datatype = build_expression_evaluator(&parameters[1], context)?;
             Rc::new(move |tuple| {
                 let ExpressionTerm::StringLiteral(value) = lexical_form(tuple)? else {
@@ -1380,7 +1456,7 @@ pub fn try_build_internal_expression_evaluator<'a, C: ExpressionEvaluatorContext
             })
         }
         Expression::If(a, b, c) => {
-            let a = build_expression_evaluator(a, context)?;
+            let a = build_string_evaluator(a, context)?;
             let Some(b) = try_build_internal_expression_evaluator(b, context)? else {
                 return Ok(None);
             };

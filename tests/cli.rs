@@ -20447,7 +20447,7 @@ fn a_call_answers_as_its_dialect_has_it_whatever_it_is_given() {
         .collect();
     let mut wrong = Vec::new();
     for (command, recorded, follows) in [
-        ("query", "robot.txt", &ODK_1_6[..]),
+        ("query", "robot-odk-1.6.txt", &ODK_1_6[..]),
         ("query", "robot.txt", &ODK_1_7),
         ("query", "robot.txt", &[]),
         ("arq", "arq-odk-1.6.txt", &ODK_1_6),

@@ -601,6 +601,13 @@ impl ExpressionTerm {
 }
 
 fn parse_typed_literal(value: &str, datatype: &str) -> Option<ExpressionTerm> {
+    // owlmake: the blanks around a value that is no text are no part of it.
+    // Those around a duration are.
+    let value = match datatype {
+        "http://www.w3.org/2001/XMLSchema#string" => value,
+        _ if datatype.ends_with("uration") => value,
+        _ => crate::number::without_blanks(value),
+    };
     Some(match datatype {
         "http://www.w3.org/2001/XMLSchema#boolean" => {
             ExpressionTerm::BooleanLiteral(value.parse().ok()?)

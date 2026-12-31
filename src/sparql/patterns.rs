@@ -51,7 +51,7 @@ use oxigraph::model::{Literal, NamedNode, Term, Variable};
 use oxigraph::sparql::{QueryResults, SparqlEvaluator};
 use oxigraph::store::Store;
 use rustc_hash::FxHashMap;
-use spareval::{Dialect, Rules};
+use spareval::{is_kind_of_string, Dialect, Rules};
 use spargebra::algebra::{AggregateExpression, Expression, Function, GraphPattern, OrderExpression};
 use spargebra::{GraphUpdateOperation, Query, Update};
 
@@ -500,7 +500,14 @@ impl Patterns {
             Some(Term::Literal(l)) => Ok(l),
             _ => Err(error()),
         };
-        let (text, language) = string_literal(literal(0)?).ok_or_else(error)?;
+        // A text of a type derived from `xsd:string` is one too, and what is made of it is of
+        // its type.
+        let given = literal(0)?;
+        let kind = is_kind_of_string(given.value(), given.datatype(), self.dialect).then(|| given.datatype());
+        let (text, language) = match kind {
+            Some(_) => (given.value(), None),
+            None => string_literal(given).ok_or_else(error)?,
+        };
         let flags = if args.len() > site.kind.flags_at() { Some(literal(site.kind.flags_at())?) } else { None };
         match site.kind {
             Kind::Regex => {
@@ -513,9 +520,10 @@ impl Patterns {
                 let (replacement, _) = string_literal(literal(2)?).ok_or_else(error)?;
                 match replace_all(&regex, text, replacement) {
                     Ok(None) => Ok(args[0].clone()),
-                    Ok(Some(replaced)) => Ok(match language {
-                        Some(language) => Literal::new_language_tagged_literal_unchecked(replaced, language),
-                        None => Literal::new_simple_literal(replaced),
+                    Ok(Some(replaced)) => Ok(match (language, kind) {
+                        (Some(language), _) => Literal::new_language_tagged_literal_unchecked(replaced, language),
+                        (None, Some(kind)) => Literal::new_typed_literal(replaced, kind),
+                        (None, None) => Literal::new_simple_literal(replaced),
                     }
                     .into()),
                     Err(ReplaceFault::Replacement(ReplacementError::NoGroup(_))) => Err(error()),

@@ -4,7 +4,7 @@ use crate::dataset::{ExpressionTerm, InternalQuad, QueryableDataset};
 use crate::error::QueryEvaluationError;
 use crate::expression::{
     CustomFunctionRegistry, ExpressionEvaluator, ExpressionEvaluatorContext, NumericBinaryOperands,
-    build_expression_evaluator, build_term_evaluator, hash_of_equals, partial_cmp_literals,
+    build_expression_evaluator, build_string_evaluator, build_term_evaluator, hash_of_equals, partial_cmp_literals,
     try_build_internal_expression_evaluator,
 };
 use crate::model::{QuerySolutionIter, QueryTripleIter};
@@ -1335,10 +1335,13 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                             .iter()
                             .map(|v| encode_variable(encoded_variables, v))
                             .collect();
-                        let of_left =
-                            self.expression_evaluator(of_left, encoded_variables, stat_children)?;
-                        let of_right =
-                            self.expression_evaluator(of_right, encoded_variables, stat_children)?;
+                        let mut value_of = |expression: &Expression| {
+                            build_string_evaluator(
+                                expression,
+                                &mut ExpressionContext { evaluator: self, encoded_variables, stat_children },
+                            )
+                        };
+                        let (of_left, of_right) = (value_of(of_left)?, value_of(of_right)?);
                         Rc::new(move |from| {
                             Box::new(MatchByValueIterator::new(
                                 left(from.clone()),
@@ -2216,7 +2219,14 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     .ok()?
             }));
         }
-        let eval = self.expression_evaluator(expression, encoded_variables, stat_children)?;
+        let eval = build_string_evaluator(
+            expression,
+            &mut ExpressionContext {
+                evaluator: self,
+                encoded_variables,
+                stat_children,
+            },
+        )?;
         Ok(Rc::new(move |tuple| eval(tuple)?.effective_boolean_value()))
     }
 
@@ -2922,18 +2932,27 @@ pub enum Dialect {
     EarlyArq,
 }
 
+impl Dialect {
+    /// The datatypes derived from `xsd:string` that are strings to a function.
+    pub fn kinds_of_string(self) -> &'static [&'static str] {
+        const ALL: [&str; 8] =
+            ["normalizedString", "ID", "IDREF", "NCName", "NMTOKEN", "Name", "language", "token"];
+        match self {
+            Self::Query | Self::EarlyArq => &ALL,
+            Self::Arq => &ALL[..1],
+        }
+    }
+}
+
 /// The place `om arq` gives the kind of a literal.
 fn kind_of_literal(literal: &SortedTerm, dialect: Dialect) -> u8 {
-    const DERIVED: [&str; 7] = ["ID", "IDREF", "NCName", "NMTOKEN", "Name", "language", "token"];
     match &literal.value {
         ExpressionTerm::StringLiteral(_) => 0,
-        ExpressionTerm::OtherTypedLiteral { datatype, .. } if *datatype == xsd::NORMALIZED_STRING => 0,
         ExpressionTerm::OtherTypedLiteral { datatype, .. }
-            if dialect == Dialect::EarlyArq
-                && datatype
-                    .as_str()
-                    .strip_prefix("http://www.w3.org/2001/XMLSchema#")
-                    .is_some_and(|name| DERIVED.contains(&name)) =>
+            if datatype
+                .as_str()
+                .strip_prefix("http://www.w3.org/2001/XMLSchema#")
+                .is_some_and(|name| dialect.kinds_of_string().contains(&name)) =>
         {
             0
         }
