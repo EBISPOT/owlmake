@@ -59,7 +59,7 @@ def one_file():
             out += [of(*(f"{v}={c}" for v, c in zip(names, them))) for them in itertools.product(*(values[v] for v in names))]
         if how == "def":
             out += [of(**dict(zip(names, them))) for them in itertools.product(*(values[v][1:3] for v in names))]
-        return out
+        return [run for n, run in enumerate(out) if run not in out[:n]]
 
     for (dk, d), (nk, n), (rk, r), mk in itertools.product(given.items(), needs.items(), recipes.items(), made):
         if rk != "plain" or "$(X)" in n:

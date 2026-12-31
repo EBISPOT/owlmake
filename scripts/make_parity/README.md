@@ -92,10 +92,22 @@ python3 build_run_values.py list origin.new.json files                          
 python3 build_run_values.py show origin half/both V=1 --om <repo>/target/fast/om --plan    # one run, with the plan
 ```
 
-The table of what came out as make's is taken with these scripts and follows.
+On c1ccaf68:
 
-`files` and `silent` are what must not grow: the build says nothing. The 544 of `one-file` are files on the way that make
-keeps or removes otherwise (#1293). What is refused, and why, is in #1294.
+| Set | Makefiles | Builds | As make's | What it is |
+|---|---|---|---|---|
+| `one-file` | 4,008 | 33,984 | 24,668 | Two needs of a target that may be one file (#1227); 544 leave other files |
+| `halves --every 4` | 396 | 23,760 | 15,186 | What the halves of a conditional give a variable, with and without a blank (#1247, #1248) |
+| `origin` | 150 | 3,398 | 3,302 | `$(origin …)` and `$(MAKECMDGOALS)` (#1260) |
+| `lists` | 198 | 3,960 | 2,394 | A list a run fills, counted, filtered and asked for one name (#1248) |
+| `added-to --every 4` | 120 | 3,840 | 2,100 | A default a line adds to (#1248) |
+| `robot-merge` | 24 | 288 | 198 | What `robot merge` is given of `$^` (#1227) |
+
+Of the 21,382 others, 544 leave other files, 770 fail on both sides, 400 are of Makefiles no plan was written of, and
+19,668 are refused, 70 of them after something was written. None ends with 0 where make fails.
+
+`files` and `silent` must not grow: the build says nothing. The 544 are files on the way that make keeps or removes
+otherwise (#1293). Shapes that are still refused are in #1294.
 
 ## The lines of the workflows
 
@@ -105,7 +117,7 @@ compares two binaries by the exit status and by what is printed. Run both on one
 
 ```sh
 python3 workflow_lines.py run OM REPOS new && python3 workflow_lines.py run OM.OLD REPOS old
-python3 workflow_lines.py compare old new                                                  # 156 runs, … differ
+python3 workflow_lines.py compare old new                                                  # 156 runs, 0 differ
 python3 workflow_lines.py collect REPOS                                                    # what the workflows have since
 ```
 
