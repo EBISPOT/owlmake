@@ -1,0 +1,181 @@
+# The repositories on ODK 1.5, built both ways
+
+Measured on 31 December 2026 for issue #1256: can a repository that ODK 1.5, 1.5.1, 1.5.2 or
+1.5.4 set up delete its `Makefile` and its ODK files today, and build with owlmake?
+
+**This file is not finished.** The Xenopus phenotype ontology (XPO) is still being built, the builds
+of each target by itself are still running, and the owlmake side is to be run again with the
+finished branch.
+
+The counts are those of a release, `prepare_release`, compared file by file with what the ODK
+writes.
+
+| Repository | ODK | Can it switch today? | Same | Different | Carried | One side |
+|---|---|---|---|---|---|---|
+| COB | 1.5.2 | Yes | 18 | 2, both by chance | 192 | 0 |
+| OHD | 1.5.2 | Yes | 17 | 6: 3 by chance, 3 for owlmake's order of the notes on three lines | 461 | 0 |
+| AfPO | 1.5.1 | Yes | 22 | 6, all by chance | 64 | 0 |
+| COLAO | 1.5.1 | Yes | 12 | 3, all by chance | 122 | 0 |
+| gallont | 1.5 | Yes, if other bytes in the `.obo`, `.json` and base files are accepted once | 6 | 13: 4 by chance, 9 since owlmake writes as ROBOT 1.9.6 | 61 | 0 |
+| PPO | 1.5.4 | Yes | 17 | 4, all by chance | 107 | 0 |
+| RBO | 1.5.4 | Yes | 10 | 8: 6 by chance, 2 reports with other warnings | 152 | 0 |
+| SLSO | 1.5.4 | With the fix of this branch; it stopped before | 21 | 7: 6 by chance, 1 report with other warnings | 137 | 0 |
+| XPO | 1.5 | Not known yet | | | | |
+| HsapDv, MmusDv | 1.5.4 | No: one line of `life-stages.Makefile` stops it (#1128) | | | | |
+| HANCESTRO | now 1.6.1 | Measured in `small-odk.md` | | | | |
+
+## How
+
+- One checkout of each repository, whose files all carry one time. Every line starts from it
+  on an overlay, so nothing one line writes is there for the next.
+- The reference is `make` in the ODK image of the release the repository's `Makefile` names:
+  `obolibrary/odkfull` v1.5 (ROBOT 1.9.5), v1.5.1 and v1.5.2 (1.9.6), v1.5.4 (1.9.7). The
+  release was built there twice, to see what the ODK writes differently by itself.
+- owlmake wrote `owlmake.yaml` with `om make --plan-only --regenerate`. Then the `Makefile`,
+  the `<id>.Makefile`, the `<id>-odk.yaml`, `run.sh` and `run.bat` were taken out of the tree,
+  and `om make` ran the same lines in a bare `ubuntu:24.04`, which has no make, no Java and no
+  ROBOT.
+- Both sides ran on one day, and got the same downloads from one cache.
+- The lines are those of the repository's workflows, and `make prepare_release IMP=false
+  PAT=false MIR=false` where they build no release ("release"). "Release with imports" is
+  `make prepare_release`, which downloads the imports and makes them again. "Each target by
+  itself" is every target `om make --list-targets` prints from the plan alone, one `make` for
+  each, all in one tree. Left out there are `clean`, `public_release`, `update_docs` and
+  `update_repo`, which publish or rewrite the repository.
+- Every file either side wrote is compared byte for byte. **Same** are those with the same
+  bytes. **Different** are the others, and each is explained below. **Carried** are the files of
+  the repository that neither side wrote: they say nothing about owlmake. **One side** are files
+  only one side wrote.
+- owlmake is om 0.5.0, built with `cargo build --profile fast`. So far it was built from dev at
+  `95d3739c` (binary SHA-256 `859b6ad3a55e…`), and for SLSO from that commit with the fix for
+  #1266 (`5046675b930e…`).
+- Machine: 4 CPUs, 16 GB of memory, no swap. Several builds ran beside each other, so the times
+  are rough.
+
+## Line by line
+
+| Repository | Line | Same | Different, and why | Carried | One side | Exit, ODK / owlmake | Time, ODK / owlmake |
+|---|---|---|---|---|---|---|---|
+| COB | checks | 12 | 0 | 196 | 0 | 0 / 0 | 60 s / 1 s |
+| COB | `cob_test -B` | 12 | 0 | 196 | 0 | 2 / 2 | 45 s / 2 s |
+| COB | release | 18 | 2: 2 a | 192 | 0 | 0 / 0 | 68 s / 1 s |
+| COB | `refresh-imports` | 0 | 0 | 196 | 0 | 0 / 0 | 0 s / 1 s |
+| COB | `recreate-components` | 0 | 0 | 196 | 0 | 2 / 2 | 1 s / 0 s |
+| COB | release with imports | 19 | 1: 1 a | 192 | 0 | 0 / 0 | 43 s / 2 s |
+| OHD | checks | 6 | 1: 1 b | 477 | 0 | 0 / 0 | 107 s / 12 s |
+| OHD | release | 17 | 6: 3 a, 3 d | 461 | 0 | 0 / 0 | 247 s / 20 s |
+| AfPO | checks | 9 | 1: 1 a | 76 | 0 | 0 / 0 | 68 s / 2 s |
+| AfPO | release | 22 | 6: 4 a, 2 c | 64 | 0 | 0 / 0 | 212 s / 8 s |
+| AfPO | release with imports | 20 | 1: 1 a | 74 | 0 | 2 / 2 | 141 s / 14 s |
+| COLAO | checks | 6 | 1: 1 c | 134 | 0 | 0 / 0 | 78 s / 3 s |
+| COLAO | release | 12 | 3: 2 a, 1 b | 122 | 0 | 0 / 0 | 134 s / 5 s |
+| gallont | checks | 4 | 5: 1 a, 1 b, 3 f | 70 | 0 | 0 / 0 | 71 s / 1 s |
+| gallont | release | 6 | 13: 3 a, 1 b, 7 e, 2 f | 61 | 0 | 0 / 0 | 80 s / 2 s |
+| gallont | release with imports | 14 | 22: 4 a, 1 b, 7 e, 10 f | 57 | 0 | 0 / 0 | 142 s / 14 s |
+| PPO | checks | 9 | 2: 2 a | 115 | 0 | 0 / 0 | 80 s / 2 s |
+| PPO | release | 17 | 4: 4 a | 107 | 0 | 0 / 0 | 56 s / 4 s |
+| RBO | checks | 6 | 4: 1 a, 1 b, 2 g | 164 | 0 | 0 / 0 | 290 s / 46 s |
+| RBO | release | 10 | 8: 5 a, 1 b, 2 g | 152 | 0 | 0 / 0 | 252 s / 147 s |
+| SLSO | checks | 9 | 3: 1 a, 1 b, 1 g | 155 | 0 | 0 / 0 | 152 s / 41 s |
+| SLSO | release | 21 | 7: 4 a, 2 b, 1 g | 137 | 0 | 0 / 0 | 205 s / 74 s |
+
+## Why files differ
+
+The letters are those of the table.
+
+- **a. Row order.** `reports/edges.tsv`, `synonyms.tsv`, `xrefs.tsv` and a few others are the
+  answers of queries that ask for no order, and ROBOT gives the rows in another order on every
+  run. The rows are the same. `tmp/pre_seed.txt.tmp` is such a file, before it is sorted.
+- **b. Which label is shown.** Some terms have two or more labels. ROBOT shows one of them in a
+  comment or in a report, and which one is chance.
+- **c. Chance in a file of ROBOT's.** ROBOT gives several results for one input, and owlmake's
+  is one of them. Shown by running ROBOT again: `afpo.obo` 6 times, 5 with owlmake's bytes;
+  `afpo-full.obo` 9 times, 1 with owlmake's bytes; COLAO's `tmp/colao-preprocess.owl` 9 times,
+  4 results, 2 with owlmake's bytes.
+- **d. `is_obsolete:` lines in OBO files.** owlmake writes the notes on such a line in
+  alphabetical order, and ROBOT in another that is the same on every run (18 of 18). This is
+  owlmake's fault. Nothing is lost.
+- **e. ROBOT 1.9.5.** In a build that follows ODK 1.5.0, owlmake writes as ROBOT 1.9.6 does:
+  other prefixes in OBO files, other contents of the JSON files, and 7 statements more in the
+  base file, which ROBOT 1.9.5 loses.
+- **f. The version of the OWL API** in the last line of each OWL file, for ODK 1.5.0 (#1255).
+  Nothing else differs in the files counted here.
+- **g. Two checks of the report.** ROBOT 1.9.6 and 1.9.7 leave out which synonym two terms share,
+  and ROBOT 1.9.5 to 1.9.7 report the definitions of obsolete terms too (#1255).
+
+d, e and g are written up as issue drafts on this branch.
+
+## Repository by repository
+
+### COB (`OBOFoundry/COB` at `34302c1a`, ODK 1.5.2)
+
+It can switch. Every line of its two workflows ends as with the ODK, and the only files that
+differ are two tables whose rows ROBOT writes in another order each time. `cob_test` fails on
+both sides: it needs a file that `COB_TO_EXTERNAL` is to name, and nothing in the repository
+gives that variable a value. `refresh-imports` has nothing to do in either build, and
+`recreate-components`, which a workflow asks for, is a target of neither.
+
+Its `owlmake.yaml` states the whole build (1,041 lines), since its ODK configuration names a
+release file, `cob-root`, that no standard build has.
+
+### OHD (`oral-health-and-disease-ontologies/ohd-ontology` at `d2c47deb`, ODK 1.5.2)
+
+It can switch. Three OBO files of a release differ in the order of the notes on three
+`is_obsolete:` lines each. The repository's `Makefile` is of ODK 1.5.2 and its workflow names the
+image of 1.5; 1.5.2 was used here. The workflow gives ROBOT 32 GB of memory, which this machine
+has not; 6 GB were enough.
+
+The file states the whole build (1,225 lines), since the committed `Makefile` is not the one ODK
+1.5.2 generates for the configuration.
+
+### AfPO (`h3abionet/afpo` at `bb917a2c`, ODK 1.5.1)
+
+It can switch. Every file that differs is one ROBOT writes differently by itself. A release that
+downloads its imports again fails on both sides, with the same two errors in the report: the
+import of OMO that is published today gives one property two labels. Files made before that point
+are the same.
+
+### COLAO (`insect-morphology/colao` at `4bb46b95`, ODK 1.5.1)
+
+It can switch. Every file that differs is one ROBOT writes differently by itself.
+
+### gallont (`adeans/gallont` at `50a3bc30`, ODK 1.5)
+
+Every build and check passes from the file alone, which is 20 lines. The `.obo`, `.json` and base
+files of a release have other bytes than ODK 1.5 writes (e), so the first release made with owlmake
+would show those changes once. A move to ODK 1.5.1 or later would show the same ones. If the owners
+accept that, it can switch.
+
+### PPO (`PlantPhenoOntology/PPO` at `a30510cc`, ODK 1.5.4)
+
+It can switch. Every file that differs is a table whose rows come in another order each time.
+
+### RBO (`Radiobiology-Informatics-Consortium/RBO` at `131f012c`, ODK 1.5.4)
+
+It can switch. All release files have the same bytes. The two reports differ in the rows of two
+checks (g), none of them an error.
+
+### SLSO (`nasa/LSDAO` at `830c437c`, ODK 1.5.4)
+
+It can switch with this branch, and could not before it. Its catalog says that the Dublin Core terms
+are to be read from another address of the web, and owlmake took that address for a file and stopped
+every build (#1266). It now reads the address, as ROBOT does. In `slso.obo` the comments at the end
+of some lines show another of the two labels of `BFO:0000054` (b).
+
+### HsapDv and MmusDv (`obophenotype/developmental-stage-ontologies` at `833c68f8`, ODK 1.5.4)
+
+They cannot switch today. Both come from one repository, and `om make --regenerate` writes no file
+for it: `life-stages.Makefile` makes a list of names lower case with the command `tr`, and owlmake
+does not run a command while it writes the file (#1128).
+
+That is the only line in the way. With the names written out in lower case in a copy, owlmake writes the file, and
+the copy is still being built.
+
+### HANCESTRO (`EBISPOT/hancestro` at `21cab556`)
+
+It is no longer on ODK 1.5: since 24 December its `Makefile` and its workflow are of ODK 1.6.1. That
+commit is in `small-odk.md`, where no difference is owlmake's.
+
+### XPO (`obophenotype/xenopus-phenotype-ontology` at `16a2dc1a`, ODK 1.5)
+
+Still being built.
