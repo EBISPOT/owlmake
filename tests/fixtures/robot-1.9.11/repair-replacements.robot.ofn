@@ -1,0 +1,306 @@
+Prefix(:=<http://example.org/replacements.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/replacements.owl>
+Import(<http://example.org/replacements-import.owl>)
+
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000000>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000001>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000002>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000003>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000004>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000005>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000006>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000007>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000008>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000009>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000010>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000011>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000012>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000013>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000014>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000015>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000016>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000017>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000018>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000019>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000020>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000021>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000022>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000023>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000025>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000026>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000027>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000028>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000029>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000030>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000031>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000032>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000033>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000034>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000035>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000036>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000037>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000038>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000039>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000041>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000042>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000043>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000044>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000045>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000046>))
+Declaration(Class(<http://purl.obolibrary.org/obo/GO_0000047>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/IAO_0100001>))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000001> (<http://purl.obolibrary.org/obo/GO_0000001>)
+
+SubClassOf(<http://purl.obolibrary.org/obo/GO_0000001> <http://purl.obolibrary.org/obo/GO_0000000>)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000002> (<http://purl.obolibrary.org/obo/GO_0000002>)
+
+SubClassOf(<http://purl.obolibrary.org/obo/GO_0000002> <http://purl.obolibrary.org/obo/GO_0000009>)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000003> (<http://purl.obolibrary.org/obo/GO_0000003>)
+
+SubClassOf(<http://purl.obolibrary.org/obo/GO_0000003> <http://purl.obolibrary.org/obo/GO_0000004>)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000004> (<http://purl.obolibrary.org/obo/GO_0000004>)
+
+SubClassOf(<http://purl.obolibrary.org/obo/GO_0000004> <http://purl.obolibrary.org/obo/GO_0000007>)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000005> (<http://purl.obolibrary.org/obo/GO_0000005>)
+
+SubClassOf(<http://purl.obolibrary.org/obo/GO_0000005> <http://purl.obolibrary.org/obo/GO_0000010>)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000006> (<http://purl.obolibrary.org/obo/GO_0000006>)
+
+SubClassOf(<http://purl.obolibrary.org/obo/GO_0000006> <http://purl.obolibrary.org/obo/GO_0000003>)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000007> (<http://purl.obolibrary.org/obo/GO_0000007>)
+
+SubClassOf(<http://purl.obolibrary.org/obo/GO_0000007> <http://purl.obolibrary.org/obo/GO_0000011>)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000008> (<http://purl.obolibrary.org/obo/GO_0000008>)
+
+SubClassOf(<http://purl.obolibrary.org/obo/GO_0000008> <http://purl.obolibrary.org/obo/GO_0000006>)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000009> (<http://purl.obolibrary.org/obo/GO_0000009>)
+
+SubClassOf(<http://purl.obolibrary.org/obo/GO_0000009> <http://purl.obolibrary.org/obo/GO_0000022>)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000010> (<http://purl.obolibrary.org/obo/GO_0000010>)
+
+SubClassOf(<http://purl.obolibrary.org/obo/GO_0000010> <http://purl.obolibrary.org/obo/GO_0000020>)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000011> (<http://purl.obolibrary.org/obo/GO_0000011>)
+
+SubClassOf(<http://purl.obolibrary.org/obo/GO_0000011> <http://purl.obolibrary.org/obo/GO_0000005>)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000012> (<http://purl.obolibrary.org/obo/GO_0000012>)
+
+SubClassOf(<http://purl.obolibrary.org/obo/GO_0000012> <http://purl.obolibrary.org/obo/GO_0000015>)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000013> (<http://purl.obolibrary.org/obo/GO_0000013>)
+
+SubClassOf(<http://purl.obolibrary.org/obo/GO_0000013> <http://purl.obolibrary.org/obo/GO_0000003>)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000014> (<http://purl.obolibrary.org/obo/GO_0000014>)
+
+SubClassOf(<http://purl.obolibrary.org/obo/GO_0000014> <http://purl.obolibrary.org/obo/GO_0000016>)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000015> (<http://purl.obolibrary.org/obo/GO_0000015>)
+
+SubClassOf(<http://purl.obolibrary.org/obo/GO_0000015> <http://purl.obolibrary.org/obo/GO_0000019>)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000017> (<http://purl.obolibrary.org/obo/GO_0000017>)
+
+SubClassOf(<http://purl.obolibrary.org/obo/GO_0000017> <http://purl.obolibrary.org/obo/GO_0000013>)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000018> (<http://purl.obolibrary.org/obo/GO_0000018>)
+
+SubClassOf(<http://purl.obolibrary.org/obo/GO_0000018> <http://purl.obolibrary.org/obo/GO_0000020>)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000019> (<http://purl.obolibrary.org/obo/GO_0000019>)
+
+SubClassOf(<http://purl.obolibrary.org/obo/GO_0000019> <http://purl.obolibrary.org/obo/GO_0000023>)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000020> (<http://purl.obolibrary.org/obo/GO_0000020>)
+
+SubClassOf(<http://purl.obolibrary.org/obo/GO_0000020> <http://purl.obolibrary.org/obo/GO_0000019>)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000021> (<http://purl.obolibrary.org/obo/GO_0000021>)
+
+SubClassOf(<http://purl.obolibrary.org/obo/GO_0000021> <http://purl.obolibrary.org/obo/GO_0000022>)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000022> (<http://purl.obolibrary.org/obo/GO_0000022>)
+
+SubClassOf(<http://purl.obolibrary.org/obo/GO_0000022> <http://purl.obolibrary.org/obo/GO_0000007>)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000023> (<http://purl.obolibrary.org/obo/GO_0000023>)
+
+SubClassOf(<http://purl.obolibrary.org/obo/GO_0000023> <http://purl.obolibrary.org/obo/GO_0000021>)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000025> (<http://purl.obolibrary.org/obo/GO_0000025>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000025> "GO:0000000")
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000025> "GO:0000002")
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/GO_0000025> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000026> (<http://purl.obolibrary.org/obo/GO_0000026>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000026> <http://purl.obolibrary.org/obo/GO_0000009>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000026> <http://purl.obolibrary.org/obo/GO_0000010>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000026> <http://purl.obolibrary.org/obo/GO_0000017>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000026> "GO:0000016")
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/GO_0000026> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000027> (<http://purl.obolibrary.org/obo/GO_0000027>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000027> <http://purl.obolibrary.org/obo/GO_0000004>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000027> <http://purl.obolibrary.org/obo/GO_0000014>)
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/GO_0000027> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000028> (<http://purl.obolibrary.org/obo/GO_0000028>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000028> <http://purl.obolibrary.org/obo/GO_0000007>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000028> <http://purl.obolibrary.org/obo/GO_0000013>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000028> <http://purl.obolibrary.org/obo/GO_0000016>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000028> "GO:0000010")
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/GO_0000028> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000029> (<http://purl.obolibrary.org/obo/GO_0000029>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000029> <http://purl.obolibrary.org/obo/GO_0000010>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000029> <http://purl.obolibrary.org/obo/GO_0000014>)
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/GO_0000029> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000030> (<http://purl.obolibrary.org/obo/GO_0000030>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000030> <http://purl.obolibrary.org/obo/GO_0000003>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000030> <http://purl.obolibrary.org/obo/GO_0000006>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000030> <http://purl.obolibrary.org/obo/GO_0000007>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000030> <http://purl.obolibrary.org/obo/GO_0000018>)
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/GO_0000030> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000031> (<http://purl.obolibrary.org/obo/GO_0000031>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000031> <http://purl.obolibrary.org/obo/GO_0000011>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000031> <http://purl.obolibrary.org/obo/GO_0000017>)
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/GO_0000031> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000032> (<http://purl.obolibrary.org/obo/GO_0000032>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000032> <http://purl.obolibrary.org/obo/GO_0000017>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000032> "GO:0000005")
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000032> "GO:0000006")
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000032> "GO:0000023")
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/GO_0000032> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000033> (<http://purl.obolibrary.org/obo/GO_0000033>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000033> <http://purl.obolibrary.org/obo/GO_0000005>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000033> <http://purl.obolibrary.org/obo/GO_0000022>)
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/GO_0000033> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000034> (<http://purl.obolibrary.org/obo/GO_0000034>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000034> <http://purl.obolibrary.org/obo/GO_0000023>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000034> "GO:0000001")
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000034> "GO:0000016")
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000034> "GO:0000020")
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/GO_0000034> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000035> (<http://purl.obolibrary.org/obo/GO_0000035>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000035> <http://purl.obolibrary.org/obo/GO_0000005>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000035> "GO:0000004")
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/GO_0000035> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000036> (<http://purl.obolibrary.org/obo/GO_0000036>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000036> <http://purl.obolibrary.org/obo/GO_0000012>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000036> <http://purl.obolibrary.org/obo/GO_0000015>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000036> <http://purl.obolibrary.org/obo/GO_0000021>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000036> <http://purl.obolibrary.org/obo/GO_0000022>)
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/GO_0000036> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000037> (<http://purl.obolibrary.org/obo/GO_0000037>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000037> <http://purl.obolibrary.org/obo/GO_0000003>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000037> <http://purl.obolibrary.org/obo/GO_0000006>)
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/GO_0000037> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000038> (<http://purl.obolibrary.org/obo/GO_0000038>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000038> <http://purl.obolibrary.org/obo/GO_0000010>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000038> <http://purl.obolibrary.org/obo/GO_0000023>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000038> "GO:0000001")
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000038> "GO:0000016")
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/GO_0000038> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000039> (<http://purl.obolibrary.org/obo/GO_0000039>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000039> <http://purl.obolibrary.org/obo/GO_0000000>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000039> <http://purl.obolibrary.org/obo/GO_0000019>)
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/GO_0000039> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000041> (<http://purl.obolibrary.org/obo/GO_0000041>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000041> <http://purl.obolibrary.org/obo/GO_0000013>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000041> "GO:0000020")
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/GO_0000041> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000042> (<http://purl.obolibrary.org/obo/GO_0000042>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000042> <http://purl.obolibrary.org/obo/GO_0000020>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000042> <http://purl.obolibrary.org/obo/GO_0000022>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000042> "GO:0000004")
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000042> "GO:0000019")
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/GO_0000042> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000043> (<http://purl.obolibrary.org/obo/GO_0000043>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000043> <http://purl.obolibrary.org/obo/GO_0000017>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000043> <http://purl.obolibrary.org/obo/GO_0000023>)
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/GO_0000043> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000044> (<http://purl.obolibrary.org/obo/GO_0000044>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000044> <http://purl.obolibrary.org/obo/GO_0000003>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000044> <http://purl.obolibrary.org/obo/GO_0000019>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000044> "GO:0000011")
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000044> "GO:0000023")
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/GO_0000044> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000045> (<http://purl.obolibrary.org/obo/GO_0000045>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000045> <http://purl.obolibrary.org/obo/GO_0000015>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000045> "GO:0000022")
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/GO_0000045> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000046> (<http://purl.obolibrary.org/obo/GO_0000046>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000046> <http://purl.obolibrary.org/obo/GO_0000005>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000046> <http://purl.obolibrary.org/obo/GO_0000007>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000046> <http://purl.obolibrary.org/obo/GO_0000009>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000046> <http://purl.obolibrary.org/obo/GO_0000010>)
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/GO_0000046> "true"^^xsd:boolean)
+
+# Class: <http://purl.obolibrary.org/obo/GO_0000047> (<http://purl.obolibrary.org/obo/GO_0000047>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000047> "GO:0000002")
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://purl.obolibrary.org/obo/GO_0000047> "GO:0000021")
+AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/GO_0000047> "true"^^xsd:boolean)
+
+
+)

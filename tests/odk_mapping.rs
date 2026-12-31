@@ -191,8 +191,7 @@ fn run(line: &str, dir: &Path) -> Output {
 }
 
 /// What is alike of a file whenever it is made: not a database, how a file is packed, the
-/// order of the statements of a graph, the ids `kgx` draws for its edges, the time, or the day
-/// a release is named by.
+/// order of the statements of a graph, the ids `kgx` draws for its edges, or the time.
 fn alike(name: &str, bytes: &[u8]) -> String {
     let mut text = String::new();
     match name.rsplit('.').next() {
@@ -204,21 +203,27 @@ fn alike(name: &str, bytes: &[u8]) -> String {
         lines.sort_unstable();
         lines.join("\n")
     };
-    let any_day = |text: String| {
-        let mut parts = text.split("releases/");
-        let first = parts.next().unwrap_or_default().to_string();
-        let day = |part: &str| part.bytes().take_while(|b| b.is_ascii_digit() || *b == b'-').count();
-        parts.fold(first, |text, part| text + "releases/DAY" + &part[day(part)..])
-    };
     let of_a_date = |line: &str| line.starts_with("AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> ");
     match name {
         "x-relation-graph.tsv.gz" => sorted(text.lines().collect()),
         "out.ttl" => sorted(text.split("\n\n").collect()),
         "out.ofn" => text.lines().map(|line| if of_a_date(line) { &line[line.find("^^").unwrap()..] } else { line }).collect::<Vec<_>>().join("\n"),
         "out_edges.tsv" => sorted(text.lines().map(|line| line.split_once('\t').unwrap().1).collect()),
-        "x.json" | "x.obo" | "x.owl" | "x.owx" => any_day(text),
         _ => text,
     }
+}
+
+/// The day it is, as the version of a release made without one states it.
+fn day() -> String {
+    jiff::Zoned::now().strftime("%Y-%m-%d").to_string()
+}
+
+/// `files` as a release made on `day` has them: in the recorded ones its version is the day
+/// they were recorded.
+fn released_on(day: &str, files: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let version = regex::Regex::new(r"\breleases/\d{4}-\d{2}-\d{2}\b").unwrap();
+    let on_the_day = |text: &String| version.replace_all(text, format!("releases/{day}")).into_owned();
+    files.iter().map(|(file, text)| (file.clone(), on_the_day(text))).collect()
 }
 
 /// The lines whose answer the tool of ODK 1.7 spoils, which a run that emulates it gives.
@@ -232,6 +237,7 @@ fn what_a_line_of_the_mapping_runs_does_what_the_odk_does() {
         let (own, through) = mapping.translated(&line);
         let dir = repository(&format!("mapped_{name}"));
         let before = files(&dir);
+        let started = day();
         let ran = match SPOILED.contains(&&*name) {
             true => run(&own.replacen("om ", "om __emulate-robot-version=1.9.11 __emulate-odk-version=1.7.0 ", 1), &dir),
             false => run(&own, &dir),
@@ -257,6 +263,9 @@ fn what_a_line_of_the_mapping_runs_does_what_the_odk_does() {
             .collect();
         let expected: BTreeMap<String, String> =
             expected.iter().map(|(file, bytes)| (file.clone(), alike(file, bytes))).collect();
+        // A run that midnight falls in is of either day.
+        let on_its_day = released_on(&started, &expected);
+        let expected = if made == on_its_day { on_its_day } else { released_on(&day(), &expected) };
         if made != expected {
             let names: Vec<_> = made.keys().chain(expected.keys()).filter(|file| made.get(*file) != expected.get(*file)).collect();
             differs(&format!("makes other files: {names:?}"));

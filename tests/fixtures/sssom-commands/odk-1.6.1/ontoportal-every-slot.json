@@ -1,0 +1,34 @@
+[
+  {
+    "classes": [
+      "http://example.org/x_1",
+      "http://example.org/y_1"
+    ],
+    "subject_source_id": "X:subject_source1",
+    "object_source_id": "X:object_source1",
+    "source_name": "https://example.org/a",
+    "source_contact_info": "X,:,c,r,e,a,t,o,r,_,i,d,1",
+    "date": "2020-01-01",
+    "source": "https://w3id.org/semapv/vocab/ManualMappingCuration",
+    "comment": "comment1",
+    "relation": [
+      "http://www.w3.org/2004/02/skos/core#exactMatch"
+    ]
+  },
+  {
+    "classes": [
+      "http://example.org/x_2",
+      "http://example.org/y_2"
+    ],
+    "subject_source_id": "X:subject_source2",
+    "object_source_id": "X:object_source2",
+    "source_name": "https://example.org/a",
+    "source_contact_info": "X,:,c,r,e,a,t,o,r,_,i,d,2",
+    "date": "2020-01-02",
+    "source": "https://w3id.org/semapv/vocab/ManualMappingCuration",
+    "comment": "comment2",
+    "relation": [
+      "http://www.w3.org/2004/02/skos/core#exactMatch"
+    ]
+  }
+]

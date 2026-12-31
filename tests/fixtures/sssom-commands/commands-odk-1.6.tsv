@@ -37,3 +37,7 @@ owl-predicates	convert predicates.sssom.tsv -O owl
 owl-records	convert records.sssom.tsv -O owl
 ttl-constant	convert constant.sssom.tsv -O ttl
 owl-confidences	convert confidences.sssom.tsv -O owl
+json-every-slot	convert every-slot.sssom.tsv -O json
+json-texts	convert texts.sssom.tsv -O json
+fhir-predicates	convert predicates.sssom.tsv -O fhir_json
+ontoportal-every-slot	convert every-slot.sssom.tsv -O ontoportal_json

@@ -30,6 +30,7 @@ use horned_owl::model::{
 use horned_owl::ontology::set::SetOntology;
 
 use crate::cmd::reason::ReasonerKind;
+use crate::emulation::Behaviour;
 use crate::model::Model;
 use crate::reason::told::Told;
 use crate::reason::{Reasoner, WhelkClassification};
@@ -640,7 +641,7 @@ impl Taxonomy {
                 } else {
                     Nodes::inconsistent()
                 };
-                if kind == ReasonerKind::JFact {
+                if kind == ReasonerKind::JFact && Behaviour::JfactLosesTheHierarchy.is_reproduced() {
                     Taxonomy::BottomOnly(nodes)
                 } else {
                     Taxonomy::Nodes(nodes)

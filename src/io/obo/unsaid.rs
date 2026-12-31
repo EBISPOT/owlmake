@@ -133,10 +133,23 @@ impl<'a> Unsaid<'a> {
 
     /// The annotations whose clause would have another value: a text where the value is an
     /// address, an address where it is a text, or the first word of several. So is an
-    /// `xref:` by which a reader takes a relation for another one.
+    /// `xref:` by which a reader takes a relation for another one, and the one
+    /// `intersection_of:` or `union_of:` of a relation, of which the format asks for two.
     fn values(&mut self, ctx: &Ctx, model: &'a Model) {
         let of_a_kind = Behaviour::OboSimplifiesValues.is_reproduced();
         let any_words = Behaviour::OboLinesBreak.is_reproduced();
+        fn part(axiom: &Axiom) -> Option<(&AnnotationSubject<RcStr>, &str)> {
+            let Component::AnnotationAssertion(aa) = &axiom.component else { return None };
+            let tag = aa.ann.ap.0.strip_prefix(OIO).filter(|tag| matches!(*tag, "intersection_of" | "union_of"))?;
+            Some((&aa.subject, tag))
+        }
+        let mut parts: HashMap<(&AnnotationSubject<RcStr>, &str), usize> = HashMap::new();
+        for of in model.ont.iter().filter_map(part).filter(|_| !Behaviour::OboLosesAnnotations.is_reproduced()) {
+            *parts.entry(of).or_default() += 1;
+        }
+        for axiom in model.ont.iter().filter(|axiom| part(axiom).is_some_and(|of| parts.get(&of) == Some(&1))) {
+            self.only_in_axioms(axiom);
+        }
         for axiom in model.ont.iter() {
             let said = match &axiom.component {
                 Component::AnnotationAssertion(aa) => {
