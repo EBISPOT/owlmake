@@ -1238,6 +1238,7 @@ fn is_past_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
     // walk goes on through what it is made from, each file `once`.
     fn out_of_date<'r>(
         repo: &Repo<'r>,
+        target: &str,
         tm: std::time::SystemTime,
         needs: &[&str],
         depth: usize,
@@ -1260,15 +1261,16 @@ fn is_past_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
                     };
                     // One that is an intermediate is made again only where what it
                     // is made from is newer than the target.
-                    let than = if repo.is_intermediate(pa) && !stands_behind(repo, p) { tm } else { m };
+                    let stands = stands_behind(repo, p) && !repo.came_first_behind_another(p, target);
+                    let than = if repo.is_intermediate(pa) && !stands { tm } else { m };
                     let has_a_rule = pinned_by(repo, p).is_none() && matches!(repo.missing_for(p), Ok(None));
-                    if has_a_rule && out_of_date(repo, than, &pa.dating_needs().collect::<Vec<_>>(), depth, once) {
+                    if has_a_rule && out_of_date(repo, target, than, &pa.dating_needs().collect::<Vec<_>>(), depth, once) {
                         return true;
                     }
                 }
                 None => match repo.target(p) {
                     Some(pa) if repo.is_intermediate(pa) => {
-                        if out_of_date(repo, tm, &pa.dating_needs().collect::<Vec<_>>(), depth - 1, once) {
+                        if out_of_date(repo, target, tm, &pa.dating_needs().collect::<Vec<_>>(), depth - 1, once) {
                             return true;
                         }
                     }
@@ -1280,7 +1282,7 @@ fn is_past_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
         false
     }
     let newer = repo.modified(&repo.dir.join(need)).is_some_and(|m| m > tm);
-    !newer && !out_of_date(repo, tm, &made_from, 8, &mut Default::default())
+    !newer && !out_of_date(repo, target, tm, &made_from, 8, &mut Default::default())
 }
 
 /// Whether `need` is on the way to others and no more: one a run makes for a target only once
@@ -1358,7 +1360,7 @@ impl<'r: 't, 't> LookedAtBefore<'r, 't> {
                 continue;
             }
             if own {
-                repo.look_at(need, false);
+                repo.look_at(need, None);
             }
             let is_past = is_on_the_way(repo, need)
                 || match own {
@@ -1366,7 +1368,7 @@ impl<'r: 't, 't> LookedAtBefore<'r, 't> {
                     false => !stands_behind(repo, need) && is_past_intermediate(repo, self.target, need),
                 };
             if !own {
-                repo.look_at(need, true);
+                repo.look_at(need, Some(self.target));
             }
             if !is_past {
                 if own || !self.first.contains(&need) {
@@ -3083,7 +3085,7 @@ fn build_all_imports_planned(repo: &Repo, plan: &Plan) -> Result<()> {
 /// decomposition. Uncovered steps surface as the same errors the release path
 /// raises.
 fn run_target_recipe_planned(repo: &Repo, target: &str) -> Result<()> {
-    repo.look_at(target, false);
+    repo.look_at(target, None);
     let mut seen = std::collections::HashSet::new();
     run_target_recipe_inner(repo, target, &mut seen)
 }

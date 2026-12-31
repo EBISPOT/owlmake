@@ -32,6 +32,9 @@ pub struct Folders {
     /// Of each file that a line of the build says is on the way to others, and that the run has
     /// looked at, whether it is a file of its own ([`Repo::look_at`]).
     said: Mutex<HashMap<String, bool>>,
+    /// Of each file of `said` that has a rule of its own and that the run came to behind another
+    /// on the way first, the target it came to it for.
+    behind: Mutex<HashMap<String, String>>,
     /// Of each target that was there when its turn came and whose recipe did not run, when it
     /// was made as it then was ([`Repo::keep_the_age_of`]).
     aged: Mutex<HashMap<PathBuf, SystemTime>>,
@@ -100,25 +103,38 @@ impl Repo<'_> {
 
     /// Look at `file`, one that a line of the build says is on the way to others
     /// (`.INTERMEDIATE: mid.txt`, `.SECONDARY: mid.txt`), as the run comes to it: for a target
-    /// that needs it, or (`behind`) for one that needs something on the way that is made from it.
+    /// that needs it, or for the one, `behind`, that needs something on the way that is made
+    /// from it.
     ///
     /// One that is there when a target that needs it is looked at is a file like any other, to
     /// the end of the run. One that is not is on the way, whatever writes it later. So is one
     /// that the run comes to behind another first, there or not, where a pattern target makes
     /// it; where it has a rule of its own that says so the once. What the run is done with it
     /// has looked at.
-    pub(super) fn look_at(&self, file: &str, behind: bool) {
+    pub(super) fn look_at(&self, file: &str, behind: Option<&str>) {
         if !self.is_said_to_be_on_the_way(file) || super::memo_has(self, file) {
             return;
         }
         let by_a_pattern = || self.pattern_made().is_ok_and(|made| made.maker(file).is_some());
         let of_its_own = match self.there(&self.dir.join(file)) {
-            true => !behind || !by_a_pattern(),
+            true => behind.is_none() || !by_a_pattern(),
             false if by_a_pattern() => false,
             false => return,
         };
         let mut said = self.folders.said.lock().unwrap_or_else(|e| e.into_inner());
+        let is_first = !said.contains_key(plain_name(file));
         said.entry(plain_name(file).to_string()).or_insert(of_its_own);
+        if let Some(target) = behind.filter(|_| is_first && of_its_own) {
+            let mut behind = self.folders.behind.lock().unwrap_or_else(|e| e.into_inner());
+            behind.insert(plain_name(file).to_string(), target.to_string());
+        }
+    }
+
+    /// Whether the run came to `file` behind another on the way first, and for `target`: it is on
+    /// the way to that target, and a file of its own to every other.
+    pub(super) fn came_first_behind_another(&self, file: &str, target: &str) -> bool {
+        let behind = self.folders.behind.lock().unwrap_or_else(|e| e.into_inner());
+        behind.get(plain_name(file)).is_some_and(|first| first == target)
     }
 
     /// Whether `file`, which something needs, is there as a file of its own, and so is to
