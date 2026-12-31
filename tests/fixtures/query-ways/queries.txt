@@ -1,0 +1,36 @@
+SELECT ?s ?v { ?s :label|:name ?v }
+SELECT ?s (COUNT(?v) AS ?n) { ?s :label|:name ?v } GROUP BY ?s
+SELECT ?s ?v { ?s :label|:label ?v }
+SELECT ?s ?v { ?s :label|:name|:name ?v }
+SELECT ?s ?v { ?s (:p|:q)/:label ?v }
+SELECT ?s ?v { ?s (:p|:q)/(:label|:name) ?v }
+SELECT ?s ?v { ?s ^(:label|:name) ?v }
+SELECT ?s { ?s :label|:name "x" }
+SELECT ?v { :A :label|:name ?v }
+SELECT (COUNT(*) AS ?n) { :A :label|:name "x" }
+SELECT ?s { ?s :p|:q ?s }
+SELECT ?s ?v { ?s :p|:q ?s . ?s :label|:name ?v }
+SELECT ?s ?t { ?s a owl:Class . ?t a owl:Class . ?s :p|:q ?t }
+SELECT ?s ?t ?v { ?s :p|:q ?t . ?t :label ?v }
+SELECT ?s ?t ?u { ?s a owl:Class . ?s :p|:q ?t . ?t :p|:q ?u }
+SELECT ?t ?v { :B :p|:q :C . ?t :label|:name ?v }
+SELECT ?s ?t { ?s (:p/:p)|(:q/:q)|:p ?t }
+SELECT ?s ?t { ?s a owl:Class . ?t a owl:Class . ?s (:p/:p)|(:q/:q) ?t }
+SELECT ?s ?v { ?s :label|:name ?v } LIMIT 5
+SELECT ?s ?v { ?s :label|:name ?v } ORDER BY ?v LIMIT 7
+SELECT REDUCED ?v { ?s :label|:name ?v }
+SELECT DISTINCT ?v { ?s :label|:name ?v }
+SELECT ?s (GROUP_CONCAT(?v; separator=" ") AS ?all) { ?s :label|:name ?v } GROUP BY ?s
+SELECT ?s ?t { ?s (:p|:q)+ ?t }
+SELECT ?s ?t { ?s (:p|:q)* ?t . ?s a owl:Class }
+SELECT ?s ?t { ?s a owl:Class . ?s (:p|:q)? ?t }
+SELECT ?s { ?s a owl:Class . ?s (:p|:q)+ :D }
+SELECT ?s { ?s a owl:Class . ?s ((:p|:q)/:q)? :D }
+SELECT ?t { :A !(:label|:name|rdf:type) ?t }
+SELECT ?s ?t { ?s a owl:Class . ?t a owl:Class . ?s !(:label|^:p) ?t }
+SELECT ?s ?v { ?s a owl:Class OPTIONAL { ?s :label|:name ?v } }
+SELECT ?s { ?s a owl:Class FILTER EXISTS { ?s :label|:name "x" } }
+SELECT ?s ?v { ?s :label|:name ?v MINUS { ?s :p|:q :B } }
+SELECT ?s ?v { { ?s :label|:name ?v } UNION { ?s :label ?v } }
+SELECT ?s ?v { ?s a owl:Class { SELECT DISTINCT ?s ?v { ?s :label|:name ?v } } }
+SELECT ?s ?v { VALUES ?v { "x" "z" } ?s :label|:name ?v }

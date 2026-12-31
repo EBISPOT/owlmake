@@ -16671,6 +16671,56 @@ fn a_part_of_a_query_is_looked_up_by_what_each_row_binds_and_reduced_drops_neigh
     assert_answers("query-parts", "classes.ttl", "answers.out", &ODK_1_7, false, false);
 }
 
+/// A path `a|b` gives a row for each side that finds one, two where both properties have the
+/// value, and a count counts both, whichever ends of the path are bound; so do a path with
+/// more around it, `(a|b)/c`, and one that leads to its end by two nodes. Each row has its own
+/// place in the order, which a `LIMIT`, a `REDUCED` and a `GROUP_CONCAT` go by. A path with
+/// `*`, `+` or `?` gives each end once. scripts/gen_query_answers_fixture.sh records the rows.
+/// In a `GRAPH` it is so in each graph.
+#[test]
+fn a_choice_of_two_properties_gives_a_row_for_each_that_has_the_value() {
+    assert_answers("query-ways", "terms.ttl", "answers.out", &[], false, false);
+    assert_answers("query-ways", "terms.ttl", "answers.out", &ODK_1_7, false, false);
+    let folder = tmp("ways-in-graphs");
+    std::fs::create_dir_all(&folder).unwrap();
+    let ontology = |name: &str, says: &str| {
+        let text = format!("Prefix(:=<http://e.org/>)\nOntology(<http://e.org/{name}>\n{says})\n");
+        std::fs::write(folder.join(name).with_extension("ofn"), text).unwrap();
+    };
+    let said = |said: &[&str]| said.iter().map(|s| format!("AnnotationAssertion({s})\n")).collect::<String>();
+    let own = said(&[":p :A :B", ":q :A :B", ":p :A :D", ":p :B :C", ":p :D :C"]);
+    ontology("own", &format!("Import(<http://e.org/imported>)\n{own}"));
+    ontology("imported", &said(&[":p :A :B", ":p :B :C", ":q :B :C"]));
+    std::fs::write(
+        folder.join("catalog-v001.xml"),
+        "<catalog prefer=\"public\" xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\
+         <uri name=\"http://e.org/imported\" uri=\"imported.ofn\"/></catalog>\n",
+    )
+    .unwrap();
+    for (pattern, rows) in [
+        (":A :p|:q :B", 3),
+        (":A :p|:q ?o", 4),
+        ("?s :p|:q :C", 4),
+        ("?s :p|:q ?o", 8),
+        (":A (:p|:q)/(:p|:q) :C", 5),
+        (":A ((:p/:p)|:q) :C", 3),
+        // By `:B` and by `:D` in one graph, and once in each.
+        (":A :p+ :C", 2),
+        (":A (:p|:q)+ :C", 2),
+        (":A (:p|:q)* :B", 2),
+        (":A (:p|:q)? :B", 2),
+    ] {
+        let (asked, written) = (folder.join("asked.rq"), folder.join("written.tsv"));
+        let query = format!("PREFIX : <http://e.org/>\nSELECT (COUNT(*) AS ?n) {{ GRAPH ?g {{ {pattern} }} }}\n");
+        std::fs::write(&asked, query).unwrap();
+        let mut om = bin();
+        om.args(["query", "--use-graphs", "true", "--catalog"]).arg(folder.join("catalog-v001.xml"));
+        let out = om.arg("-i").arg(folder.join("own.ofn")).arg("--query").args([&asked, &written]).output().unwrap();
+        assert!(out.status.success(), "{pattern}: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(std::fs::read_to_string(&written).unwrap(), format!("?n\n{rows}\n"), "{pattern}");
+    }
+}
+
 /// The first row that reaches several patterns decides the order they are asked in, by what
 /// it binds of the variables of the `OPTIONAL` parts before them, and each row is looked up
 /// by what it binds itself. Patterns in an `OPTIONAL` are put in order for each row. The rows
