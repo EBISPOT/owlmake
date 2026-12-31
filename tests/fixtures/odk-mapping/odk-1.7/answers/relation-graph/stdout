@@ -1,0 +1,5 @@
+2026.12.30 19:41:15:667 zio-default-blocking-1 INFO org.renci.relationgraph.RelationGraph$
+    Running reasoner    
+    Done running reasoner    
+2026.12.30 19:41:16:080 ZScheduler-Worker-3 INFO org.renci.relationgraph.Main.program:40
+    Done computing relations    

@@ -393,7 +393,16 @@ behaviours! {
     IdenticalRowsStay("Rows that stand twice in `babelon merge`"): Convention, Babelon, &[V1_6];
         "Writes a row as often as its tables have it.";
         "Writes it once.";
-    RelationGraphPassesOverLimits("Relations in an ontology database"): Fault(Loses), SemanticSql, &[V1_6];
+    ObjectsAreCountedAsSubjects("How many terms the object of a relation is mapped to, in `runoak diff-via-mappings`"): Fault(Changes), Oak, &[V1_6, V1_7];
+        "Says it of the object by the count of the terms the subject is mapped to, and of the first comparison of a relation not at all.";
+        "Counts the terms the object is mapped to.";
+    MappingsToIrisCountAsNone("The mappings `runoak statistics` counts by predicate"): Fault(Loses), Oak, &[V1_6, V1_7];
+        "Counts those to a text alone, so a `skos:exactMatch` to a term counts as none.";
+        "Counts those to a term as well.";
+    StatisticsNameTheUser("The user in `runoak statistics`"): Convention, Oak, &[V1_6, V1_7];
+        "Writes `acted_on_behalf_of: root`, the user of the ODK's image.";
+        "Names no user, so the report is the same whoever runs it.";
+    RelationGraphPassesOverLimits("What a range, an `only` or an at-most restriction leads to"): Fault(Loses), RelationGraph, &[V1_6];
         "Passes over the range of a property, and over an axiom with an `only` or an at-most restriction in it, so the relations that follow from them are missing.";
         "Reads them.";
     ArqOfJena4_9("The answers of `arq`"): Convention, Arq, UP_TO_1_6_1;
