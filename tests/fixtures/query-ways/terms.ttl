@@ -1,0 +1,12 @@
+@prefix : <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+<http://example.org/terms> a owl:Ontology .
+:label a owl:AnnotationProperty .
+:name a owl:AnnotationProperty .
+:p a owl:AnnotationProperty .
+:q a owl:AnnotationProperty .
+:A a owl:Class ; :label "x" , "y" ; :name "x" , "z" ; :p :B , :C ; :q :B .
+:B a owl:Class ; :label "y" ; :name "y" ; :p :C ; :q :C , :D .
+:C a owl:Class ; :label "x" ; :name "z" ; :p :D ; :q :A , :D .
+:D a owl:Class ; :name "x" , "y" ; :p :D ; :q :D .
+:E a owl:Class ; :label "z" ; :p :A .
