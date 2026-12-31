@@ -9297,10 +9297,9 @@ impl Precious {
     }
 }
 
-/// Every path the build writes on its way to something else and does not keep:
-/// the stage files an import pipeline threads the model through, the targets
-/// the build configuration reaches only through a pattern, and the mirrors whose
-/// rule it reaches so.
+/// Every path the build writes on its way to something else and does not keep: the targets
+/// the build configuration reaches only through a pattern, those that an import pipeline has
+/// the steps of among them, and the mirrors whose rule it reaches so.
 ///
 /// `cases` are what [`transient_cases`] says of the runs under other values of the
 /// switches: one that some of those have the build keep, and others not, is on the way in
@@ -9327,7 +9326,7 @@ fn transient_targets(
 }
 
 /// Every path the build writes that may be on the way to something else: what it makes of
-/// the targets `named`, the stage files of an import pipeline, and the mirrors a rule makes.
+/// the targets `named`, those an import pipeline has the steps of, and the mirrors a rule makes.
 fn paths_made<'a>(
     make: &MakeModel,
     imports: &[ImportPlan],
@@ -9339,8 +9338,13 @@ fn paths_made<'a>(
         // A pattern target of a plan file may have a rule in some runs only.
         let is_made = |rule: &super::makefile::Rule| rule.stated.as_ref().is_none_or(|stated| stated.has_a_rule);
         out.extend(make.rule_for(&mirror).filter(|(rule, _)| is_made(rule)).map(|_| mirror));
+        // A file the pipeline of the module is threaded through is on the way where a rule makes
+        // it, one the pipeline has the steps of. Any other is written by the module's recipe
+        // beside the module, and stays as whatever a recipe writes does.
         out.extend(imp.steps.iter().filter_map(|step| match step {
-            Step::Op(Op::Write { path }) if !crate::build::same_path(path, &imp.output) => Some(path.clone()),
+            Step::Op(Op::Write { path }) if !crate::build::same_path(path, &imp.output) && make.rule_for(path).is_some() => {
+                Some(path.clone())
+            }
             _ => None,
         }));
     }
