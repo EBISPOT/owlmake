@@ -11272,25 +11272,11 @@ fn extract_echo_iris(line: &str) -> Vec<String> {
 /// `owl:imports` and its catalog line is ordinary curation and must not require
 /// regenerating the plan.
 ///
-/// The plan's own import products are overlaid afterwards, so a seeded repo with
-/// no catalog at all still resolves the modules it builds — but only where it
-/// really builds them. Under a merged import (`merged_import`) the per-product
-/// modules are not written at all, so their `output` paths name files that never
-/// exist; overlaying those would answer `owl:imports <source>` with a missing
-/// file and stop the build, where the source IRI's own resolution is the answer.
+/// What the catalog says nothing of is read from its own IRI, the source of an import the
+/// build cuts a module from among them.
 pub(crate) fn load_catalog_planned(repo: &Repo) -> Catalog {
-    let mut catalog = match repo.plan.catalog_file.as_deref() {
-        Some(rel) => Catalog::at(&repo.dir.join(rel)),
-        None => Catalog::default(),
-    };
-    if repo.plan.merged_import.is_none() {
-        let mut modules = Catalog::default();
-        for imp in repo.plan.imports.iter().rev().filter(|imp| !imp.output.is_empty()) {
-            modules.state(&imp.source, Origin::File(repo.dir.join(&imp.output)));
-        }
-        catalog.then(modules);
-    }
-    catalog
+    let catalog = repo.plan.catalog_file.as_deref();
+    catalog.map_or_else(Catalog::default, |rel| Catalog::at(&repo.dir.join(rel)))
 }
 
 /// Decode `%XX` percent-escapes in a URI path — a catalog's, a `file:` URL's — to
