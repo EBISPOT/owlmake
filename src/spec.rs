@@ -10324,7 +10324,7 @@ mod round_trip_tests {
         assert_eq!(back.xml_entities, plan.xml_entities, "xml_entities was dropped");
         assert_eq!(
             back.artefacts[0].branches.len(),
-            4,
+            plan.artefacts[0].branches.len(),
             "branches was dropped — flipping a switch would then leave the target with no \
              recipe at all, which is the fault the field exists to prevent"
         );
