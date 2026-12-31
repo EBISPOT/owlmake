@@ -9233,6 +9233,87 @@ fn a_pattern_module_has_the_labels_of_the_ontology_its_rule_names() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A plan writes as the ROBOT that builds the repository. One that names it by no path runs the
+/// one of the image its `run.sh` starts the build in, whatever a workflow installs for something
+/// else: the Gene Ontology's has one for an agent, and none of its builds runs it. A repository
+/// that has its own (`../../bin/robot`), and one with no such script, has the one it installs.
+#[test]
+fn a_repository_writes_as_the_robot_its_builds_run() {
+    let root = scratch("which_robot_builds");
+    let ont = root.join("src/ontology");
+    let script = "docker run --rm -ti obolibrary/odkfull:v1.6.1 \"$@\"\n";
+    let releases = |robot: &str, script: Option<&str>| -> Vec<String> {
+        let _ = std::fs::remove_dir_all(&root);
+        write(&ont.join("Makefile"), &format!("ROBOT = {robot}\nx.owl: x-edit.owl\n\t$(ROBOT) convert -i $< -o $@\n"));
+        write(
+            &root.join(".github/workflows/agent.yml"),
+            "        curl -L https://github.com/ontodev/robot/releases/download/v1.9.7/robot.jar -o robot.jar\n",
+        );
+        if let Some(script) = script {
+            write(&ont.join("run.sh"), script);
+        }
+        let out = bin().args(["make", "--regenerate", "--plan-only", "-C"]).arg(&ont).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let plan = [root.join("owlmake.yaml"), ont.join("owlmake.yaml")].into_iter().find(|file| file.is_file()).unwrap();
+        let plan = std::fs::read_to_string(plan).unwrap();
+        plan.lines().filter(|line| line.starts_with("emulate_")).map(str::to_string).collect()
+    };
+    let (of_the_image, installed) = (["emulate_odk_version: 1.6.1"], ["emulate_robot_version: 1.9.7"]);
+    assert_eq!(releases("robot", Some(script)), of_the_image);
+    assert_eq!(releases("ROBOT_JAVA_ARGS=-Xmx12G robot --catalog catalog-v001.xml", Some(script)), of_the_image);
+    assert_eq!(releases("../../bin/robot", Some(script)), installed);
+    assert_eq!(releases("ROBOT_JAVA_ARGS=-Xmx12G robot", None), installed);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The recipe that merges the pattern definitions reads what any recipe does: a command, which
+/// runs when the recipe is about to, and a variable the run may give a value. GNU Make 4.3 with
+/// the ODK 1.6.1 rules for these files writes the same IRIs and the same comment.
+#[test]
+fn the_recipe_of_the_pattern_definitions_runs_its_commands_and_takes_the_runs_values() {
+    let root = scratch("recipe_of_the_pattern_definitions");
+    let ont = root.join("src/ontology");
+    let patterns = root.join("src/patterns");
+    write(
+        &ont.join("Makefile"),
+        "ONT = x\nSRC = x-edit.owl\nPATTERNDIR = ../patterns\nPAT = true\nBY ?= someone\n\
+         DOSDP_TSV_FILES_DEFAULT = $(wildcard $(PATTERNDIR)/data/default/*.tsv)\n\
+         NAMES = $(strip $(patsubst %.tsv,%,$(notdir $(DOSDP_TSV_FILES_DEFAULT))))\n\
+         MODULES = $(foreach name, $(NAMES), $(PATTERNDIR)/data/default/$(name).ofn)\n\
+         $(MODULES): $(SRC) $(DOSDP_TSV_FILES_DEFAULT)\n\
+         \tdosdp-tools generate --infile=$(PATTERNDIR)/data/default --template=$(PATTERNDIR)/dosdp-patterns \
+         --batch-patterns=\"$(NAMES)\" --obo-prefixes=true --outfile=$(PATTERNDIR)/data/default\n\
+         $(PATTERNDIR)/definitions.owl: $(MODULES)\n\
+         \tif [ \"$(NAMES)\" ] && [ $(PAT) = true ]; then robot merge $(addprefix -i , $^) \
+         annotate --ontology-iri http://x.org/definitions.owl \
+         --version-iri http://x.org/$(BY)/$(shell wc -c < note.txt | tr -d ' ')/definitions.owl \
+         --annotation rdfs:comment \"by $(BY), $(shell tr a-z A-Z < note.txt)\" \
+         convert -f ofn -o definitions.ofn && mv definitions.ofn $@; fi\n",
+    );
+    write(&ont.join("x-edit.owl"), "Ontology(<http://x.org/x.owl>)\n");
+    write(&ont.join("note.txt"), "before\n");
+    write(&patterns.join("data/default/a.tsv"), "defined_class\nCL:1000001\n");
+    write(
+        &patterns.join("dosdp-patterns/a.yaml"),
+        "pattern_name: a\npattern_iri: http://x.org/a\nclasses: {}\nrelations: {}\nvars: {}\nname:\n  text: \"a\"\n",
+    );
+    let om = |args: &[&str]| {
+        let out = bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+        assert!(out.status.success(), "`om make {}`:\n{}", args.join(" "), String::from_utf8_lossy(&out.stderr));
+    };
+    om(&["--regenerate", "--plan-only"]);
+    std::fs::remove_file(ont.join("Makefile")).unwrap();
+    write(&ont.join("note.txt"), "hello\n");
+    for (args, by) in [(vec![], "someone"), (vec!["BY=me", "-B"], "me")] {
+        om(&[&["../patterns/definitions.owl"], &args[..]].concat());
+        let defined = std::fs::read_to_string(patterns.join("definitions.owl")).unwrap();
+        for text in [format!("<http://x.org/{by}/6/definitions.owl>"), format!("\"by {by}, HELLO\"")] {
+            assert!(defined.contains(&text), "with {args:?} the definitions do not say {text}:\n{defined}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// **The acceptance test applied to the pattern modules.**
 ///
 /// `definitions.owl` is made from the pattern modules, and a module from its

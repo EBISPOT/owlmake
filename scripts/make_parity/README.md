@@ -111,13 +111,13 @@ otherwise (#1293). Shapes that are still refused are in #1294.
 
 ## The lines of the workflows
 
-`workflow_lines.json` holds the 78 `make` lines of the workflows of fourteen repositories, as they write them.
+`workflow_lines.json` holds the 90 `make` lines of the workflows of fifteen repositories, as they write them.
 `workflow_lines.py` says each with `om make -n` from the plan alone, in a bare environment and in a GitHub runner's, and
 compares two binaries by the exit status and by what is printed. Run both on one day: some lines print the date.
 
 ```sh
 python3 workflow_lines.py run OM REPOS new && python3 workflow_lines.py run OM.OLD REPOS old
-python3 workflow_lines.py compare old new                                                  # 156 runs, 0 differ
+python3 workflow_lines.py compare old new                                                  # 180 runs, 0 differ
 python3 workflow_lines.py collect REPOS                                                    # what the workflows have since
 ```
 
