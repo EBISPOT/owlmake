@@ -7425,16 +7425,15 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
         ),
         None => {
             if !crate::progress::stage_active() {
-                status!("mirror: {} \u{2190} {}", imp.id, imp.source);
+                let from = catalog.find(&imp.source)?.map_or(imp.source.clone(), |mapped| format!("{} ({mapped})", imp.source));
+                status!("mirror: {} \u{2190} {from}", imp.id);
             }
-            // The recipe reads the IRI as the ontology it names (`convert
-            // -I`), and it is read here as that command reads one: the IRI's
-            // name decides whether what it answers with is a gzip file.
-            let mut model = crate::io::load_iri(&imp.source, None)?;
-            let read_from = crate::model::ReadFrom::Iri(imp.source.clone());
-            model.opened_from(read_from.clone());
-            model.read_from = Some(read_from);
-            (model, None)
+            // The recipe reads the IRI as the ontology it names (`convert -I`), and it is
+            // read here as that command reads one: where the build's catalog maps it, and
+            // otherwise from the IRI, whose name decides whether what it answers with is a
+            // gzip file. LSDAO's catalog maps the IRI of vCard to the import module, so its
+            // mirror is made of that.
+            (open_iri(&imp.source, &catalog)?, None)
         }
     };
     let rel = dest.strip_prefix(&repo.dir).unwrap_or(dest).to_string_lossy().to_string();
@@ -7666,7 +7665,7 @@ fn import_seed(repo: &Repo, plan: &Plan) -> Result<std::collections::HashSet<Str
     for imp in &plan.imports {
         for tf in imp.seed_term_files() {
             seed_list(repo, plan, imp, &tf, &mut seen)?;
-            let text = std::fs::read_to_string(repo.dir.join(&tf))
+            let text = crate::io::text::read(&repo.dir.join(&tf))
                 .with_context(|| format!("import `{}`: reading its seed {tf}", imp.id))?;
             for line in text.lines() {
                 // A `*_terms.txt` lists seed terms as OBO CURIEs (`GO:0000279`),
@@ -10638,9 +10637,9 @@ fn step_input(repo: &Repo, name: &str, what: &str) -> Result<Option<PathBuf>> {
 
 /// Fetch an import from its address — the one the catalog maps it to, or its own IRI
 /// where the catalog says nothing of it — into the run's working directory, and return the
-/// local path. A run fetches each address once, and every run fetches it. Announced, because resolving an import off the network rather
-/// than out of the repo is worth seeing in a log. The file holds the ontology the
-/// import names, so a coded answer is decoded.
+/// local path. A run fetches each address once, and every run fetches it. Announced, because
+/// resolving an import off the network rather than out of the repo is worth seeing in a log.
+/// The file holds the ontology the import names, so a coded answer is decoded.
 fn fetch_import_iri(iri: &str, dir: &Path) -> Result<PathBuf> {
     // Each IRI has a name of its own: what stands for a character a file name
     // cannot hold says which character it is.
@@ -10654,7 +10653,7 @@ fn fetch_import_iri(iri: &str, dir: &Path) -> Result<PathBuf> {
         .collect();
     shared_file(dir, &name, |file| {
         status!("import: owl:imports <{iri}> (network)");
-        let bytes = crate::io::http_get(iri, crate::io::Coding::Decoded)?;
+        let bytes = crate::io::http_get_ontology(iri)?;
         Ok(std::fs::write(file, &bytes)?)
     })
 }
@@ -11162,7 +11161,7 @@ fn build_seed(repo: &Repo, seed_rel: &str, work: &Path) -> Result<PathBuf> {
 
     let mut terms: BTreeSet<String> = BTreeSet::new();
     for qf in &query_files {
-        let sparql = std::fs::read_to_string(qf).with_context(|| format!("reading {}", qf.display()))?;
+        let sparql = crate::io::text::read(qf).with_context(|| format!("reading {}", qf.display()))?;
         let table = q.query_table(&sparql).with_context(|| format!("running {}", qf.display()))?;
         for row in &table.rows {
             for cell in row {

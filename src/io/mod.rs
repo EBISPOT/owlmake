@@ -655,12 +655,25 @@ pub(crate) fn load_import_iri(iri: &str) -> Result<Model> {
     read_import(&imports::Origin::Web(iri.to_string()))
 }
 
+/// What a request for an ontology document asks for: RDF/XML before anything else. A server
+/// that has a vocabulary in several syntaxes chooses by it, and they need not say the same:
+/// of <http://www.w3.org/2006/vcard/ns> the Turtle has statements that the RDF/XML has not.
+const ONTOLOGY_TYPES: (&str, &str) =
+    ("Accept", "application/rdf+xml, application/xml; q=0.7, text/xml; q=0.6, text/plain; q=0.1, */*; q=0.09");
+
+/// The ontology document at `iri`, as the server sends it, with its content coding undone.
+pub(crate) fn http_get_ontology(iri: &str) -> Result<Vec<u8>> {
+    let mut body = Vec::new();
+    let transfer = Transfer::default();
+    http_transfer("GET", iri, Coding::Decoded, &[ONTOLOGY_TYPES], None, Netrc::Never, transfer, &mut body).map(|_| body)
+}
+
 /// Fetch the document at `iri` and parse it.
 fn fetch_document(iri: &str, format: Option<&str>) -> Result<Model> {
     let asks_for_gzip_file = iri.ends_with(".gz");
     let coding = if asks_for_gzip_file { Coding::AsSent } else { Coding::Decoded };
     let mut body = Vec::new();
-    let answer = http_transfer("GET", iri, coding, &[], None, Netrc::Never, Transfer::default(), &mut body)
+    let answer = http_transfer("GET", iri, coding, &[ONTOLOGY_TYPES], None, Netrc::Never, Transfer::default(), &mut body)
         .with_context(|| format!("fetching {iri}"))?;
     let gzip_file = asks_for_gzip_file || ends_in_gz(&answer.url);
     let bytes = if gzip_file {

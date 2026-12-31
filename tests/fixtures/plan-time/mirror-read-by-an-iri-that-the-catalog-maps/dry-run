@@ -1,0 +1,4 @@
+exit 0
+robot --catalog catalog-v001.xml convert -I http://example.org/v -o tmp/mirror-v.owl
+if [ -f tmp/mirror-v.owl ]; then if cmp -s tmp/mirror-v.owl mirror/v.owl ; then echo "Mirror identical, ignoring."; else echo "Mirrors different, updating." && cp tmp/mirror-v.owl mirror/v.owl; fi; fi
+cp mirror/v.owl out.txt

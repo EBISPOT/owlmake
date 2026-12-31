@@ -8709,7 +8709,8 @@ struct Served {
 
 impl Served {
     /// Serve them on a local port, and return the port. A path that is none of them has a
-    /// 404 and a page that says so.
+    /// 404 and a page that says so. One put there as `PATH as RDF/XML` is given to a request
+    /// that asks for that before anything else.
     fn start(&self) -> u16 {
         use std::io::{BufRead as _, BufReader, Write as _};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -8721,14 +8722,17 @@ impl Served {
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut request = String::new();
                 let _ = reader.read_line(&mut request);
+                let mut wants_rdf_xml = false;
                 loop {
                     let mut header = String::new();
                     if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
                         break;
                     }
+                    wants_rdf_xml |= header.to_lowercase().starts_with("accept: application/rdf+xml,");
                 }
                 let path = request.split(' ').nth(1).unwrap_or_default().to_string();
-                let file = served.files.lock().unwrap().get(&path).cloned();
+                let as_rdf_xml = served.files.lock().unwrap().get(&format!("{path} as RDF/XML")).filter(|_| wants_rdf_xml).cloned();
+                let file = as_rdf_xml.or_else(|| served.files.lock().unwrap().get(&path).cloned());
                 served.asked.lock().unwrap().push(path);
                 let (status, body) = match file {
                     Some(body) => ("200 OK", body),
@@ -8743,6 +8747,34 @@ impl Served {
 
     fn put(&self, path: &str, body: &str) {
         self.files.lock().unwrap().insert(path.to_string(), body.to_string());
+    }
+}
+
+/// A server may have a vocabulary in several syntaxes, which need not say the same, and
+/// chooses by what a request asks for: an ontology is asked for as RDF/XML, whether a command
+/// line names its address or another ontology imports it.
+#[test]
+fn an_ontology_is_asked_for_as_rdf_xml() {
+    let root = scratch("asked_for_as_rdf_xml");
+    let served = Served::default();
+    let port = served.start();
+    let vocabulary = format!("http://127.0.0.1:{port}/vocabulary");
+    served.put("/vocabulary", &format!("<{vocabulary}> a <http://www.w3.org/2002/07/owl#Ontology> .\n<http://x/InTurtle> a <http://www.w3.org/2002/07/owl#Class> .\n"));
+    served.put(
+        "/vocabulary as RDF/XML",
+        &format!(
+            "<?xml version=\"1.0\"?>\n<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" \
+             xmlns:owl=\"http://www.w3.org/2002/07/owl#\">\n<owl:Ontology rdf:about=\"{vocabulary}\"/>\n\
+             <owl:Class rdf:about=\"http://x/InRdfXml\"/>\n</rdf:RDF>\n"
+        ),
+    );
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("importing.ofn"), format!("Ontology(<http://x/importing.owl>\nImport(<{vocabulary}>)\n)\n")).unwrap();
+    for arguments in [["-I", &vocabulary], ["-i", "importing.ofn"]] {
+        let ran = Command::new(env!("CARGO_BIN_EXE_om")).current_dir(&root).arg("merge").args(arguments).args(["-o", "out.ofn"]).output().unwrap();
+        assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+        let out = std::fs::read_to_string(root.join("out.ofn")).unwrap();
+        assert!(out.contains("http://x/InRdfXml") && !out.contains("InTurtle"), "{arguments:?}: {out}");
     }
 }
 
