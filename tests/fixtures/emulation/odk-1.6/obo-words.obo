@@ -1,0 +1,10 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Term]
+id: X:1
+name: x1
+is_obsolete: true
+replaced_by: General Research Use
+

@@ -51,15 +51,31 @@ fn lines(fixture: &Path, file: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Copy the files under `from` to `to`, each a microsecond newer than the one before it by
+/// name: which of two is older, and so what a build makes again, is the same in every run,
+/// whatever order a folder lists them in.
 fn copy_tree(from: &Path, to: &Path) {
-    std::fs::create_dir_all(to).unwrap();
-    for entry in std::fs::read_dir(from).unwrap().flatten() {
-        let (src, dst) = (entry.path(), to.join(entry.file_name()));
-        if src.is_dir() {
-            copy_tree(&src, &dst);
-        } else {
-            std::fs::copy(&src, &dst).unwrap();
+    fn copy(from: &Path, to: &Path, copied: &mut Vec<PathBuf>) {
+        std::fs::create_dir_all(to).unwrap();
+        let mut entries: Vec<_> = std::fs::read_dir(from).unwrap().flatten().collect();
+        entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries {
+            let (src, dst) = (entry.path(), to.join(entry.file_name()));
+            if src.is_dir() {
+                copy(&src, &dst, copied);
+            } else {
+                std::fs::copy(&src, &dst).unwrap();
+                copied.push(dst);
+            }
         }
+    }
+    let mut copied = Vec::new();
+    copy(from, to, &mut copied);
+    let Some(last) = copied.last() else { return };
+    let newest = std::fs::metadata(last).unwrap().modified().unwrap();
+    for (before, file) in copied.iter().rev().enumerate() {
+        let age = std::time::Duration::from_micros(before as u64);
+        std::fs::File::open(file).unwrap().set_modified(newest - age).unwrap();
     }
 }
 

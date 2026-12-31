@@ -227,7 +227,7 @@ fn released_on(day: &str, files: &BTreeMap<String, String>) -> BTreeMap<String, 
 }
 
 /// The lines whose answer the tool of ODK 1.7 spoils, which a run that emulates it gives.
-const SPOILED: &[&str] = &["odk_obsolete-replace"];
+const SPOILED: &[&str] = &["odk_obsolete-replace", "owltools", "ontology-release-runner"];
 
 #[test]
 fn what_a_line_of_the_mapping_runs_does_what_the_odk_does() {

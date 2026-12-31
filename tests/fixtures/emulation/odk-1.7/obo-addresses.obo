@@ -1,0 +1,19 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Term]
+id: X:1
+name: x1
+property_value: A:1 mailto:a@b.org
+property_value: A:1 "v" xsd:string {A:1="mailto:a@b.org"}
+
+[Term]
+id: c
+name: file
+is_a: X:1 ! x1
+
+[Term]
+id: urn:x:y
+is_a: X:1 ! x1
+

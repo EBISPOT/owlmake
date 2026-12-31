@@ -1,0 +1,9 @@
+format-version: 1.2
+data-version: v1
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+ontology: http://purl.obolibrary.org/obo/x
+
+[Term]
+id: X:1
+name: x1
+

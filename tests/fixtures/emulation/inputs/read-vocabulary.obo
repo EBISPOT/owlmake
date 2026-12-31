@@ -1,0 +1,9 @@
+format-version: 1.2
+ontology: x
+
+[Term]
+id: X:0000001
+name: one
+is_a: owl:Thing
+property_value: owl:versionInfo "3" xsd:string
+property_value: rdfs:seeAlso "https://example.org/a" xsd:anyURI {rdfs:seeAlso="b", source="Q:1"}
