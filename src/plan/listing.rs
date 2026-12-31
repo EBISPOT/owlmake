@@ -1912,8 +1912,8 @@ mod tests {
     #[test]
     fn the_names_a_run_gives_are_the_words_of_its_value() {
         let dir = scratch("given", &["data/a.tsv", "data/b.tsv", "more/c d.tsv"]);
-        let names = |value: &str| {
-            let mut plan = json!([Each::of_parameter("TSV").stand_in(1)]);
+        let of = |each: Each, value: &str| {
+            let mut plan = json!([each.stand_in(1)]);
             give(&mut plan, Some(&dir), &|name| {
                 assert_eq!(name, "TSV");
                 Ok(value.to_string())
@@ -1922,14 +1922,24 @@ mod tests {
             expand(&mut plan, Some(&dir)).unwrap();
             plan
         };
+        let names = |value: &str| of(Each::of_parameter("TSV"), value);
         assert_eq!(names("data/b.tsv  data/a.tsv data/b.tsv"), json!(["data/b.tsv", "data/a.tsv"]));
         assert_eq!(names("./data/b.tsv data/*.tsv"), json!(["data/b.tsv", "data/a.tsv"]));
         assert_eq!(names("d?ta/[!a].tsv */a.tsv"), json!(["data/b.tsv", "data/a.tsv"]));
         assert_eq!(names("more/*.tsv data/a.tsv"), json!(["more/c d.tsv", "data/a.tsv"]));
         assert_eq!(names("none.tsv data/*.csv"), json!(["none.tsv", "data/*.csv"]));
         assert_eq!(names(""), json!([]));
+        // Some of them alone, and each as often as it is given.
+        let texts = |names: &[&str]| names.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+        let all = "b.tsv a.csv c.tsv b.tsv";
+        let list = || Each::of_parameter("TSV");
+        assert_eq!(of(Each { except: texts(&["a.csv", "c*"]), ..list() }, all), json!(["b.tsv"]));
+        assert_eq!(of(Each { matching: texts(&["*.csv", "c.tsv"]), ..list() }, all), json!(["a.csv", "c.tsv"]));
+        assert_eq!(of(Each { matching: texts(&["*.tsv"]), except: texts(&["c.tsv"]), ..list() }, all), json!(["b.tsv"]));
+        assert_eq!(of(Each { repeated: true, ..list() }, all), json!(["b.tsv", "a.csv", "c.tsv", "b.tsv"]));
+        assert_eq!(of(Each { only: Some(Only::Last), ..list() }, all), json!(["c.tsv"]));
         for value in ["a.tsv | b.tsv", "$(ALL)", "q\\ x.tsv", "~/a.tsv", "a.tsv;rm"] {
-            let refused = names_given("TSV", value, &[], Some(&dir)).unwrap_err().to_string();
+            let refused = names_given("TSV", value, &Taken::default(), Some(&dir)).unwrap_err().to_string();
             assert!(refused.contains(&format!("`TSV={value}`")), "{refused}");
         }
         let _ = std::fs::remove_dir_all(&dir);

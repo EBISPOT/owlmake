@@ -7779,7 +7779,7 @@ mod tests {
     #[test]
     fn a_version_that_holds_a_command_is_put_in_place_for_a_shell_alone() {
         let file = "id: x\nversion: '`cat day.txt`'\nuse_builtin_rules: false\n\
-                    targets:\n- target: a.owl\n  steps: [\"echo {version} > day\", {op: annotate, version_iri: 'http://x.org/{version}'}]\n";
+                    targets:\n- target: a.owl\n  steps: [{op: shell, command: 'echo {version} > day'}, {op: annotate, version_iri: 'http://x.org/{version}'}]\n";
         let plan = serde_yaml::from_str::<OwlmakeSpec>(file).unwrap().into_plan(Path::new("."));
         let bound = |version: &str| {
             let bound = bind_version(&plan, Some(version), Some("2001-02-04"), None, Path::new(".")).unwrap();
@@ -9748,7 +9748,10 @@ mod format_floor_tests {
         // `goals clean`), which an older build takes to have its default in every run. Neither says
         // so. As for `netrc`, the floor stays, and the release that ships them is the version to
         // raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "71482cc33067b08d";
+        //
+        // An `each` may take only the names like some texts (`matching`), and each name as often
+        // as a run gives it (`repeated`). An older build refuses either key, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "78da7eb61a55dc06";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -9967,6 +9970,16 @@ mod round_trip_tests {
                             crate::plan::BranchOf::Assigned(
                                 [("TSV".to_string(), "data.tsv".to_string())].into_iter().collect(),
                             ),
+                            &ArtefactSpec::named("tiny.owl").into_plan(),
+                        )
+                    },
+                    crate::plan::Branch {
+                        needs: vec!["data.tsv".into(), "more.tsv".into()],
+                        ..crate::plan::Branch::of(
+                            crate::plan::BranchOf::AssignedIn {
+                                values: [("TSV".to_string(), "data.tsv".to_string())].into(),
+                                cases: vec![("DEEP".to_string(), crate::plan::Case::Is("yes".to_string()))],
+                            },
                             &ArtefactSpec::named("tiny.owl").into_plan(),
                         )
                     },
