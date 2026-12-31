@@ -14,7 +14,7 @@ As `small-odk.md` says, with the same harness (`small-odk/harness`):
   `run.bat` were taken out of the tree, and `om make` ran the same lines in that image, which has no ROBOT, ODK or Java.
 - All runs are of one UTC day, since the files carry the day.
 - Every file either side wrote is compared byte for byte. A file neither wrote is in no count.
-- owlmake is `dc3d6385`, built with `cargo build --profile fast` (SHA-256 `e369dcaf8d61…`).
+- owlmake is `427d7aad`, built with `cargo build --profile fast` (SHA-256 `e7dbf7d1dc09…`).
 
 The lines are the one of `qc.yml` (`test IMP=false PAT=false MIR=false`), the one of `main.yml` (`all`), and the two a
 person runs, `prepare_release` and `refresh-imports`. `refresh-imports` stops at a mirror whose address is gone, so it
@@ -35,11 +35,11 @@ address gives a browser today:
 
 | Line | Files, ODK / owlmake | Same bytes | By chance | owlmake's | Exit, ODK / owlmake | ODK, two runs | owlmake |
 |---|---|---|---|---|---|---|---|
-| `make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false` | 12 / 12 | 10 | 2 | 0 | 0 / 0 | 66 s and 62 s, 1.1 GB | 7 s, 0.2 GB |
+| `make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false` | 12 / 12 | 10 | 2 | 0 | 0 / 0 | 66 s and 62 s, 1.1 GB | 8 s, 0.2 GB |
 | `make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx9G' all` | 30 / 30 | 23 | 7 | 0 | 0 / 0 | 120 s and 87 s, 1.0 GB | 11 s, 0.2 GB |
-| `make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx9G' prepare_release` | 28 / 28 | 20 | 8 | 0 | 0 / 0 | 114 s and 90 s, 0.7 GB | 11 s, 0.2 GB |
-| `make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx9G' refresh-imports` | 59 / 59 | 58 | 1 | 0 | 2 / 2 | 554 s and 721 s, 8.7 GB | 151 s, 4.3 GB |
-| `make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx9G' -k refresh-imports` | 86 / 86 | 83 | 3 | 0 | 2 / 2 | 619 s and 663 s, 7.8 GB | 168 s, 4.3 GB |
+| `make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx9G' prepare_release` | 28 / 28 | 20 | 8 | 0 | 0 / 0 | 114 s and 90 s, 0.7 GB | 12 s, 0.2 GB |
+| `make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx9G' refresh-imports` | 59 / 59 | 58 | 1 | 0 | 2 / 2 | 554 s and 721 s, 8.7 GB | 159 s, 4.3 GB |
+| `make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx9G' -k refresh-imports` | 86 / 86 | 83 | 3 | 0 | 2 / 2 | 619 s and 663 s, 7.8 GB | 197 s, 4.3 GB |
 
 215 files over the five lines: 194 are the same bytes, and 21 differ by chance.
 

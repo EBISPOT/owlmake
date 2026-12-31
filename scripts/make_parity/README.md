@@ -43,6 +43,13 @@ On 0fcb9748, but where a commit is named.
 | `i1088.txt` | 6 | 66 | 64 | `private` defaults (#1088); two are refused by name. On b101cfe4 |
 | `two.txt` | 8 | 128 | 126 to 128 | One recipe, two targets; `-j4` writes one log in either order. On b101cfe4 |
 | `found.txt` | 7 | 18 | | A small Makefile for #1218, for four of the five lines of #1219 (the fifth is of `--list-targets`), and two for the third line of #1186 |
+| `left.txt` | 34 | 182 | 182 | A Makefile or more for each line of #1267, #1219, #1225 and #1268, and what is near them. On 427d7aad |
+| `ignored.py` | 154 | 1,484 | 1,484 | A line that fails in the recipe of a mirror, a module or a target, as it is, under `-i` and under `-k` (#1225). On 289784bd |
+| `bare.py` | 144 | 864 | 864 | A build that names no target, by what its first rule makes and what of it fails (#1225, #1268). On 289784bd |
+| `writes.py` | 180 | 2,160 | 2,144 | A name that writes its mirror itself (#1219); the 16 others ask for `mirror-z` where `MIR=false` takes its rule. On 289784bd |
+| `ages.py` | 216 | 1,296 | 1,296 | A target, a mirror or a module that what it needs writes on the way. On 289784bd |
+| `chains.py` | 1,664 | 6,656 | 6,656 | Files on the way one behind another, there or not, by the line that says so. On 6f34972b |
+| `missed.py` | 972 | 3,888 | 3,888 | A file on the way that no rule makes, or that a pattern fits with no file to make it of (#1268). On 427d7aad |
 
 Small differences move between two runs of one binary where recipes run side by side and write one log (`two`, `say`):
 run the case again on both binaries before calling it lost.
