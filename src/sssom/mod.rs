@@ -25,6 +25,7 @@ pub mod converter;
 pub mod dosql;
 pub mod header;
 pub mod io;
+mod json;
 pub mod owl;
 pub mod prefix_maps;
 mod schema;

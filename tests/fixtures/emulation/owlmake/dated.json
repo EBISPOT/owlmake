@@ -1,0 +1,32 @@
+[
+  {
+    "classes": [
+      "http://ex/x/1",
+      "http://ex/y/1"
+    ],
+    "subject_source_id": "X:s",
+    "object_source_id": "Y:s",
+    "source_name": "http://ex/sets/two",
+    "source_contact_info": "orcid:0000-0002,orcid:0000-0003",
+    "date": "2024-01-02",
+    "source": "https://w3id.org/semapv/vocab/ManualMappingCuration",
+    "relation": [
+      "http://www.w3.org/2004/02/skos/core#exactMatch"
+    ]
+  },
+  {
+    "classes": [
+      "http://ex/x/2",
+      "http://ex/y/2"
+    ],
+    "subject_source_id": "X:s",
+    "object_source_id": "Y:s",
+    "source_name": "http://ex/sets/two",
+    "source_contact_info": "orcid:0000-0002",
+    "date": "2024-01-03",
+    "source": "https://w3id.org/semapv/vocab/ManualMappingCuration",
+    "relation": [
+      "http://www.w3.org/2004/02/skos/core#exactMatch"
+    ]
+  }
+]

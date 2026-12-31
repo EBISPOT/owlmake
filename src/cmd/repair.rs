@@ -3,8 +3,9 @@
 //!
 //! An entity is deprecated where an annotation assertion gives it
 //! `owl:deprecated "true"^^xsd:boolean`, and its replacement is the value of its
-//! `term replaced by` (IAO:0100001). Both are read from the whole imports
-//! closure; only the ontology's own axioms are rewritten.
+//! `term replaced by` (IAO:0100001), or one of the values where it has several. Both
+//! are read from the whole imports closure; only the ontology's own axioms are
+//! rewritten.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -166,27 +167,48 @@ const XSD_BOOLEAN: &str = "http://www.w3.org/2001/XMLSchema#boolean";
 /// `annotation_properties`, and, of a class or an object property, the axioms
 /// about it.
 fn migrate_deprecated(model: &mut Model, annotation_properties: &[String]) {
-    let mut deprecated: Vec<String> = Vec::new();
-    let mut replacements: HashMap<String, Vec<AnnotationValue<RcStr>>> = HashMap::new();
+    let mut deprecated: BTreeSet<&str> = BTreeSet::new();
+    let mut replaced: HashSet<&str> = HashSet::new();
     for ac in model.ont.iter() {
         let Component::AnnotationAssertion(aa) = &ac.component else { continue };
         let AnnotationSubject::IRI(subject) = &aa.subject else { continue };
         match aa.ann.ap.0.as_ref() {
-            OWL_DEPRECATED if is_true(&aa.ann.av) => deprecated.push(subject.as_ref().to_string()),
-            IAO_REPLACED_BY => replacements.entry(subject.as_ref().to_string()).or_default().push(aa.ann.av.clone()),
+            OWL_DEPRECATED if is_true(&aa.ann.av) => _ = deprecated.insert(subject.as_ref()),
+            IAO_REPLACED_BY => _ = replaced.insert(subject.as_ref()),
             _ => {}
         }
     }
-    // Of an entity's replacements, the first in the natural order that names an
-    // IRI.
-    let order = model.natural_order();
+    deprecated.retain(|iri| replaced.contains(iri));
+    // What each ontology of the closure says of each of them, by the ontology's identity.
+    let (iri, version) = crate::build::model_ontology_id(model);
+    let own = crate::model::identity_key(iri.as_deref(), version.as_deref());
+    let mut about: HashMap<&str, BTreeMap<&[u16], Vec<&AnnotatedComponent<RcStr>>>> = HashMap::new();
+    let mut assertions: HashMap<&[u16], usize> = HashMap::new();
+    for ac in model.ont.iter() {
+        let Component::AnnotationAssertion(aa) = &ac.component else { continue };
+        let of = model.imported_components.stated_by(ac).unwrap_or(&own);
+        *assertions.entry(of).or_default() += 1;
+        match &aa.subject {
+            AnnotationSubject::IRI(subject) if deprecated.contains(subject.as_ref()) => {
+                about.entry(subject.as_ref()).or_default().entry(of).or_default().push(ac)
+            }
+            _ => {}
+        }
+    }
+    // An entity's replacement is the last one that names an IRI: the ontologies are gone
+    // through in the order of their identities, and what each says of the entity in the
+    // order it holds that in.
     let mut map: HashMap<String, String> = HashMap::new();
-    for iri in deprecated {
-        let Some(values) = replacements.get(&iri) else { continue };
-        let mut values: Vec<&AnnotationValue<RcStr>> = values.iter().collect();
-        values.sort_by(|a, b| order.annotation_value(a, b));
-        if let Some(target) = values.into_iter().find_map(|v| replacement(model, v)) {
-            map.insert(iri, target);
+    for (iri, said) in about {
+        let held = said
+            .into_iter()
+            .flat_map(|(of, said)| crate::kgcl::apply::in_the_order_held(model, iri, said, assertions[of]));
+        let named = held.filter_map(|ac| match &ac.component {
+            Component::AnnotationAssertion(aa) if aa.ann.ap.0.as_ref() == IAO_REPLACED_BY => replacement(model, &aa.ann.av),
+            _ => None,
+        });
+        if let Some(target) = named.last() {
+            map.insert(iri.to_string(), target);
         }
     }
     if map.is_empty() {
