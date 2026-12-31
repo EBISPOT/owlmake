@@ -4329,8 +4329,7 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
             let name = format!("mirror-{}", i.id);
             let copy = format!("{name}.owl");
             let is_the_copy = |path: &String| Path::new(path).file_name().is_some_and(|file| file == copy.as_str());
-            plan.native_targets.retain(|target| *target != name);
-            if crate::build::mirror_writes(&i.mirror_steps).iter().any(is_the_copy) {
+            if !plan.native_targets.contains(&name) && crate::build::mirror_writes(&i.mirror_steps).iter().any(is_the_copy) {
                 plan.native_targets.push(name);
             }
         }

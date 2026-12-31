@@ -7888,11 +7888,16 @@ fn rules_of_the_mirror<'a>(repo: &'a OdkRepo, id: &str) -> [Option<&'a super::ma
     [mirror, name.map(|(rule, _)| rule)]
 }
 
+/// Whether a recipe of the mirror of `id` reads any of `switches`.
+fn recipe_asks_for(repo: &OdkRepo, id: &str, switches: &[&str]) -> bool {
+    let reads = |line: &String| switches.iter().any(|switch| line.contains(&format!("$({switch})")));
+    rules_of_the_mirror(repo, id).into_iter().flatten().any(|rule| rule.recipe.iter().any(reads))
+}
+
 /// Whether a recipe of the mirror of `id` tests the switch of the imports — see
 /// `ImportPlan::mirror_tests_imports`.
 fn mirror_tests_imports(repo: &OdkRepo, id: &str) -> bool {
-    let mut rules = rules_of_the_mirror(repo, id).into_iter().flatten();
-    rules.any(|rule| rule.recipe.iter().any(|line| line.contains("$(IMP)")))
+    recipe_asks_for(repo, id, &["IMP"])
 }
 
 /// Whether a recipe of the mirror of `id` tests the switch of the mirrors, and the mirror has
@@ -8057,8 +8062,7 @@ fn fetched_source(repo: &OdkRepo, id: &str, steps: &[Step]) -> String {
 /// [`MakeModel::engine_switches`]: super::makefile::MakeModel::engine_switches
 fn note_the_switches_of_mirrors(make: &super::makefile::MakeModel, halves: &[&OtherHalf], imports: &[ImportPlan]) {
     let tests = |half: &OtherHalf, flag: &str| {
-        let rules = imports.iter().flat_map(|import| rules_of_the_mirror(&half.repo, &import.id)).flatten();
-        rules.flat_map(|rule| &rule.recipe).any(|line| line.contains(&format!("$({flag})")))
+        imports.iter().any(|import| recipe_asks_for(&half.repo, &import.id, &[flag]))
     };
     // Whether a run gives it a value is told where something reads it.
     let is_the_runs = |half: &OtherHalf, flag: &str| {
@@ -8232,6 +8236,9 @@ fn attach_mirror_branches(
             off.iter().map(|flag| (flag.to_string(), "false".to_string())).chain(of_the_half).collect()
         };
         let there = |import: &ImportPlan, _: (bool, bool)| {
+            if !recipe_asks_for(repo, &import.id, off) {
+                return None;
+            }
             let steps = mirror_steps_without(repo, &import.id, off);
             if steps.is_empty() || (Step::say_alone(&steps) && !Step::say_alone(&import.mirror_steps)) {
                 return Some(made_by_nothing(repo, &import.id));
@@ -8249,7 +8256,7 @@ fn attach_mirror_branches(
         for half in halves.iter().filter(|half| !off.iter().any(|flag| half.values.contains_key(*flag))) {
             let there = |import: &ImportPlan, (_, in_play): (bool, bool)| {
                 let stands = reads_mir && stands_without_mir(&half.repo, &import.id);
-                if reads_mir && !half.has_on("MIR") && !stands && !in_play {
+                if (reads_mir && !half.has_on("MIR") && !stands && !in_play) || !recipe_asks_for(&half.repo, &import.id, off) {
                     return None;
                 }
                 let whole = mirror_there(half, import, obobase);
