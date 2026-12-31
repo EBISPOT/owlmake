@@ -1,0 +1,129 @@
+Prefix: : <http://ex.org/>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+Ontology: <http://ex.org/o>
+AnnotationProperty: x
+AnnotationProperty: y
+AnnotationProperty: v
+Class: S
+Class: X_0
+Class: X_1
+Class: X_2
+Class: X_3
+Class: X_4
+Class: X_5
+Class: X_6
+Class: X_7
+Class: X_8
+Class: X_9
+Class: X_10
+Class: X_11
+Class: X_12
+Class: X_13
+Class: X_14
+Class: X_15
+Class: X_16
+Class: X_17
+Class: X_18
+Class: X_19
+Class: X_0
+  SubClassOf: Annotations: x "C:1", x "B:1", x "z"^^xsd:string S
+Class: X_0
+  SubClassOf: Annotations: x "C:1"^^xsd:string, x "B:1", x "z" S
+Class: X_1
+  SubClassOf: Annotations: y "C:1"^^xsd:string, y "B:1", x "a b", x "C:1"^^xsd:string S
+Class: X_1
+  SubClassOf: Annotations: y "B:1"^^xsd:string, x "C:1"^^xsd:string, x "a b", y "C:1"^^xsd:string S
+Class: X_1
+  SubClassOf: Annotations: y "B:1", x "C:1", x "a b", y "C:1" S
+Class: X_2
+  SubClassOf: Annotations: y "a b"^^xsd:string S
+Class: X_2
+  SubClassOf: Annotations: y "a b"^^xsd:string S
+Class: X_2
+  SubClassOf: Annotations: y "a b" S
+Class: X_3
+  SubClassOf: Annotations: y "a b", y "B:1" S
+Class: X_3
+  SubClassOf: Annotations: y "B:1", y "a b" S
+Class: X_3
+  SubClassOf: Annotations: y "B:1", y "a b" S
+Class: X_4
+  SubClassOf: Annotations: y "B:1", x "B:1", x "C:1", x "z" S
+Class: X_4
+  SubClassOf: Annotations: y "B:1"^^xsd:string, x "z", x "B:1", x "C:1" S
+Class: X_5
+  Annotations: Annotations: y "C:1"^^xsd:string, x "a b"^^xsd:string, x "A:1" v "one"
+Class: X_5
+  Annotations: Annotations: y "C:1"^^xsd:string, x "a b", x "A:1" v "one"
+Class: X_5
+  Annotations: Annotations: x "A:1", x "a b"^^xsd:string, y "C:1"^^xsd:string v "one"
+Class: X_6
+  SubClassOf: Annotations: x "A:1"^^xsd:string, y "A:1", x "C:1"^^xsd:string, y "a b"^^xsd:string S
+Class: X_6
+  SubClassOf: Annotations: y "A:1", y "a b"^^xsd:string, x "C:1", x "A:1"^^xsd:string S
+Class: X_7
+  SubClassOf: Annotations: y "a b"^^xsd:string, x "C:1", y "B:1"^^xsd:string, y "A:1" S
+Class: X_7
+  SubClassOf: Annotations: y "a b", x "C:1", y "A:1"^^xsd:string, y "B:1" S
+Class: X_7
+  SubClassOf: Annotations: y "a b", x "C:1"^^xsd:string, y "B:1", y "A:1" S
+Class: X_8
+  SubClassOf: Annotations: y "C:1"^^xsd:string, x "z", y "z"^^xsd:string, x "A:1"^^xsd:string S
+Class: X_8
+  SubClassOf: Annotations: y "C:1", y "z"^^xsd:string, x "z", x "A:1" S
+Class: X_9
+  SubClassOf: Annotations: x "A:1"^^xsd:string S
+Class: X_9
+  SubClassOf: Annotations: x "A:1"^^xsd:string S
+Class: X_9
+  SubClassOf: Annotations: x "A:1"^^xsd:string S
+Class: X_10
+  SubClassOf: Annotations: y "C:1"^^xsd:string, x "z"^^xsd:string S
+Class: X_10
+  SubClassOf: Annotations: x "z", y "C:1" S
+Class: X_11
+  SubClassOf: Annotations: y "C:1"^^xsd:string, y "a b", y "B:1"^^xsd:string, x "a b"^^xsd:string S
+Class: X_11
+  SubClassOf: Annotations: y "B:1", x "a b"^^xsd:string, y "a b", y "C:1" S
+Class: X_12
+  SubClassOf: Annotations: x "A:1"^^xsd:string, x "B:1"^^xsd:string, x "z"^^xsd:string, y "z" S
+Class: X_12
+  SubClassOf: Annotations: y "z", x "z", x "B:1", x "A:1"^^xsd:string S
+Class: X_12
+  SubClassOf: Annotations: y "z", x "B:1", x "A:1", x "z" S
+Class: X_13
+  SubClassOf: Annotations: x "C:1", y "z" S
+Class: X_13
+  SubClassOf: Annotations: x "C:1", y "z"^^xsd:string S
+Class: X_14
+  Annotations: Annotations: y "A:1"^^xsd:string, y "z"^^xsd:string, y "C:1"^^xsd:string, y "a b"^^xsd:string v "one"
+Class: X_14
+  Annotations: Annotations: y "C:1"^^xsd:string, y "z"^^xsd:string, y "A:1", y "a b"^^xsd:string v "one"
+Class: X_14
+  Annotations: Annotations: y "z"^^xsd:string, y "C:1"^^xsd:string, y "a b"^^xsd:string, y "A:1" v "one"
+Class: X_15
+  SubClassOf: Annotations: x "B:1", y "A:1"^^xsd:string, x "z"^^xsd:string, x "A:1"^^xsd:string S
+Class: X_15
+  SubClassOf: Annotations: x "A:1", y "A:1", x "B:1", x "z" S
+Class: X_15
+  SubClassOf: Annotations: x "z"^^xsd:string, x "B:1"^^xsd:string, y "A:1", x "A:1" S
+Class: X_16
+  SubClassOf: Annotations: y "C:1"^^xsd:string S
+Class: X_16
+  SubClassOf: Annotations: y "C:1"^^xsd:string S
+Class: X_16
+  SubClassOf: Annotations: y "C:1" S
+Class: X_17
+  Annotations: Annotations: x "C:1"^^xsd:string, x "A:1"^^xsd:string, y "B:1" v "one"
+Class: X_17
+  Annotations: Annotations: x "C:1"^^xsd:string, x "A:1"^^xsd:string, y "B:1"^^xsd:string v "one"
+Class: X_18
+  SubClassOf: Annotations: x "a b" S
+Class: X_18
+  SubClassOf: Annotations: x "a b" S
+Class: X_19
+  SubClassOf: Annotations: x "B:1"^^xsd:string, x "A:1", x "a b", y "B:1"^^xsd:string S
+Class: X_19
+  SubClassOf: Annotations: y "B:1", x "a b", x "B:1", x "A:1" S
+Class: X_19
+  SubClassOf: Annotations: y "B:1", x "B:1", x "A:1", x "a b"^^xsd:string S

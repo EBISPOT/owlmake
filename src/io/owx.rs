@@ -34,6 +34,7 @@ use crate::io::entities::{self, Kind};
 use crate::io::natural_order::{iri_split, sorted_set, NaturalOrder};
 use crate::io::owlrdf::esc;
 use crate::io::stated_order::{Annotations, InOrder, StatedOrder};
+use crate::strings;
 use crate::model::Model;
 
 const OWL_NS: &str = "http://www.w3.org/2002/07/owl#";
@@ -1106,6 +1107,10 @@ fn rewrite_attrs<'a>(
         let value = a.unescape_value().context("reading an OWL/XML attribute")?;
         match key.as_str() {
             "IRI" | "URI" => out.push_attribute(("IRI", resolve(&value)?.as_str())),
+            // As `strings::marked` has the strings of other documents.
+            "datatypeIRI" if resolve(&value)? == strings::XSD_STRING => {
+                out.push_attribute((key.as_str(), strings::STATED))
+            }
             "datatypeIRI" | "facet" => out.push_attribute((key.as_str(), resolve(&value)?.as_str())),
             "nodeID" => out.push_attribute(("nodeID", nodes.label(&value).as_str())),
             "abbreviatedIRI" => out.push_attribute(("IRI", expand(&value)?.as_str())),

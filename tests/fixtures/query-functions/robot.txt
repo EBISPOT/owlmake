@@ -643,3 +643,39 @@ true
 "P1Y2M"^^<http://www.w3.org/2001/XMLSchema#yearMonthDuration>
 "P0M"^^<http://www.w3.org/2001/XMLSchema#yearMonthDuration>
 
+1
+
+1
+"X"^^<http://www.w3.org/2001/XMLSchema#token>
+"x"^^<http://www.w3.org/2001/XMLSchema#NCName>
+"yz"^^<http://www.w3.org/2001/XMLSchema#NMTOKEN>
+true
+true
+"a"^^<http://www.w3.org/2001/XMLSchema#token>
+""
+"b"
+"xx"
+"x-z"^^<http://www.w3.org/2001/XMLSchema#token>
+true
+"x"@en
+"x"
+true
+true
+true
+1
+false
+" 5 "^^<http://www.w3.org/2001/XMLSchema#integer>
+"5E0 "^^<http://www.w3.org/2001/XMLSchema#double>
+6
+true
+5.0e0
+false
+true
+<a:/c>
+<a:b/c?d/../e>
+<urn:/>
+<mailto:b>
+<http://ex/b/>
+"a:b/d"
+9.223372036854775E18
+1.776230512414441E17

@@ -75,17 +75,17 @@ pub fn step(
         }
         let mut table = crate::cmd::query::ordered_table(&q, &sparql)
             .with_context(|| format!("running query {}", qpath.display()))?;
-        crate::cmd::query::renumber_blank_nodes(&mut table);
+        table.renumber_blank_nodes();
         // The rule name is the query path exactly as it appeared on the command
         // line, not its basename, so a failing check in a CI log names the file
         // to open.
         let rule = qpath.display();
-        if table.rows.is_empty() {
+        if table.is_empty() {
             console_line(&format!("PASS Rule {rule}: 0 violation(s)"));
             continue;
         }
-        total_violations += table.rows.len();
-        console_line(&format!("FAIL Rule {rule}: {} violation(s)", table.rows.len()));
+        total_violations += table.len();
+        console_line(&format!("FAIL Rule {rule}: {} violation(s)", table.len()));
         // The WHOLE result set goes to stderr as CSV — no head. Truncating would
         // hide the tail of every failing check from CI logs.
         let rendered = table.render(true);

@@ -11,6 +11,8 @@
 //! A document whose parts cannot be told for certain is parsed whole, and so is one with a
 //! part that does not parse: what is wrong is then said of the whole document.
 
+use std::borrow::Cow;
+
 use anyhow::Result;
 use horned_owl::curie::PrefixMapping;
 use horned_owl::io::ParserConfiguration;
@@ -18,8 +20,9 @@ use horned_owl::model::{AnnotatedComponent, Build, Component, MutableOntology, O
 
 use super::prefix_names::StandIns;
 use super::stated_order::{Annotations, InOrder, StatedOrder};
-use crate::identity::{Stated, Taken};
+use crate::identity::Taken;
 use crate::model::Onto;
+use crate::strings;
 
 type Axiom = AnnotatedComponent<RcStr>;
 
@@ -48,17 +51,47 @@ pub(super) fn read(prelude: &str, text: &str) -> Result<Document> {
 
 /// [`read`], of a document whose prefixes have names the parser takes.
 fn read_named(prelude: &str, text: &str) -> Result<Document> {
-    let in_parts = || Parts::of(text.trim(), run_beside).and_then(|parts| in_parts(prelude, &parts));
-    let (ont, order, prefixes) = match (text.len() > RUN).then(in_parts).flatten() {
-        Some(read) => read,
-        None => {
-            let (ont, prefixes): (Stated, PrefixMapping) = parse(&Build::new(), &[prelude, text])?;
-            let (ont, order) = ont.into_parts();
-            (ont, order, prefixes)
-        }
+    let apart = strings::marked(text, &names_of_xsd(prelude, text));
+    let read = |text: &str| match (text.len() > RUN).then(|| Parts::of(text.trim(), run_beside)).flatten() {
+        Some(parts) => in_parts(prelude, &parts).map_or_else(|| whole(prelude, text), Ok),
+        None => whole(prelude, text),
+    };
+    // What is wrong with a document is said of it as it stands.
+    let (ont, order, prefixes) = match read(&apart) {
+        Err(_) if matches!(apart, Cow::Owned(_)) => read(text)?,
+        read => read?,
     };
     let order = order.with_annotations(&ont, || annotations_of(prelude, text));
     Ok((ont, order, prefixes))
+}
+
+/// The ontology of a document parsed at once.
+fn whole(prelude: &str, text: &str) -> Result<Document> {
+    let (read, prefixes): (InOrder, PrefixMapping) = parse(&Build::new(), &[prelude, text])?;
+    let mut taken = Taken::default();
+    read.0.into_iter().for_each(|ac| taken.take(ac));
+    let (ont, order) = taken.stated.into_parts();
+    Ok((ont, order, prefixes))
+}
+
+/// The names the document `text`, read with the declarations of `prelude`, has for the XSD
+/// namespace, each with its colon.
+fn names_of_xsd<'t>(prelude: &'t str, text: &'t str) -> Vec<&'t str> {
+    let mut names: Vec<&str> = Vec::new();
+    for declared in [prelude, text] {
+        let mut scan = Scan { text: declared, at: 0 };
+        while scan.word() == Some("Prefix") {
+            let from = scan.at;
+            if scan.prefix().is_none() {
+                break;
+            }
+            let part = |marks: [char; 2]| declared[from..scan.at].split(marks).nth(1).map(str::trim);
+            let Some((name, iri)) = part(['(', '=']).zip(part(['<', '>'])) else { break };
+            names.retain(|known| *known != name);
+            names.extend((iri == strings::XSD).then_some(name));
+        }
+    }
+    names
 }
 
 /// The order the document `text` states annotations in.
@@ -117,7 +150,7 @@ where
     O: MutableOntology<RcStr> + Ontology<RcStr> + Default,
 {
     let mut config = ParserConfiguration::new(build);
-    config.hold_ontology_annotations = Some(crate::owlapi_annotations::hold);
+    config.hold_ontology_annotations = Some(crate::owlapi_annotations::hold_marked);
     horned_owl::io::ofn::reader::read(&mut pieces.concat().as_bytes(), config)
         .map_err(|e| anyhow::anyhow!("Functional Syntax parse error: {e}"))
 }
@@ -140,9 +173,7 @@ fn in_parts(prelude: &str, parts: &Parts) -> Option<Document> {
         let axioms = axioms.0.into_iter().filter(|ac| !matches!(ac.component, Component::OntologyID(_)));
         axioms.for_each(|ac| taken.take(ac));
     }
-    for ac in annotations {
-        taken.stated.insert(ac);
-    }
+    annotations.into_iter().for_each(|ac| taken.take(ac));
     let (ont, order) = taken.stated.into_parts();
     Some((ont, order, prefixes))
 }
@@ -393,9 +424,7 @@ mod tests {
     }
 
     fn whole(text: &str) -> Result<Document> {
-        let (ont, prefixes): (Stated, PrefixMapping) = parse(&Build::new(), &[text])?;
-        let (ont, order) = ont.into_parts();
-        Ok((ont, order, prefixes))
+        super::whole("", text)
     }
 
     /// Every document of the fixtures, read an axiom at a time, states what it states read
@@ -417,7 +446,7 @@ mod tests {
         let mut compared = 0;
         for path in paths {
             let Ok(text) = std::fs::read_to_string(&path) else { continue };
-            let text = text.trim();
+            let text = &*strings::marked(text.trim(), &names_of_xsd("", &text));
             let Ok(at_once) = whole(text) else { continue };
             let parts = Parts::of(text, |_| 1).unwrap_or_else(|| panic!("{}: no parts", path.display()));
             let read = in_parts("", &parts).unwrap_or_else(|| panic!("{}: a part does not parse", path.display()));

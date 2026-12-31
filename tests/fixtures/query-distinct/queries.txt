@@ -1,0 +1,9 @@
+SELECT * { ?s rdfs:subClassOf/rdfs:subClassOf ?u { SELECT DISTINCT ?k { ?m :k ?k } } }
+SELECT * { ?s a owl:Class { ?s :k ?k } UNION { ?s :k ?k } { SELECT DISTINCT ?n { ?m :n ?n } } }
+SELECT * { ?s :n|(:k|:n) ?z { SELECT DISTINCT ?k { ?m :k ?k } } }
+SELECT * { VALUES ?z { 1 1 } ?s :k ?k { SELECT DISTINCT ?n { ?m :n ?n } } }
+SELECT * { { SELECT ?k { ?m :k ?k } } { SELECT DISTINCT ?n { ?m :n ?n } } }
+SELECT * { ?s a owl:Class OPTIONAL { { ?s :k ?k } UNION { ?s :k ?k } } OPTIONAL { { SELECT DISTINCT ?n { ?m :n ?n } } } }
+SELECT * { ?s :k ?k { SELECT DISTINCT ?n { ?m :n ?n } } { ?s rdfs:label ?z } UNION { ?s rdfs:label ?z } }
+SELECT * { ?s a owl:Class OPTIONAL { ?w rdfs:label ?l } OPTIONAL { { ?s rdfs:label ?l . ?s :k ?k } UNION { ?s :k ?k } } { SELECT DISTINCT ?l { ?m rdfs:label ?l } } }
+SELECT * { { SELECT ?k { ?m :k ?k } } { SELECT DISTINCT ?n { ?m :n ?n } } { SELECT DISTINCT ?l { ?m rdfs:label ?l } } }
