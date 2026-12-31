@@ -1,0 +1,131 @@
+path	class	odk_bytes	om_bytes	named_by_list_files	note
+docs/metrics.md	carried	140	140	named	
+owlmake.yaml	om-only-written		29859		
+src/mappings/pato_attribute_value.csv	absent-both			named	
+src/mappings/pato_attribute_value.sssom.tsv	carried	41153	41153	named	
+src/ontology/Makefile	deleted-om-only	43669			
+src/ontology/components/obsoletes.owl	identical	61700	61700	named	
+src/ontology/components/synonyms.owl	identical	17078	17078	named	
+src/ontology/curation/impc-matches.txt	absent-both			named	
+src/ontology/curation/protein-bioportal-matches.tsv	carried	164544	164544	named	
+src/ontology/curation/protein-gilda-matches.tsv	carried	14404	14404	named	
+src/ontology/curation/protein-oba-matches.tsv	carried	865	865	named	
+src/ontology/curation/protein-pr-matches.tsv	carried	29794	29794	named	
+src/ontology/imports/merged_import.owl	carried	54681703	54681703	named	
+src/ontology/mirror/bfo.owl	absent-both			named	
+src/ontology/mirror/chebi.owl	absent-both			named	
+src/ontology/mirror/cl.owl	absent-both			named	
+src/ontology/mirror/cob.owl	absent-both			named	
+src/ontology/mirror/go.owl	absent-both			named	
+src/ontology/mirror/goplus.owl	absent-both			named	
+src/ontology/mirror/hp.owl	absent-both			named	
+src/ontology/mirror/lipidmaps.owl	absent-both			named	
+src/ontology/mirror/merged.owl	absent-both			named	
+src/ontology/mirror/mondo.owl	absent-both			named	
+src/ontology/mirror/nbo.owl	absent-both			named	
+src/ontology/mirror/ncbitaxon.owl	absent-both			named	
+src/ontology/mirror/ncit.owl	absent-both			named	
+src/ontology/mirror/obi.owl	absent-both			named	
+src/ontology/mirror/omo.owl	absent-both			named	
+src/ontology/mirror/pato.owl	absent-both			named	
+src/ontology/mirror/po.owl	absent-both			named	
+src/ontology/mirror/pr.owl	absent-both			named	
+src/ontology/mirror/ro.owl	absent-both			named	
+src/ontology/mirror/so.owl	absent-both			named	
+src/ontology/mirror/swisslipids.owl	absent-both			named	
+src/ontology/mirror/uberon.owl	absent-both			named	
+src/ontology/oba-base.db	absent-both			named	
+src/ontology/oba-base.json	absent-both			named	
+src/ontology/oba-base.obo	absent-both			named	
+src/ontology/oba-base.owl	absent-both			named	
+src/ontology/oba-basic.json	absent-both			named	
+src/ontology/oba-basic.obo	absent-both			named	
+src/ontology/oba-basic.owl	absent-both			named	
+src/ontology/oba-full.json	absent-both			named	
+src/ontology/oba-full.obo	absent-both			named	
+src/ontology/oba-full.owl	identical	236625333	236625333	named	
+src/ontology/oba-odk.yaml	deleted-om-only	3693			
+src/ontology/oba.Makefile	deleted-om-only	19563			
+src/ontology/oba.json	absent-both			named	
+src/ontology/oba.obo	absent-both			named	
+src/ontology/oba.owl	identical	236625301	236625301	named	
+src/ontology/reports/oak-metrics.yml	carried	3401	3401	named	
+src/ontology/reports/oba-edit.obo-obo-report.tsv	absent-both			named	
+src/ontology/reports/oba-vt-diff-simple.yaml	absent-both			named	
+src/ontology/reports/oba.owl-obo-report.tsv	identical	829	829	named	
+src/ontology/reports/release-diff.md	absent-both			named	
+src/ontology/reports/robot-metrics.yml	carried	5612	5612	named	
+src/ontology/reports/validate_profile_owl2dl_oba.owl.txt	identical	67	67	named	
+src/ontology/tmp/all_pattern_terms.txt	absent-both			named	
+src/ontology/tmp/base_unsat.md	absent-both			named	
+src/ontology/tmp/current-release.owl	absent-both			named	
+src/ontology/tmp/efo-dl.owl	absent-both			named	
+src/ontology/tmp/merged-oba-edit.ofn	identical	69117604	69117604	named	
+src/ontology/tmp/mirror-all.owl	absent-both			named	
+src/ontology/tmp/mirror-base-hp.owl	absent-both			named	
+src/ontology/tmp/mirror-base-mp.owl	absent-both			named	
+src/ontology/tmp/mirror-base-xpo.owl	absent-both			named	
+src/ontology/tmp/mirror-base-zp.owl	absent-both			named	
+src/ontology/tmp/mirror-efo.owl	absent-both			named	
+src/ontology/tmp/mirror-vt.owl	absent-both			named	
+src/ontology/tmp/oba-preprocess.owl	identical	223888	223888	named	
+src/ontology/tmp/oba.owl	absent-both			named	
+src/ontology/tmp/obi_mireot_terms.txt	absent-both			named	
+src/ontology/tmp/obo.epm.json	absent-both			named	
+src/ontology/tmp/ontologyterms.txt	absent-both			named	
+src/ontology/tmp/pato.owl	absent-both			named	
+src/ontology/tmp/pattern_owl_seed.txt	absent-both			named	
+src/ontology/tmp/pattern_schema_checks	absent-both			named	
+src/ontology/tmp/pre_seed.txt	absent-both			named	
+src/ontology/tmp/seed.txt	absent-both			named	
+src/ontology/tmp/simple_seed.txt	absent-both			named	
+src/ontology/tmp/sl_haspart.sparql	absent-both			named	
+src/ontology/tmp/sl_haspart.ttl	absent-both			named	
+src/ontology/tmp/sl_metadata.sparql	absent-both			named	
+src/ontology/tmp/sl_metadata.ttl	absent-both			named	
+src/ontology/tmp/sl_partof.sparql	absent-both			named	
+src/ontology/tmp/sl_partof.ttl	absent-both			named	
+src/ontology/tmp/sl_subclasslipid.sparql	absent-both			named	
+src/ontology/tmp/sl_subclasslipid.ttl	absent-both			named	
+src/ontology/tmp/sl_subclassof.sparql	absent-both			named	
+src/ontology/tmp/sl_subclassof.ttl	absent-both			named	
+src/ontology/tmp/stamp-component-obsoletes.owl	identical	0	0	named	
+src/ontology/tmp/stamp-component-synonyms.owl	identical	0	0	named	
+src/ontology/tmp/validate.ofn	identical	82239577	82239577		
+src/ontology/tmp/vt-base.owl	absent-both			named	
+src/patterns/data/default/attribute_location.ofn	absent-both			named	
+src/patterns/data/default/attribute_location.txt	absent-both			named	
+src/patterns/data/default/attribute_location_during_activity.ofn	absent-both			named	
+src/patterns/data/default/attribute_location_during_activity.txt	absent-both			named	
+src/patterns/data/default/attribute_ratio.ofn	absent-both			named	
+src/patterns/data/default/attribute_ratio.txt	absent-both			named	
+src/patterns/data/default/chemical_role_attribute.ofn	absent-both			named	
+src/patterns/data/default/chemical_role_attribute.txt	absent-both			named	
+src/patterns/data/default/chemical_role_attribute_location.ofn	absent-both			named	
+src/patterns/data/default/chemical_role_attribute_location.txt	absent-both			named	
+src/patterns/data/default/disease_onset.ofn	absent-both			named	
+src/patterns/data/default/disease_onset.txt	absent-both			named	
+src/patterns/data/default/disease_progression.ofn	absent-both			named	
+src/patterns/data/default/disease_progression.txt	absent-both			named	
+src/patterns/data/default/entity_attribute.ofn	absent-both			named	
+src/patterns/data/default/entity_attribute.txt	absent-both			named	
+src/patterns/data/default/entity_attribute_location.ofn	absent-both			named	
+src/patterns/data/default/entity_attribute_location.txt	absent-both			named	
+src/patterns/data/default/entity_attribute_part_of.ofn	absent-both			named	
+src/patterns/data/default/entity_attribute_part_of.txt	absent-both			named	
+src/patterns/data/default/entity_homeostasis_trait.ofn	absent-both			named	
+src/patterns/data/default/entity_homeostasis_trait.txt	absent-both			named	
+src/patterns/data/default/entity_response_quality_in_location.ofn	absent-both			named	
+src/patterns/data/default/entity_response_quality_in_location.txt	absent-both			named	
+src/patterns/data/default/gene_expression_in_location.ofn	absent-both			named	
+src/patterns/data/default/gene_expression_in_location.txt	absent-both			named	
+src/patterns/data/default/gene_expression_trait.ofn	absent-both			named	
+src/patterns/data/default/gene_expression_trait.txt	absent-both			named	
+src/patterns/data/default/process_attribute_location.ofn	absent-both			named	
+src/patterns/data/default/process_attribute_location.txt	absent-both			named	
+src/patterns/data/default/response_to_chemical_stimulus_trait.ofn	absent-both			named	
+src/patterns/data/default/response_to_chemical_stimulus_trait.txt	absent-both			named	
+src/patterns/data/default/response_to_chemical_with_role_stimulus.ofn	absent-both			named	
+src/patterns/data/default/response_to_chemical_with_role_stimulus.txt	absent-both			named	
+src/patterns/definitions.owl	carried	68857502	68857502	named	
+src/patterns/pattern.owl	carried	38248	38248	named	

@@ -1,0 +1,13 @@
+Prefix(:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Ontology(<http://purl.obolibrary.org/obo/x.owl>
+Declaration(Class(:X_1))
+Declaration(Class(:X_2))
+Declaration(Class(:X_3))
+Declaration(ObjectProperty(:R_1))
+EquivalentClasses(:X_1 ObjectIntersectionOf(:X_2 ObjectSomeValuesFrom(ObjectInverseOf(:R_1) :X_3)))
+)

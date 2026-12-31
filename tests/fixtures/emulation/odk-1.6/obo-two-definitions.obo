@@ -1,0 +1,18 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Term]
+id: X:1
+intersection_of: X:2
+intersection_of: X:4
+intersection_of: R:1 X:3
+intersection_of: R:2 X:5
+
+[Term]
+id: X:5
+union_of: X:1
+union_of: X:2
+union_of: X:3
+union_of: X:4
+
