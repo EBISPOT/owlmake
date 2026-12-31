@@ -3,8 +3,10 @@
 Measured on 31 December 2026 for issue #1256: can a repository that ODK 1.5, 1.5.1, 1.5.2 or
 1.5.4 set up delete its `Makefile` and its ODK files today, and build with owlmake?
 
-**This file is not finished.** The Xenopus phenotype ontology (XPO) and the builds of each target
-by itself are still running.
+Of the ten repositories that were built both ways, seven can switch as they are: COB, OHD, AfPO,
+COLAO, PPO, and, if their owners accept other bytes in some release files once, gallont and XPO. SLSO
+can with the two fixes of this branch. RBO cannot yet, and HsapDv and MmusDv, which are one
+repository, cannot. HANCESTRO is no longer on ODK 1.5.
 
 The counts are those of a release, `prepare_release`, compared file by file with what the ODK
 writes.
@@ -17,9 +19,9 @@ writes.
 | COLAO | 1.5.1 | Yes | 12 | 3, all by chance | 122 | 0 |
 | gallont | 1.5 | Yes, if other bytes in the `.obo`, `.json` and base files are accepted once | 6 | 13: 4 by chance, 9 since owlmake writes as ROBOT 1.9.6 | 61 | 0 |
 | PPO | 1.5.4 | Yes | 17 | 4, all by chance | 107 | 0 |
-| RBO | 1.5.4 | Yes | 10 | 8: 6 by chance, 2 reports with other warnings | 152 | 0 |
-| SLSO | 1.5.4 | With the fix of this branch; it stopped before | 21 | 7: 6 by chance, 1 report with other warnings | 137 | 0 |
-| XPO | 1.5 | Not known yet | | | | |
+| RBO | 1.5.4 | Not yet: owlmake refuses its table of classes as soon as somebody edits it | 10 | 8: 6 by chance, 2 reports with other warnings | 152 | 0 |
+| SLSO | 1.5.4 | With the two fixes of this branch; it stopped before | 21 | 7: 6 by chance, 1 report with other warnings | 137 | 0 |
+| XPO | 1.5 | Yes, if other bytes in the release files are accepted once | 9 | 20: 7 by chance, 13 since owlmake writes as ROBOT 1.9.6 | 353 | 0 |
 | HsapDv, MmusDv | 1.5.4 | No: one line of `life-stages.Makefile` stops it (#1128). The counts are of a copy without that line | 66 | 3: 1 by chance, 2 reports with other warnings | 106 | 2, ROBOT's plugins |
 | HANCESTRO | now 1.6.1 | Measured in `small-odk.md` | | | | |
 
@@ -49,11 +51,14 @@ writes.
   only one side wrote; "plugins" are ROBOT's `kgcl.jar` and `sssom.jar`, whose commands owlmake has
   itself. `prepare_release` leaves a file alone that has the right bytes already, so where owlmake
   wrote such a file again, with the same bytes, it is counted as same.
-- owlmake is om 0.5.0 at `8d17c89d`, which is dev at `aa345d68` with the fix for #1266. The
-  binary is the one the tests ran (`cargo test --profile ci`, SHA-256 `c2270e1f21ae…`). That it is
-  that commit was seen in the two tests of the fix, which pass with it and fail with a binary
-  of `95d3739c`. Each `owlmake.yaml` was written at
-  `95d3739c`, and `8d17c89d` writes the same bytes.
+- owlmake is the code of `122f2fa2`: dev at `c1ccaf68` with the two fixes this measurement led to,
+  an import read from the web address a catalog gives (#1266) and tables that are not UTF-8. It was
+  built with `--profile ci` (SHA-256 `be32a9107e08…`). That the binary holds that code was seen in
+  what it does: it reads the two inputs of the fixes, and the binaries of the commits before them
+  refuse them. Every line of owlmake's side was run with this one binary, but for the targets by
+  themselves of OHD and PPO and the release with imports of OHD. Those are of `8d17c89d`, which has
+  not yet the second fix; none of their tables needs it. Each `owlmake.yaml` has the same bytes as
+  `95d3739c` wrote a day before.
 - Machine: 4 CPUs, 16 GB of memory, no swap. Several builds ran beside each other, so the times
   are rough.
 
@@ -61,52 +66,77 @@ writes.
 
 | Repository | Line | Same | Different, and why | Carried | One side | Exit, ODK / owlmake | Time, ODK / owlmake |
 |---|---|---|---|---|---|---|---|
-| COB | checks | 12 | 0 | 196 | 0 | 0 / 0 | 60 s / 4 s |
-| COB | `cob_test -B` | 12 | 0 | 196 | 0 | 2 / 2 | 45 s / 10 s |
-| COB | release | 18 | 2: 2 a | 192 | 0 | 0 / 0 | 68 s / 4 s |
-| COB | `refresh-imports` | 0 | 0 | 196 | 0 | 0 / 0 | 0 s / 3 s |
+| COB | checks | 12 | 0 | 196 | 0 | 0 / 0 | 60 s / 1 s |
+| COB | `cob_test -B` | 12 | 0 | 196 | 0 | 2 / 2 | 45 s / 5 s |
+| COB | release | 18 | 2: 2 a | 192 | 0 | 0 / 0 | 68 s / 2 s |
+| COB | `refresh-imports` | 0 | 0 | 196 | 0 | 0 / 0 | 0 s / 1 s |
 | COB | `recreate-components` | 0 | 0 | 196 | 0 | 2 / 2 | 1 s / 1 s |
-| COB | release with imports | 19 | 1: 1 a | 192 | 0 | 0 / 0 | 43 s / 5 s |
-| OHD | checks | 6 | 1: 1 b | 477 | 0 | 0 / 0 | 107 s / 53 s |
-| OHD | release | 17 | 6: 3 a, 3 d | 461 | 0 | 0 / 0 | 247 s / 70 s |
+| COB | release with imports | 19 | 1: 1 a | 192 | 0 | 0 / 0 | 43 s / 2 s |
+| COB | each target by itself | 88 | 4: 3 a, 1 h | 193 | 4 | 0 / 0 | 4107 s / 635 s |
+| OHD | checks | 6 | 1: 1 b | 477 | 0 | 0 / 0 | 107 s / 20 s |
+| OHD | release | 17 | 6: 3 a, 3 d | 461 | 0 | 0 / 0 | 247 s / 36 s |
 | OHD | release with imports | 52 | 7: 4 a, 3 d | 449 | 0 | 0 / 0 | 3200 s / 330 s |
-| AfPO | checks | 9 | 1: 1 a | 76 | 0 | 0 / 0 | 68 s / 19 s |
-| AfPO | release | 22 | 6: 4 a, 2 c | 64 | 0 | 0 / 0 | 212 s / 21 s |
-| AfPO | release with imports | 20 | 1: 1 a | 74 | 0 | 2 / 2 | 141 s / 45 s |
-| AfPO | each target by itself | 45 | 7: 4 a, 3 c | 60 | 2, plugins | 0 / 0 | 2490 s / 200 s |
-| COLAO | checks | 6 | 1: 1 c | 134 | 0 | 0 / 0 | 78 s / 13 s |
-| COLAO | release | 12 | 3: 2 a, 1 b | 122 | 0 | 0 / 0 | 134 s / 23 s |
-| COLAO | release with imports | 15 | 3: 2 a, 1 b | 119 | 0 | 0 / 0 | 673 s / 46 s |
-| COLAO | each target by itself | 24 | 8: 5 a, 2 b, 1 c | 114 | 2, plugins | 0 / 0 | 528 s / 161 s |
-| gallont | checks | 4 | 5: 1 a, 1 b, 3 f | 70 | 0 | 0 / 0 | 71 s / 7 s |
-| gallont | release | 6 | 13: 3 a, 1 b, 7 e, 2 f | 61 | 0 | 0 / 0 | 80 s / 12 s |
-| gallont | release with imports | 14 | 22: 4 a, 1 b, 7 e, 10 f | 57 | 0 | 0 / 0 | 142 s / 58 s |
-| gallont | each target by itself | 25 | 24: 4 a, 7 e, 13 f | 57 | 2, plugins | 0 / 0 | 5594 s / 159 s |
-| PPO | checks | 9 | 2: 2 a | 115 | 0 | 0 / 0 | 80 s / 8 s |
-| PPO | release | 17 | 4: 4 a | 107 | 0 | 0 / 0 | 56 s / 18 s |
-| RBO | checks | 6 | 4: 1 a, 1 b, 2 g | 164 | 0 | 0 / 0 | 290 s / 174 s |
-| RBO | release | 10 | 8: 5 a, 1 b, 2 g | 152 | 0 | 0 / 0 | 252 s / 94 s |
-| RBO | `make all` | 12 | 8: 5 a, 1 b, 2 g | 158 | 0 | 0 / 0 | 1853 s / 178 s |
-| RBO | release with imports | 10 | 8: 5 a, 1 b, 2 g | 152 | 0 | 0 / 0 | 1861 s / 176 s |
-| SLSO | checks | 9 | 3: 1 a, 1 b, 1 g | 155 | 0 | 0 / 0 | 152 s / 38 s |
-| SLSO | release | 21 | 7: 4 a, 2 b, 1 g | 137 | 0 | 0 / 0 | 205 s / 63 s |
-| HsapDv, MmusDv, with one line changed | checks | 8 | 1: 1 g | 116 | 0 | 0 / 0 | 446 s / 15 s |
-| HsapDv, MmusDv, with one line changed | release | 66 | 3: 1 a, 2 g | 106 | 2, plugins | 0 / 0 | 1358 s / 28 s |
+| AfPO | checks | 9 | 1: 1 a | 76 | 0 | 0 / 0 | 68 s / 9 s |
+| AfPO | release | 22 | 6: 4 a, 2 c | 64 | 0 | 0 / 0 | 212 s / 15 s |
+| AfPO | release with imports | 20 | 1: 1 a | 74 | 0 | 2 / 2 | 141 s / 5 s |
+| AfPO | each target by itself | 45 | 7: 4 a, 3 c | 60 | 2, plugins | 0 / 0 | 2490 s / 256 s |
+| COLAO | checks | 6 | 1: 1 c | 134 | 0 | 0 / 0 | 78 s / 2 s |
+| COLAO | release | 12 | 3: 2 a, 1 b | 122 | 0 | 0 / 0 | 134 s / 4 s |
+| COLAO | release with imports | 15 | 3: 2 a, 1 b | 119 | 0 | 0 / 0 | 673 s / 9 s |
+| COLAO | each target by itself | 24 | 8: 5 a, 2 b, 1 c | 114 | 2, plugins | 0 / 0 | 528 s / 146 s |
+| gallont | checks | 4 | 5: 1 a, 1 b, 3 f | 70 | 0 | 0 / 0 | 71 s / 2 s |
+| gallont | release | 6 | 13: 3 a, 1 b, 7 e, 2 f | 61 | 0 | 0 / 0 | 80 s / 3 s |
+| gallont | release with imports | 14 | 22: 4 a, 1 b, 7 e, 10 f | 57 | 0 | 0 / 0 | 142 s / 11 s |
+| gallont | each target by itself | 25 | 24: 4 a, 7 e, 13 f | 57 | 2, plugins | 0 / 0 | 5594 s / 239 s |
+| XPO | checks | 207 | 22: 2 a, 3 e, 17 f | 362 | 0 | 0 / 0 | 840 s / 214 s |
+| XPO | release | 9 | 20: 7 a, 11 e, 2 f | 353 | 0 | 0 / 0 | 2275 s / 233 s |
+| XPO | release with imports | 221 | 36: 7 a, 11 e, 18 f | 344 | 0 | 0 / 0 | 1427 s / 388 s |
+| PPO | checks | 9 | 2: 2 a | 115 | 0 | 0 / 0 | 80 s / 3 s |
+| PPO | release | 17 | 4: 4 a | 107 | 0 | 0 / 0 | 56 s / 5 s |
+| PPO | release with imports | 58 | 4: 4 a | 102 | 0 | 0 / 0 | 1971 s / 105 s |
+| PPO | each target by itself | 74 | 7: 7 a | 94 | 2, plugins | 0 / 0 | 4237 s / 1612 s |
+| RBO | checks | 6 | 4: 1 a, 1 b, 2 g | 164 | 0 | 0 / 0 | 290 s / 40 s |
+| RBO | release | 10 | 8: 5 a, 1 b, 2 g | 152 | 0 | 0 / 0 | 252 s / 65 s |
+| RBO | `make all` | 12 | 8: 5 a, 1 b, 2 g | 158 | 0 | 0 / 0 | 1853 s / 76 s |
+| RBO | release with imports | 10 | 8: 5 a, 1 b, 2 g | 152 | 0 | 0 / 0 | 1861 s / 66 s |
+| RBO | each target by itself | 22 | 10: 5 a, 1 b, 2 g, 2 i | 143 | 18 | 0 / 0 | 4951 s / 411 s |
+| SLSO | checks | 9 | 3: 1 a, 1 b, 1 g | 155 | 0 | 0 / 0 | 152 s / 10 s |
+| SLSO | release | 21 | 7: 4 a, 2 b, 1 g | 137 | 0 | 0 / 0 | 205 s / 17 s |
+| SLSO | `make all` | 23 | 7: 6 a, 1 g | 149 | 0 | 0 / 0 | 313 s / 16 s |
+| SLSO | release with imports | 22 | 6: 4 a, 1 b, 1 g | 137 | 0 | 0 / 0 | 81 s / 16 s |
+| SLSO | each target by itself | 49 | 8: 4 a, 3 b, 1 g | 131 | 2, plugins | 0 / 0 | 979 s / 234 s |
+| HsapDv, MmusDv, with one line changed | checks | 8 | 1: 1 g | 116 | 0 | 0 / 0 | 446 s / 4 s |
+| HsapDv, MmusDv, with one line changed | release | 66 | 3: 1 a, 2 g | 106 | 2, plugins | 0 / 0 | 1358 s / 11 s |
 
 ## Each target by itself
 
 | Repository | Targets run | Succeed on both | Fail on both | Fail with the ODK alone | Fail with owlmake alone | Files not there on either side |
 |---|---|---|---|---|---|---|
+| COB | 309 | 160 | 146 | `validate_idranges` | `tmp/robot.jar`, `tmp/source-chebi.owl` | 135 |
+| OHD | 139 | 134 | 4 | `validate_idranges` | none | 21 |
 | AfPO | 82 | 73 | 8 | `validate_idranges` | none | 10 |
 | COLAO | 64 | 62 | 2 | none | none | 4 |
 | gallont | 78 | 76 | 1 | `validate_idranges` | none | 7 |
+| PPO | 114 | 111 | 3 | none | none | 4 |
+| RBO | 121 | 93 | 3 | `validate_idranges` | `no-mirror-recreate-components`, `prepare_initial_release`, `prepare_release`, `prepare_release_fast`, `rbo-base.json`, `rbo-base.owl`, `rbo-full.json`, `rbo-full.owl`, `rbo.json`, `rbo.owl`, `recreate-components`, `release_diff`, `reports/rbo-edit.owl-obo-report.tsv`, `reports/rbo.owl-obo-report.tsv`, `reports/release-diff.md`, `reports/validate_profile_owl2dl_rbo.owl.txt`, `robot_reports`, `templates`, `test`, `test_fast`, `tmp/merged-rbo-edit.owl`, `tmp/ontologyterms.txt`, `tmp/pre_seed.txt`, `tmp/seed.txt` | 21 |
+| SLSO | 140 | 135 | 4 | `validate_idranges` | none | 30 |
 
 - `validate_idranges` fails with the ODK since its checker, Ammonite, downloads its libraries as it
   starts, and the server refused this machine (HTTP 429). owlmake has the check itself.
-- The files not there on either side are release files: a release moves them to the root of the
-  repository, and they are compared there.
+- The files not there on either side are release files, which a release moves to the root of the
+  repository, where they are compared, and files that both builds take away again, such as the
+  lists of terms from which an import is made.
 - `om make --list-targets` also prints patterns, such as `subsets/{stem}.owl`. They are no targets, and
   are in no count.
+
+- What a target by itself shows and a release does not: a release takes files that are committed as
+  they are, and `recreate-components` makes them again. That is where RBO stops, and where SLSO did.
+- COB's targets for ChEBI fail on both sides. `chebi.owl` has 896 MB, and the connection broke each
+  time after at most 200 MB. For the last of owlmake's runs the cache said "not found" instead, so
+  that they would fail at once.
+- A download that fails fails its target with owlmake, and `curl` without `-f` saves the error page
+  and goes on. This is meant, and it is why `tmp/source-chebi.owl` and `tmp/robot.jar` of COB fail
+  with owlmake alone.
 
 ## Why files differ
 
@@ -127,15 +157,25 @@ The letters are those of the table.
   alphabetical order, and ROBOT in another that is the same on every run (18 of 18). This is
   owlmake's fault. Nothing is lost.
 - **e. ROBOT 1.9.5.** In a build that follows ODK 1.5.0, owlmake writes as ROBOT 1.9.6 does:
-  other prefixes in OBO files, other contents of the JSON files, and 7 statements more in the
-  base file, which ROBOT 1.9.5 loses.
+  other prefixes in OBO files, other contents of the JSON files, and the statements that ROBOT 1.9.5
+  loses: 7 in the base file of gallont, and 10 in `xpo.owl` and `xpo-full.owl` each. Those 10 are
+  parents of two classes that are said to be equal: ROBOT 1.9.5 makes each of the two a parent of
+  the other, and then drops every other parent of both. That was seen in three runs of it, and not
+  in ROBOT 1.9.6 and 1.9.7.
 - **f. The version of the OWL API** in the last line of each OWL file, for ODK 1.5.0 (#1255).
   Nothing else differs in the files counted here.
 - **g. Two checks of the report.** ROBOT 1.9.6 and 1.9.7 leave out which synonym two terms share,
   and ROBOT 1.9.5 to 1.9.7 report the definitions of obsolete terms too (#1255). The rows are
   warnings and notes, no errors, and every other row is the same but for b.
+- **h. A statement ROBOT loses.** COB's `tmp/relaxed-bco.owl` is made from BCO, which says that one
+  property is the same as another one read backwards. ROBOT 1.9.6 writes nothing of that (three runs,
+  the same bytes), and owlmake writes it. Seen only among the targets by themselves; the pull request
+  #1286 deals with it.
+- **i. What stops RBO,** as its part below says. The files made from its templates are not made again
+  there, so what is made of those has other contents.
 
-d, e and g are written up as issue drafts on this branch.
+d, e and what stops RBO are written up as issue drafts on this branch. The pull request #1286, which
+is not merged, deals with g.
 
 ## Repository by repository
 
@@ -184,15 +224,42 @@ It can switch. Every file that differs is a table whose rows come in another ord
 
 ### RBO (`Radiobiology-Informatics-Consortium/RBO` at `131f012c`, ODK 1.5.4)
 
-It can switch. All release files have the same bytes. The two reports differ in the rows of two
-checks (g), none of them an error.
+It cannot switch yet, though its checks, its release and `make all` pass and all release files have
+the same bytes. (The two reports differ in the rows of two checks, g, none of them an error.) The
+release takes the ontology files made from the templates as they are committed. The first edit of
+`src/templates/RBO_classes.tsv` has its file made again, and there owlmake stops: `TYPE: MANCHESTER
+PARSE ERROR the expression () cannot be parsed`, for lines 364 and 409.
+
+ROBOT builds that table by mistake. The two terms, "radon dosimeter" and "mass number", have no type
+in their rows, and line 283 is a class without a label. ROBOT takes the empty label for a name, so
+the empty type of the two rows means that class to it, and it writes that a radon dosimeter and a
+mass number are of the class "planned irradiation". The release of RBO says so today. This is the
+fault of a tool that owlmake is to copy in a build that follows its release, and it is written up as
+an issue draft.
+
+Nothing else stops it. An owlmake that differs only in that one line of code, and is not on this
+branch, was run over the same 121 targets: 117 succeed as with the ODK, 3 fail as with the ODK, none
+fails with owlmake alone, and the file of `RBO_classes.tsv` has the bytes ROBOT writes. Without that
+line, 24 of the 121 fail with owlmake alone. The 18 files that only `make` wrote there are what is
+made behind that stop, the two plugins, and an error page that was saved as `tmp/chebi-download.owl`.
 
 ### SLSO (`nasa/LSDAO` at `830c437c`, ODK 1.5.4)
 
-It can switch with this branch, and could not before it. Its catalog says that the Dublin Core terms
-are to be read from another address of the web, and owlmake took that address for a file and stopped
-every build (#1266). It now reads the address, as ROBOT does. In `slso.obo` the comments at the end
-of some lines show another of the two labels of `BFO:0000054` (b).
+It can switch with this branch, and could not before it. Two things stopped it:
+
+- Its catalog says that the Dublin Core terms are to be read from another address of the web, and
+  owlmake took that address for a file and stopped every build (#1266). It now reads the address, as
+  ROBOT does.
+- Two of its templates, `slso_classes.tsv` and `slso_environments.tsv`, have a letter that is not
+  UTF-8, such as the "á" of "Kármán" in line 51 of the first. owlmake refused such a file. A release
+  passed all the same, since it takes the files made from the templates as they are committed; the
+  next edit of a template would have stopped it. owlmake now reads the letter as `�`, as ROBOT does,
+  and says which line it is in.
+
+The pull request #1286, which is not merged, was made at the same time and deals with both as well, in
+more places. Its own measurement of this repository finds the same.
+
+In `slso.obo` and `slso-full.obo` the comments at the end of some lines show another of the two labels of `BFO:0000054` (b).
 
 ### HsapDv and MmusDv (`obophenotype/developmental-stage-ontologies` at `833c68f8`, ODK 1.5.4)
 
@@ -212,4 +279,24 @@ commit is in `small-odk.md`, where no difference is owlmake's.
 
 ### XPO (`obophenotype/xenopus-phenotype-ontology` at `16a2dc1a`, ODK 1.5)
 
-Still being built.
+Its checks, its release and its release with imports pass from the file alone. Of the 12 release
+files none has the bytes ODK 1.5 writes, all because of e and f. To see that nothing else is behind
+it, the release was built once more with `make` in the image of ODK 1.5.2, which has ROBOT 1.9.6: all
+12 release files then have the same bytes as owlmake's.
+
+So the first release made with owlmake shows the changes that a move to ODK 1.5.2 would show, and
+some of them are gains: `xpo.owl` says again that a protein is an information biomacromolecule. If the
+owners accept that, it can switch.
+
+ROBOT needs up to 6.5 GB of memory for the release with imports, and owlmake 4.2 GB. The targets were
+not built each by itself: there are 307, and the ODK could not have done them all on the same day.
+
+## What was not measured
+
+- XPO's targets each by itself, as its part says, and those of HsapDv and MmusDv, whose build is a
+  changed copy.
+- Lines that publish something: `public_release`, `update_docs`, and the parts of the workflows that
+  push or upload.
+- COB's targets for ChEBI, since the file could not be downloaded.
+- The binary measured holds dev as it was at `c1ccaf68`. Later changes of dev are merged into this
+  branch and pass its tests, but these repositories were not built again with them.
