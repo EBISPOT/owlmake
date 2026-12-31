@@ -18,3 +18,4 @@ mirror/%-download.owl: up/%.ofn
 mirror/%.owl: mirror/%-download.owl
 	$(ROBOT) annotate -i $< --ontology-iri http://x.org/$(shell echo $* | tr '[:lower:]' '[:upper:]') --version-iri http://x.org/$(shell sort up/names.txt | head -1)/$(STARTED) --annotation rdfs:comment "$(shell cat up/state.txt up/names.txt)" -o $@
 	echo "$(shell wc -l < up/names.txt | tr -d ' ') names of $*" > mirror/lines.txt
+	echo $(shell cat up/names.txt) >> mirror/lines.txt
