@@ -1,0 +1,6 @@
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://purl.obolibrary.org/obo/x.owl>
+Declaration(Class(<http://a.org/x/http://a.org/y>))
+Declaration(Class(<http://a.org/z>))
+SubClassOf(<http://a.org/x/http://a.org/y> <http://a.org/z>)
+)

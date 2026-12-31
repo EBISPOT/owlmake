@@ -11,6 +11,8 @@ use horned_owl::model::{
     AnnotationValue, Component, Kinded, Literal, MutableOntology, OntologyID,
 };
 
+use crate::emulation::Behaviour;
+
 const RDFS_IS_DEFINED_BY: &str = "http://www.w3.org/2000/01/rdf-schema#isDefinedBy";
 const PROV_WAS_DERIVED_FROM: &str = "http://www.w3.org/ns/prov#wasDerivedFrom";
 const OWL: &str = "http://www.w3.org/2002/07/owl#";
@@ -42,11 +44,10 @@ pub struct Args {
     /// Add an ontology annotation as `PROP IRI` (IRI value). May be repeated.
     #[arg(short = 'k', long, num_args = 2, value_names = ["PROP", "IRI"])]
     pub link_annotation: Vec<String>,
-    /// Annotate the axioms with `PROP VALUE` (literal value). Each occurrence
-    /// takes three values, and the values of every occurrence are read in
-    /// `PROP VALUE` pairs. Each pair replaces the annotations of every
-    /// `SubClassOf`; an ontology with an axiom of any other type is refused.
-    #[arg(short = 'x', long, num_args = 3, value_names = ["PROP", "VALUE", "PROP"])]
+    /// Annotate every axiom with `PROP VALUE` (literal value), beside the
+    /// annotations it has. May be repeated: the values of all are read in pairs, so
+    /// that one may be given the property of the next as a third.
+    #[arg(short = 'x', long, num_args = axiom_annotation_values(), value_names = ["PROP", "VALUE"])]
     pub axiom_annotation: Vec<String>,
     /// Add an ontology annotation with a language-tagged literal as
     /// `PROP VALUE LANG`. May be repeated.
@@ -80,6 +81,14 @@ pub struct Args {
 
     #[command(flatten)]
     pub common: crate::cmd::CommonArgs,
+}
+
+/// How many values one `--axiom-annotation` is given.
+fn axiom_annotation_values() -> std::ops::RangeInclusive<usize> {
+    match Behaviour::AxiomAnnotationTakesThreeValues.is_reproduced() {
+        true => 3..=3,
+        false => 2..=3,
+    }
 }
 
 pub fn run(args: Args) -> anyhow::Result<()> {
@@ -281,9 +290,12 @@ pub fn annotate_with(
         add_ontology_annotation(&mut model, ap, AnnotationValue::Literal(literal));
     }
 
-    // Each axiom annotation replaces the annotations of every `SubClassOf`, and
-    // annotates nothing else: an ontology with an axiom of another type is
-    // refused.
+    // Every axiom is given each axiom annotation beside those it has.
+    if Behaviour::AxiomAnnotationTakesThreeValues.is_reproduced() && opts.axiom_annotation.len() % 3 != 0 {
+        bail!("Missing argument for option: x");
+    }
+    let subclasses_alone = Behaviour::AxiomAnnotationIsForSubclassesAlone.is_reproduced();
+    let replaces = Behaviour::AxiomAnnotationReplacesOthers.is_reproduced();
     for pair in opts.axiom_annotation.chunks(2) {
         let [prop, v] = pair else {
             bail!("ANNOTATION FORMAT ERROR each axiom annotation must include PROP VALUE")
@@ -294,12 +306,17 @@ pub fn annotate_with(
             av: AnnotationValue::Literal(crate::strings::stated(&model.build, &value(v))),
         };
         let axioms: Vec<_> = model.ont.iter().filter(|ac| own_axiom(&model, ac)).cloned().collect();
-        if let Some(other) = axioms.iter().find(|ac| !matches!(ac.component, Component::SubClassOf(_))) {
+        let other = axioms.iter().find(|ac| subclasses_alone && !matches!(ac.component, Component::SubClassOf(_)));
+        if let Some(other) = other {
             bail!("AXIOM TYPE ERROR cannot annotate axioms of type: {:?}", other.component.kind());
         }
-        for ac in axioms {
+        for mut ac in axioms {
             model.ont.remove(&ac);
-            model.ont.insert(AnnotatedComponent { component: ac.component, ann: BTreeSet::from([annotation.clone()]) });
+            if replaces {
+                ac.ann.clear();
+            }
+            ac.ann.insert(annotation.clone());
+            model.ont.insert(ac);
         }
     }
 
