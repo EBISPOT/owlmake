@@ -52,6 +52,12 @@ pub fn ci_robot_version(root: &Path) -> Option<Version> {
     found
 }
 
+/// The ODK image that the script beside the Makefile starts a build in.
+pub fn image_of_its_script(dir: &Path) -> Option<Version> {
+    let named_in = |script: &str| odk_images(&std::fs::read_to_string(dir.join(script)).ok()?).into_iter().max();
+    ["run.sh", "odk.sh"].into_iter().find_map(named_in)
+}
+
 /// The ODK image this repo builds with, as the repo itself names it.
 ///
 /// The wrapper script beside the Makefile wins — `run.sh`, or `odk.sh` — since
@@ -61,12 +67,8 @@ pub fn ci_robot_version(root: &Path) -> Option<Version> {
 /// version for its release and an older one for some incidental job is released
 /// by the newer.
 pub fn odk_image_version(root: &Path, dir: &Path) -> Option<Version> {
-    for wrapper in ["run.sh", "odk.sh"] {
-        if let Ok(text) = std::fs::read_to_string(dir.join(wrapper)) {
-            if let Some(v) = odk_images(&text).into_iter().max() {
-                return Some(v);
-            }
-        }
+    if let Some(version) = image_of_its_script(dir) {
+        return Some(version);
     }
     let mut found: Option<Version> = None;
     for entry in std::fs::read_dir(root.join(".github/workflows")).ok()?.flatten() {

@@ -530,7 +530,8 @@ pub struct OwlmakeSpec {
     pub run_options: Vec<crate::plan::RunOption>,
     /// The shell the build's command lines run in, with the options that stand
     /// between it and a line: `[bash, -eu, -o, pipefail, -c]`. Without it a line
-    /// runs in `/bin/sh -c`.
+    /// runs in `/bin/sh -c`. It may be a script of the repository's, by its path from the
+    /// directory the build runs in: `[./stamp.sh, -c]`.
     #[serde(default, skip_serializing_if = "crate::plan::RecipeShell::is_empty")]
     pub shell: crate::plan::RecipeShell,
     /// What the variables of the configuration are otherwise for a run of other
@@ -660,12 +661,14 @@ pub struct ImportSpec {
     #[serde(default, skip_serializing_if = "is_false")]
     pub mirror_tests_its_switch: bool,
     /// How the mirror is made where a run under other values of the switches makes it by
-    /// another rule than this entry's own, or has none. An entry whole for each.
+    /// another rule than this entry's own, or has none, and where a run of another case of a
+    /// parameter makes it otherwise. An entry whole for each.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mirror_branches: Vec<MirrorBranchSpec>,
 }
 
-/// The mirror of an import as a run under other values of the switches makes it. Everything
+/// The mirror of an import as a run under other values of the switches makes it, or one of
+/// other cases of the parameters it depends on. Everything
 /// but what selects it is as [`ImportSpec`] has it: a run it is for takes nothing of the
 /// entry's own mirror. One without `mirror_steps` and with no address to fetch from is a
 /// mirror nothing makes there, or, where it says what the mirror needs, one whose rule has no
@@ -683,6 +686,10 @@ pub struct MirrorBranchSpec {
     /// name, in place of `group` and `value`.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub groups: std::collections::BTreeMap<String, String>,
+    /// The case of each parameter the mirror depends on which selects it, as a target's
+    /// branch says it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub given: Vec<GivenSpec>,
     pub source: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mirror_steps: Vec<StepSpec>,
@@ -705,12 +712,13 @@ pub struct MirrorBranchSpec {
 }
 
 impl MirrorBranchSpec {
-    fn from_branch(b: &crate::plan::MirrorBranch) -> MirrorBranchSpec {
-        let Selects { group, value, groups, .. } = Selects::of(&b.of);
+    pub(crate) fn from_branch(b: &crate::plan::MirrorBranch) -> MirrorBranchSpec {
+        let Selects { group, value, groups, given, .. } = Selects::of(&b.of);
         MirrorBranchSpec {
             group,
             value,
             groups,
+            given,
             source: b.source.clone(),
             mirror_steps: b.mirror_steps.iter().map(StepSpec::from_step).collect(),
             mirror_inputs: b.mirror_inputs.clone(),
@@ -725,9 +733,9 @@ impl MirrorBranchSpec {
     }
 
     fn into_branch(self) -> crate::plan::MirrorBranch {
-        let Self { group, value, groups, .. } = self;
+        let Self { group, value, groups, given, .. } = self;
         crate::plan::MirrorBranch {
-            of: Selects { group, value, groups, ..Selects::default() }.into_branch_of(),
+            of: Selects { group, value, groups, given, ..Selects::default() }.into_branch_of(),
             source: self.source,
             mirror_steps: self.mirror_steps.into_iter().map(StepSpec::into_step).collect(),
             mirror_inputs: self.mirror_inputs,
@@ -4169,6 +4177,7 @@ fn bind_what_targets_say(mut bound: Plan, values: &[(String, String)], dir: &Pat
     for i in bound.imports.iter_mut() {
         i.steps = run.steps(&i.output, &i.steps, &|_| false)?;
         let mirror = format!("the mirror of `{}`", i.id);
+        i.source = line(&i.source)?;
         let build = |steps: &mut Vec<Step>, inputs: &mut Vec<String>, order_only: &mut Vec<String>| -> Result<()> {
             let named: Vec<String> = inputs.iter().chain(&*order_only).cloned().collect();
             let bound: Vec<String> = named.iter().map(|path| run.path(&mirror, path)).collect::<Result<_>>()?;
@@ -4179,8 +4188,13 @@ fn bind_what_targets_say(mut bound: Plan, values: &[(String, String)], dir: &Pat
         };
         build(&mut i.mirror_steps, &mut i.mirror_inputs, &mut i.mirror_order_only)?;
         for branch in &mut i.mirror_branches {
+            branch.source = line(&branch.source)?;
             build(&mut branch.mirror_steps, &mut branch.mirror_inputs, &mut branch.mirror_order_only)?;
         }
+    }
+    if let Some(dosdp) = &mut bound.dosdp {
+        let steps: Vec<Step> = std::mem::take(&mut dosdp.steps).into_iter().map(StepSpec::into_step).collect();
+        dosdp.steps = run.steps(&dosdp.output, &steps, &|_| false)?.iter().map(StepSpec::from_step).collect();
     }
     for (_, capture) in bound.captures.iter_mut() {
         *capture = capture.rewritten(&line)?;
@@ -4371,7 +4385,9 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
     // import says whether `MIR` decides its rule.
     let mirrors = mirror_dir(&plan.variables).to_string();
     for i in plan.imports.iter_mut() {
-        let branches = std::mem::take(&mut i.mirror_branches);
+        let (branches, of_cases): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut i.mirror_branches).into_iter().partition(|b| b.of.switches().is_some());
+        i.mirror_branches = of_cases;
         let chosen = chosen_by_switches(&branches, |b| &b.of, &on).cloned();
         // Where the plan states no rule for the mirror of one, the run may have a rule for any
         // mirror that makes no file and says so (`@echo "Not refreshing $@"`).
@@ -4545,6 +4561,11 @@ pub fn bind_cases(
         if let Some(b) = crate::plan::select(&mut a.branches, |b| &mut b.of, of_cases, selects) {
             a.take(b);
             made_by_its_rule(&mut plan.imports, &a.target);
+        }
+    }
+    for i in &mut plan.imports {
+        if let Some(b) = crate::plan::select(&mut i.mirror_branches, |b| &mut b.of, of_cases, selects) {
+            i.take_mirror(b);
         }
     }
     plan.take_exports(of_cases, selects);
@@ -6611,6 +6632,10 @@ fn spell_document(value: &mut serde_json::Value, dir: &Path) {
     let Some(map) = value.as_object_mut() else { return };
     for (key, v) in map.iter_mut() {
         if crate::odk::builtin::is_option(key) && !OwlmakeSpec::is_plan_key(key) {
+            continue;
+        }
+        // A program with no `/` in its name is one of `PATH`, so the shell stays as it is named.
+        if key == "shell" {
             continue;
         }
         // A variable's value, the default of one a run may give another among them, is
@@ -9751,7 +9776,13 @@ mod format_floor_tests {
         //
         // An `each` may take only the names like some texts (`matching`), and each name as often
         // as a run gives it (`repeated`). An older build refuses either key, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "78da7eb61a55dc06";
+        //
+        // The mirror of an import may be another one by the case of a parameter
+        // (`mirror_branches`: `given`), and an older build refuses the key. The steps of a mirror
+        // may take what commands print (`capture`), at which an older build stops: it runs no
+        // such step there. It refuses a script as the shell of the build (`shell`) by name. So
+        // the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "dbe70be0be59e329";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

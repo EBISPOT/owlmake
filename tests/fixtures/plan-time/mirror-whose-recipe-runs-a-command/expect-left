@@ -1,0 +1,9 @@
+Makefile
+imports/ro_import.owl
+imports/ro_terms.txt
+mirror/lines.txt
+out.txt
+up/count.txt
+up/names.txt
+up/ro.ofn
+up/state.txt

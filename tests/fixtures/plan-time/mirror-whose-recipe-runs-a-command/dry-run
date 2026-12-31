@@ -1,0 +1,9 @@
+exit 0
+mkdir -p mirror && robot convert -i up/ro.ofn -o mirror/ro-download.owl
+echo downloaded > up/state.txt
+robot annotate -i mirror/ro-download.owl --ontology-iri http://x.org/RO --version-iri http://x.org/alpha/4 --annotation rdfs:comment "before zeta alpha beta" -o mirror/ro.owl
+echo "3 names of ro" > mirror/lines.txt
+robot extract -i mirror/ro.owl -T imports/ro_terms.txt --method BOT --copy-ontology-annotations true -o imports/ro_import.owl
+grep -h 'IRI\|comment' mirror/ro.owl imports/ro_import.owl | sort -u > out.txt
+cat mirror/lines.txt >> out.txt
+rm mirror/ro.owl mirror/ro-download.owl

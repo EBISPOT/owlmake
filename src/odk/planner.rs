@@ -581,6 +581,22 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             }
             branches.push((target.clone(), of_target));
         }
+        // How a mirror is made is stated for each case by its import. What a switch makes of one
+        // as well is stated for every run.
+        let mut mirrors: Vec<(String, crate::plan::MirrorBranch)> = Vec::new();
+        for (id, depends) in &told_apart.mirrors {
+            if readings.iter().any(|reading| reading.mirrors.get(id).is_some_and(|(_, by_switches)| *by_switches)) {
+                held.extend(depends.iter().copied());
+                continue;
+            }
+            for i in (1..combinations).filter(|i| of_these(*i, depends) && is_run(*i, depends)) {
+                let there = plan_of(i).imports.iter().find(|import| import.id == *id);
+                let differs = readings[i].mirrors.get(id) != readings[0].mirrors.get(id);
+                mirrors.extend(there.filter(|_| differs).map(|there| {
+                    (id.clone(), there.mirror_as(BranchOf::Parameters(of_cases(i, depends))))
+                }));
+            }
+        }
         if !held.is_empty() {
             held.iter().for_each(|p| make.fix_parameter(names[*p]));
             continue;
@@ -609,6 +625,10 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
                 deciding.extend(b.cases().into_iter().flatten().map(|(name, _)| name.clone()));
             }
             state_ways(plan, target, of_target);
+        }
+        for (id, branch) in mirrors {
+            deciding.extend(branch.of.cases().into_iter().flatten().map(|(name, _)| name.clone()));
+            plan.imports.iter_mut().filter(|import| import.id == id).for_each(|import| import.mirror_branches.push(branch.clone()));
         }
         orders::drop_those_of_no_run(plan);
         // Which runs stop, by the parameters and the switches that decide it.
@@ -711,8 +731,11 @@ struct Reading {
     /// where that is what the plan is turned round for ([`turned`]), and what it assigns then.
     given_there: Values,
     assigned_when_turned: std::collections::BTreeMap<String, Option<String>>,
-    /// What the plan says besides its targets and its parameters.
+    /// What the plan says besides its targets, its mirrors and its parameters.
     rest: serde_json::Value,
+    /// How each import's mirror is made, by the import, as the plan file would write it, and
+    /// whether that is another way under other values of the switches.
+    mirrors: std::collections::BTreeMap<String, (String, bool)>,
     goal: Vec<String>,
     /// What a bare build makes under other values of the switches.
     goal_cases: Vec<crate::plan::GoalCase>,
@@ -771,6 +794,7 @@ impl Reading {
             plan: None,
             make: None,
             rest: rest(plan)?,
+            mirrors: plan.imports.iter().map(|import| Ok((import.id.clone(), mirror_written(import)?))).collect::<Result<_>>()?,
             assigns,
             alone,
             assigned,
@@ -802,6 +826,7 @@ impl Reading {
     /// Whether a plan says the same of the build as of the one of `other`.
     fn builds_as(&self, other: &Reading) -> bool {
         self.rest == other.rest
+            && self.mirrors == other.mirrors
             && self.switches == other.switches
             && self.targets == other.targets
             && (&self.goal, &self.goal_cases) == (&other.goal, &other.goal_cases)
@@ -854,6 +879,8 @@ struct ToldApart {
     /// What it runs and says as it starts.
     start: Vec<usize>,
     targets: Vec<(Told, Vec<usize>)>,
+    /// The mirrors, by the import of each.
+    mirrors: Vec<(String, Vec<usize>)>,
     /// The variables the configuration assigns that have another value, or are left to the run.
     variables: Vec<(String, Vec<usize>)>,
 }
@@ -896,6 +923,9 @@ impl ToldApart {
             targets: among(readings.iter().flat_map(|r| r.targets.keys()).collect(), &depends, &|target, a, b| {
                 a.targets.get(target) == b.targets.get(target)
             }),
+            mirrors: among(readings.iter().flat_map(|r| r.mirrors.keys()).collect(), &depends, &|id, a, b| {
+                a.mirrors.get(id) == b.mirrors.get(id)
+            }),
             variables: among(
                 readings
                     .iter()
@@ -920,8 +950,9 @@ impl ToldApart {
     /// The parameters each thing that a plan states by case depends on.
     fn all(&self) -> impl Iterator<Item = &[usize]> {
         let targets = self.targets.iter().map(|(_, depends)| depends.as_slice());
+        let mirrors = self.mirrors.iter().map(|(_, depends)| depends.as_slice());
         let variables = self.variables.iter().map(|(_, depends)| depends.as_slice());
-        targets.chain(variables).chain([self.goal.as_slice(), self.exported.as_slice(), self.start.as_slice()])
+        targets.chain(mirrors).chain(variables).chain([self.goal.as_slice(), self.exported.as_slice(), self.start.as_slice()])
     }
 }
 
@@ -1205,7 +1236,16 @@ fn groups_of_no_target(plan: &Plan) -> Vec<crate::plan::RefreshGroup> {
     groups
 }
 
-/// `imports`, those of `plan` as its file writes them, without the pipeline of a module that
+/// How the mirror of `import` is made as the plan file writes it, and whether that is another way
+/// under other values of the switches.
+fn mirror_written(import: &ImportPlan) -> Result<(String, bool)> {
+    let written = crate::spec::MirrorBranchSpec::from_branch(&import.mirror_as(crate::plan::BranchOf::Switches(Default::default())));
+    let by_switches: Vec<_> = import.mirror_branches.iter().map(crate::spec::MirrorBranchSpec::from_branch).collect();
+    Ok((serde_json::to_string(&(written, &by_switches))?, !by_switches.is_empty()))
+}
+
+/// `imports`, those of `plan` as its file writes them, without how the mirror of each is made,
+/// which is told apart by itself ([`Reading::mirrors`]), and without the pipeline of a module that
 /// the plan states a target for: a run that has another recipe for that is made by it
 /// ([`crate::plan::ImportPlan::by_its_rule`]).
 fn of_no_target(plan: &Plan, imports: Option<&serde_json::Value>) -> serde_json::Value {
@@ -1216,6 +1256,7 @@ fn of_no_target(plan: &Plan, imports: Option<&serde_json::Value>) -> serde_json:
         if import.get("output").and_then(|output| output.as_str()).is_some_and(|output| stated.contains(crate::plan::plain_name(output))) {
             import.remove("steps");
         }
+        import.retain(|field, _| field != "source" && !field.starts_with("mirror_"));
     }
     imports
 }
@@ -1690,7 +1731,8 @@ const READ_FOR_THE_PLAN: [&str; 18] = [
 /// One every reading of which is in text the plan can hand a run's value
 /// to: a test of a shell, or a line that runs no ontology tool — a command
 /// line a shell reads, or one a shell runs as owlmake's own step would
-/// ([`as_its_shell_runs_it`]) — or is the one word an option of an ontology
+/// ([`as_its_shell_runs_it`]) — any line where the shell is a script of the repository's
+/// ([`LinesRun::by_a_script`]), or is the one word an option of an ontology
 /// command run by its own command line takes to say how it does its work
 /// (`report --fail-on $(LEVEL)`). A reading the plan states instead leaves the
 /// variable one the plan is written under: anywhere else in a line that runs owlmake's
@@ -1797,6 +1839,8 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
     }
     // The ontology command is one the plan states.
     let robot_prefix = ontology_command(make);
+    // A script of the repository's that reads the lines is given each whole.
+    let by_a_script = make.states_each_line_whole();
     let make = &*make;
     let (mut tested, mut handed, mut stated) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
     // The recipe of a target made of the names a run gives is given them, where nothing
@@ -1825,7 +1869,7 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
             // Where one says how an ontology command does its work, its word is the option's.
             // The others have their values as that is asked, which may be options.
             let is_a_setting = |name: &&String| {
-                if !words.contains(&mark(name)) || !super::makefile::is_one_word_of_a_command(&named[*name]) {
+                if by_a_script || !words.contains(&mark(name)) || !super::makefile::is_one_word_of_a_command(&named[*name]) {
                     return false;
                 }
                 let others = named.iter().filter(|(other, _)| other != name);
@@ -1846,11 +1890,17 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
                 }
                 text
             };
-            let steps = robot::parse_recipe_line(&words, &robot_prefix);
+            let read = |words: &str| match by_a_script {
+                true => vec![robot::whole_line(words)],
+                false => robot::parse_recipe_line(words, &robot_prefix),
+            };
+            let mut steps = read(&words);
+            let stands: Vec<(String, String)> = named.iter().map(|(name, value)| (mark(name), value.clone())).collect();
+            robot::require_past_assignments(&mut steps, &stands);
             let mut tests = Vec::new();
             // A line runs the program its value names, whichever variable
             // names it.
-            let ontology = runs_ontology_tools(&valued(&words), &robot_prefix);
+            let ontology = !by_a_script && runs_ontology_tools(&valued(&words), &robot_prefix);
             // A value with quotes of its own (`V = "x"`) opens and closes the ones it stands
             // in (`echo "a $(V)"`), and the text of a message has none to say so. One that
             // closes them has its line left to its shell, which is given a run's value too.
@@ -1893,7 +1943,7 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
             // One of file commands is left to its shell where a value is more than text there,
             // and the shell reads it, whatever the value is.
             let is_left = !ontology && steps.iter().all(runs_alike) && holds_more_than_text(&words, &named);
-            if !is_left && shape(&steps) != shape(&robot::parse_recipe_line(&valued(&filled), &robot_prefix)) {
+            if !is_left && shape(&steps) != shape(&read(&valued(&filled))) {
                 stated.extend(unplaced.keys().map(|name| name.to_string()));
             }
             // A test the configuration's values would decide.
@@ -1956,8 +2006,7 @@ pub(super) fn lists_not_taken(make: &MakeModel) -> std::collections::BTreeSet<St
         };
         as_given.iter().for_each(|automatic| asked.set_to_parameter(automatic, list));
         others.iter().for_each(|automatic| asked.set(automatic, ALL_IT_NEEDS));
-        let as_lines = runs_as_lines(make, &rule.recipe, &autos, target, &robot_prefix);
-        let stops = make.recipe_shell().stops_at_a_failure();
+        let run = LinesRun::of(make, [(&rule.recipe[..], &autos)], target, &robot_prefix);
         let mut captures = super::makefile::Captures::default();
         rule.recipe.iter().all(|line| {
             let as_a_value = make.line_words_of_a_list(line, &asked, target, list);
@@ -1965,7 +2014,7 @@ pub(super) fn lists_not_taken(make: &MakeModel) -> std::collections::BTreeSet<St
                 line,
                 &autos,
                 target,
-                &|line| steps_of_line(line, &robot_prefix, as_lines, stops),
+                &|line| steps_of_line(line, &robot_prefix, run),
                 &|line| is_robot_line(line, &robot_prefix),
             );
             let steps = match is_its_shells(&parked, &read, &robot_prefix) {
@@ -1995,8 +2044,15 @@ pub(super) fn lists_not_taken(make: &MakeModel) -> std::collections::BTreeSet<St
 }
 
 /// The words the ontology command is run by, `robot` where the configuration names none.
+///
+/// The plan is written under what a run may give of them, but where it states each line whole:
+/// a line then refers to what the run gives, and these are its words where it gives none.
 fn ontology_command(make: &MakeModel) -> String {
-    match make.expand("$(ROBOT)").trim() {
+    let named = match make.states_each_line_whole() {
+        true => make.line_words("$(ROBOT)", &Autos::of_a_recipe(), ""),
+        false => make.expand("$(ROBOT)"),
+    };
+    match named.trim() {
         "" => "robot".to_string(),
         command => command.to_string(),
     }
@@ -2220,10 +2276,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         }
     }
 
-    let robot_prefix = {
-        let p = make.expand("$(ROBOT)");
-        if p.trim().is_empty() { "robot".to_string() } else { p.trim().to_string() }
-    };
+    let robot_prefix = ontology_command(make);
 
     // Each pattern rule as a target for every name of its shape, named with the
     // mark where its `%` stands and planned beside the others — its branches,
@@ -3968,8 +4021,7 @@ fn plan_rule_alone(
     // Whether any recipe line names the target: `$@` before expansion, or the
     // target itself as a whole token after it.
     let mut names_target = false;
-    let as_lines = runs_as_lines(make, &rule.recipe, &autos, target, robot_prefix);
-    let stops = make.recipe_shell().stops_at_a_failure();
+    let run = LinesRun::of(make, [(&rule.recipe[..], &autos)], target, robot_prefix);
     for line in &rule.recipe {
         // The line as its commands are read: each command it holds for the
         // build to run stands as one word, and is written into the steps as
@@ -3979,7 +4031,7 @@ fn plan_rule_alone(
             &autos,
             target,
             &|line| {
-                let mut steps = steps_of_line(line, robot_prefix, as_lines, stops);
+                let mut steps = steps_of_line(line, robot_prefix, run);
                 open_the_first_listed(&mut steps, target);
                 steps
             },
@@ -4036,7 +4088,7 @@ fn plan_rule_alone(
                     .map(|file| make.input_stated(&parked, first_prerequisite(&file, target)));
             }
         }
-        if stdout_file.is_none() && !as_lines {
+        if stdout_file.is_none() && !run.each_in_a_process {
             stdout_file = robot::chain_stdout_file(&expanded, robot_prefix);
         }
         let mut line_steps = if shell_line { vec![super::makefile::whole_line(line, &expanded)] } else { read };
@@ -4079,7 +4131,7 @@ fn plan_rule_alone(
         // repository left there: a target is no input of its own rule, and the
         // boundary reads it as it stands when the line runs.
         if !shell_line
-            && !as_lines
+            && !run.each_in_a_process
             && owlmakes_own
             && is_robot_line(&expanded, robot_prefix)
             && opens_its_input(&line_steps) != Some(true)
@@ -4929,7 +4981,7 @@ fn declared_components(repo: &OdkRepo) -> Vec<String> {
 /// The build of another directory, which a recipe starts, runs where the repository's own
 /// does and follows what that one does ([`OdkRepo::releases_of_its_repository`]).
 fn declared_releases(repo: &OdkRepo, make: &super::makefile::MakeModel) -> (Option<Version>, Option<Version>) {
-    use super::workflows::{ci_robot_version, odk_image_version, odk_robot_version};
+    use super::workflows::{ci_robot_version, image_of_its_script, odk_image_version, odk_robot_version};
     if let Some(releases) = repo.releases_of_its_repository() {
         return releases;
     }
@@ -4937,11 +4989,19 @@ fn declared_releases(repo: &OdkRepo, make: &super::makefile::MakeModel) -> (Opti
     // Whether it has the variable is all that is asked: what a repository adds to it may be
     // for a command to say when the recipe runs.
     if make.default_of_assigned("ANNOTATE_ONTOLOGY_VERSION").trim().is_empty() {
-        if let Some(installed) = ci_robot_version(super::checkout_root(&repo.root)) {
-            return (None, Some(installed));
-        }
-        if !matches!(var("ROBOT").split_whitespace().next(), None | Some("robot")) {
-            return (None, None);
+        // The program of the command, after what it assigns (`ROBOT_JAVA_ARGS=-Xmx12G robot`).
+        let command = ontology_command(make);
+        let is_assigned = |word: &&str| word.split_once('=').is_some_and(|(name, _)| crate::plan::is_parameter_name(name));
+        let is_bare = matches!(command.split_whitespace().find(|word| !is_assigned(word)), None | Some("robot"));
+        // One with no path is that of the image the repository's script starts the build in,
+        // whatever its workflows install for something else.
+        if !is_bare || image_of_its_script(&repo.dir).is_none() {
+            if let Some(installed) = ci_robot_version(super::checkout_root(&repo.root)) {
+                return (None, Some(installed));
+            }
+            if !is_bare {
+                return (None, None);
+            }
         }
     }
     let declared = var("ODK_VERSION_MAKEFILE");
@@ -4956,7 +5016,7 @@ fn declared_releases(repo: &OdkRepo, make: &super::makefile::MakeModel) -> (Opti
 
 /// Whether the repo's `$(ROBOT)` launcher carries one of the given global flags.
 fn robot_global_flag(make: &super::makefile::MakeModel, names: &[&str]) -> bool {
-    let launcher = make.expand("$(ROBOT)");
+    let launcher = ontology_command(make);
     launcher.split_whitespace().any(|t| names.contains(&t))
 }
 
@@ -6892,10 +6952,7 @@ fn dosdp_merge_steps(
     let recorded = make.and_then(|m| {
         let definitions = format!("{pattern_dir}/definitions.owl");
         let rule = m.rules.get(&definitions)?;
-        let robot_prefix = {
-            let p = m.expand("$(ROBOT)");
-            if p.trim().is_empty() { "robot".to_string() } else { p.trim().to_string() }
-        };
+        let robot_prefix = ontology_command(m);
         // The opening merge reads `$^`, the products this step generates: one
         // name stands for them in it, and goes with it.
         let mut autos = Autos::of_a_recipe();
@@ -6907,10 +6964,12 @@ fn dosdp_merge_steps(
         autos.set("^", &std::iter::once(PRODUCTS).chain(others).collect::<Vec<_>>().join(" "));
         autos.set("@", &definitions);
         let mut steps: Vec<Step> = Vec::new();
+        let mut captures = super::makefile::Captures::of_an_engine(true);
         for line in &rule.recipe {
-            let line_steps = m.engine_steps(line, &autos, "the pattern products", &steps, &|line| {
+            let read = |line: &str| {
                 on_the_engines_ontology(where_tables_are_listed(as_an_engine_takes_them(recorded_steps(line, &robot_prefix))))
-            });
+            };
+            let line_steps = steps_of_an_engine(m, line, (&autos, &definitions), &steps, &mut captures, &read, &robot_prefix);
             steps.extend(line_steps);
         }
         // The merge the recipe opens with, and the output bookkeeping it closes
@@ -6923,6 +6982,9 @@ fn dosdp_merge_steps(
         }
         while matches!(steps.last(), Some(Step::File(_)) | Some(Step::Op(Op::Write { .. }))) {
             steps.pop();
+        }
+        if !steps.is_empty() && !captures.commands.is_empty() {
+            steps.insert(0, Step::Capture { commands: captures.commands });
         }
         (!steps.is_empty()).then_some(steps)
     });
@@ -7885,8 +7947,7 @@ fn mirror_input_iri(repo: &OdkRepo, id: &str) -> Option<String> {
         let Some((rule, stem)) = repo.make.rule_for(&target) else { continue };
         let mut autos = bound_for(repo, rule, stem.as_ref(), &target);
         repo.make.with_switches_on(&IMPORT_SWITCHES, &mut autos);
-        let what = format!("the mirror of `{id}`");
-        let read = |line: &String| repo.make.fixed_address_after(&["-I", "--input-iri"], line, &autos, &target, &what);
+        let read = |line: &String| repo.make.address_after(&["-I", "--input-iri"], line, &autos, &target);
         if let Some(iri) = rule.recipe.iter().find_map(read) {
             return Some(iri);
         }
@@ -7927,7 +7988,7 @@ fn mirror_inputs(repo: &OdkRepo, id: &str) -> Vec<String> {
 /// of `mirror/<id>.owl`, whether or not a rule makes them.
 fn mirror_order_only(repo: &OdkRepo, id: &str) -> Vec<String> {
     use crate::build::recipe::FileOp;
-    let robot_prefix = repo.make.expand("$(ROBOT)").trim().to_string();
+    let robot_prefix = ontology_command(&repo.make);
     let mirrors = mirror_dir(&repo.make);
     let only_made = |dir: &str| {
         let planned = plan_rule(repo, &repo.make, &robot_prefix, dir, false);
@@ -8065,7 +8126,7 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
 /// [`mirror_steps`], as a run that turns the switches `off` has the recipes, of those that
 /// a recipe alone tests.
 fn mirror_steps_without(repo: &OdkRepo, id: &str, off: &[&str]) -> Vec<Step> {
-    let robot_prefix = repo.make.expand("$(ROBOT)").trim().to_string();
+    let robot_prefix = ontology_command(&repo.make);
     let mut steps = Vec::new();
     // `mirror/<id>.owl: mirror-<id>`, so the PREREQUISITE's recipe (the fetch and
     // its post-processing) runs before the target's (compare-and-copy). Both are
@@ -8093,19 +8154,28 @@ fn mirror_steps_without(repo: &OdkRepo, id: &str, off: &[&str]) -> Vec<Step> {
         // the plan has answered.
         repo.make.with_switches_on(&IMPORT_SWITCHES, &mut autos);
         off.iter().for_each(|switch| autos.set(switch, "false"));
-        let as_lines = runs_as_lines(&repo.make, &rule.recipe, &autos, &target, &robot_prefix);
-        let stops = repo.make.recipe_shell().stops_at_a_failure();
+        let run = LinesRun::of(&repo.make, [(&rule.recipe[..], &autos)], &target, &robot_prefix);
+        // The steps of this recipe, and the commands whose output they take. Those of a
+        // second recipe run once the first is done, so none of its texts is taken for that
+        // of a file as the first one starts.
+        let mut captures = super::makefile::Captures::of_an_engine(steps.is_empty());
+        let mut own: Vec<Step> = Vec::new();
         for line in &rule.recipe {
             // Parse into OPS, like every other recipe: MONDO's mirror rules are a
             // `curl`, a `robot convert`, a `robot remove --axioms external` and an
             // `mv`, inside an `if [ $(MIR) = true ]` guard — all of which owlmake
             // runs natively. Recording them as opaque shell would make a mirror
             // "custom" in practice as well as in name.
-            let line_steps = repo.make.engine_steps(line, &autos, &format!("the mirror of `{id}`"), &steps, &|line| {
-                opening_its_own_files(as_an_engine_takes_them(steps_of_line(line, &robot_prefix, as_lines, stops)), line, &robot_prefix)
-            });
-            steps.extend(line_steps);
+            let read = |line: &str| {
+                opening_its_own_files(as_an_engine_takes_them(steps_of_line(line, &robot_prefix, run)), line, &robot_prefix)
+            };
+            let line_steps = steps_of_an_engine(&repo.make, line, (&autos, &target), &own, &mut captures, &read, &robot_prefix);
+            own.extend(line_steps);
         }
+        if !own.is_empty() && !captures.commands.is_empty() {
+            own.insert(0, Step::Capture { commands: captures.commands });
+        }
+        steps.extend(own);
     }
     // A mirror's pipeline opens the file its fetch wrote, so a boundary that
     // opens that same file first is not a step of it.
@@ -8121,6 +8191,33 @@ fn mirror_steps_without(repo: &OdkRepo, id: &str, off: &[&str]) -> Vec<Step> {
         drop_opening_on_nothing(&mut steps);
     }
     steps
+}
+
+/// The steps `read` makes of the recipe line `line` of `target`, which owlmake builds with an
+/// engine of its own: a mirror, the pattern products. `earlier` are those of the lines before
+/// it. What the line holds for the run to say is stated as for any other target: a parameter
+/// by its reference, and a command as one of `captures`, which run as the recipe is about to.
+fn steps_of_an_engine(
+    make: &MakeModel,
+    line: &str,
+    (autos, target): (&Autos, &str),
+    earlier: &[Step],
+    captures: &mut super::makefile::Captures,
+    read: &dyn Fn(&str) -> Vec<Step>,
+    robot_prefix: &str,
+) -> Vec<Step> {
+    let (mut parked, mut steps) = make.engine_line(line, autos, target, read, &|line| is_robot_line(line, robot_prefix));
+    if parked.is_blank() {
+        return Vec::new();
+    }
+    make.name_the_files_read(&mut parked, &steps, earlier, captures.name_the_files_read());
+    if is_its_shells(&parked, &steps, robot_prefix) {
+        steps = vec![super::makefile::whole_line(line, &parked.line)];
+    }
+    make.carry(target, &steps, &parked, captures).unwrap_or_else(|e| {
+        make.uncarried.borrow_mut().insert(format!("{e:#}"));
+        Vec::new()
+    })
 }
 
 /// Whether a rule does nothing but install the staged mirror: compare
@@ -8166,7 +8263,8 @@ fn fetched_source(repo: &OdkRepo, id: &str, steps: &[Step]) -> String {
     use crate::build::recipe::FileOp;
     Step::flattened(steps)
         .find_map(|s| match s {
-            Step::File(FileOp::Fetch { url, .. }) => Some(url.clone()),
+            // One that a command has a part in is told as the step runs.
+            Step::File(FileOp::Fetch { url, .. }) => Some(url).filter(|url| crate::plan::step::capture_refs(url).is_empty()).cloned(),
             _ => None,
         })
         .or_else(|| mirror_input_iri(repo, id))
@@ -8666,16 +8764,16 @@ fn as_an_engine_takes_them(mut steps: Vec<Step>) -> Vec<Step> {
 }
 
 /// The steps one line of a recipe contributes to the plan, as owlmake's own
-/// steps or, where the recipe runs `as_lines` ([`runs_as_lines`]) and the line
-/// works on an ontology, as the line it is. So is a line that goes on past a command
-/// that fails, where the shell of the recipes `stops` at one: which commands of it
-/// that shell comes to is the shell's to say.
-fn steps_of_line(line: &str, robot_prefix: &str, as_lines: bool, stops: bool) -> Vec<Step> {
-    if stops && robot::goes_on_past_a_failure(line) {
-        return vec![robot::whole_line(line)];
+/// steps or, where it is to `run` so ([`LinesRun`]), as the line it is.
+fn steps_of_line(line: &str, robot_prefix: &str, run: LinesRun) -> Vec<Step> {
+    if run.by_a_script || (run.stops && robot::goes_on_past_a_failure(line)) {
+        return match line.trim().is_empty() {
+            true => Vec::new(),
+            false => vec![robot::whole_line(line)],
+        };
     }
     let steps = recorded_steps(line, robot_prefix);
-    if as_lines && steps.iter().any(works_on_an_ontology) && steps.iter().all(|s| s.gaps().is_empty()) {
+    if run.each_in_a_process && steps.iter().any(works_on_an_ontology) && steps.iter().all(|s| s.gaps().is_empty()) {
         return vec![robot::whole_line(line)];
     }
     steps
@@ -8753,7 +8851,7 @@ fn drop_opening_on_nothing(steps: &mut Vec<Step>) {
 /// stand for the file a command reads, so the line's first command says which
 /// it opens, as those after it do: a file the repository holds, or one of the
 /// files the mirror's rule is made from. An address is stated as the import's
-/// source, which the engine has open.
+/// source, which the engine has open, but for one a run has a part in.
 fn opening_its_own_files(steps: Vec<Step>, line: &str, robot_prefix: &str) -> Vec<Step> {
     /// Have the first command of `steps` that works on an ontology open `input`.
     fn open(steps: &mut Vec<Step>, input: String) {
@@ -8764,8 +8862,11 @@ fn opening_its_own_files(steps: Vec<Step>, line: &str, robot_prefix: &str) -> Ve
         }
     }
     let is_address = |input: &str| input.starts_with("http://") || input.starts_with("https://");
-    if steps.first().and_then(first_opened).is_some_and(is_address) {
-        return on_the_engines_ontology(steps);
+    if let Some(opened) = steps.first().and_then(first_opened).filter(|input| is_address(input)) {
+        return match super::makefile::holds_command(opened) {
+            true => steps,
+            false => on_the_engines_ontology(steps),
+        };
     }
     let mut steps = steps;
     if opens_its_input(&steps) == Some(false) {
@@ -8787,44 +8888,68 @@ fn opens_as_the_input(file: &str, target: &str) -> bool {
         && crate::plan::param_refs(file).is_empty()
 }
 
-/// Whether a recipe's ontology commands run as the lines they are, each in a
-/// process of its own that reads its input and writes its output itself. They
-/// do when one of them keeps what it says in a file (`robot … 2> err.log`,
-/// `robot … > $@ || true`), which takes a process: a command that ran in
-/// owlmake's own beside it would hold an ontology in memory that the other
-/// neither reads nor writes.
-///
-/// One that is a whole line and the only one of its recipe takes none: the plan
-/// says where the recipe's console output goes ([`robot::chain_stdout_file`]).
-/// With a second ontology command, that would be where both print.
-fn runs_as_lines(
-    make: &MakeModel,
-    recipe: &[String],
-    autos: &Autos,
-    target: &str,
-    robot_prefix: &str,
-) -> bool {
-    let autos = autos.apart();
-    let stops = make.recipe_shell().stops_at_a_failure();
-    let (mut ontology_lines, mut printed_lines) = (0, 0);
-    for line in recipe {
-        let line = make.line_words(line, &autos, target);
-        if !is_robot_line(&line, robot_prefix) {
-            continue;
+/// How the lines of a recipe run, or those of the recipes of one pipeline.
+#[derive(Clone, Copy)]
+struct LinesRun {
+    /// The shell the configuration names is a script of the repository's
+    /// ([`MakeModel::states_each_line_whole`]): what it does with a line is its own to say,
+    /// so it is given every line, whole, and owlmake does no part of one itself.
+    by_a_script: bool,
+    /// The ontology commands run as the lines they are, each in a
+    /// process of its own that reads its input and writes its output itself. They
+    /// do under a script, and when one of them keeps what it says in a file
+    /// (`robot … 2> err.log`, `robot … > $@ || true`), which takes a process: a command
+    /// that ran in owlmake's own beside it would hold an ontology in memory that the other
+    /// neither reads nor writes.
+    ///
+    /// One that is a whole line and the only one of its recipe takes none: the plan
+    /// says where the recipe's console output goes ([`robot::chain_stdout_file`]).
+    /// With a second ontology command, that would be where both print.
+    each_in_a_process: bool,
+    /// The shell stops at a command that fails: which commands of a line that goes on past
+    /// one it comes to is the shell's to say, and such a line is given to it whole.
+    stops: bool,
+}
+
+impl LinesRun {
+    fn of<'r>(
+        make: &MakeModel,
+        recipes: impl IntoIterator<Item = (&'r [String], &'r Autos)>,
+        target: &str,
+        robot_prefix: &str,
+    ) -> LinesRun {
+        let (by_a_script, stops) = (make.states_each_line_whole(), make.recipe_shell().stops_at_a_failure());
+        let mut run = LinesRun { by_a_script, each_in_a_process: by_a_script, stops };
+        for (recipe, autos) in recipes {
+            run.each_in_a_process = run.each_in_a_process || run.has_a_line_for_a_process(make, recipe, autos, target, robot_prefix);
         }
-        ontology_lines += 1;
-        // A line its shell runs whole ([`steps_of_line`]) works in a process too.
-        if stops && robot::goes_on_past_a_failure(&line) {
-            return true;
-        }
-        if line.contains('>') {
-            if robot::keep_what_they_say(&recorded_steps(&line, robot_prefix), robot_prefix) {
+        run
+    }
+
+    /// Whether an ontology command of `recipe` keeps what it says in a file, in a way that
+    /// takes a process.
+    fn has_a_line_for_a_process(self, make: &MakeModel, recipe: &[String], autos: &Autos, target: &str, robot_prefix: &str) -> bool {
+        let autos = autos.apart();
+        let (mut ontology_lines, mut printed_lines) = (0, 0);
+        for line in recipe {
+            let line = make.line_words(line, &autos, target);
+            if !is_robot_line(&line, robot_prefix) {
+                continue;
+            }
+            ontology_lines += 1;
+            // A line its shell runs whole ([`steps_of_line`]) works in a process too.
+            if self.stops && robot::goes_on_past_a_failure(&line) {
                 return true;
             }
-            printed_lines += usize::from(robot::chain_stdout_file(&line, robot_prefix).is_some_and(|f| f != "/dev/null"));
+            if line.contains('>') {
+                if robot::keep_what_they_say(&recorded_steps(&line, robot_prefix), robot_prefix) {
+                    return true;
+                }
+                printed_lines += usize::from(robot::chain_stdout_file(&line, robot_prefix).is_some_and(|f| f != "/dev/null"));
+            }
         }
+        printed_lines > 0 && ontology_lines > 1
     }
-    printed_lines > 0 && ontology_lines > 1
 }
 
 /// Remove the steps `is_left_out` names, inside conditional branches too, and what answers
@@ -8987,7 +9112,10 @@ fn resolve_build_config_branches(steps: &mut Vec<Step>, repo: &OdkRepo) {
 pub(crate) fn exec_variables(repo: &OdkRepo) -> std::collections::BTreeMap<String, String> {
     let mut out = std::collections::BTreeMap::new();
     for name in EXEC_VARS {
-        let v = repo.make.expand(&format!("$({name})"));
+        let v = match name == crate::plan::LAUNCHER && repo.make.states_each_line_whole() && repo.make.assigns(name) {
+            true => ontology_command(&repo.make),
+            false => repo.make.expand(&format!("$({name})")),
+        };
         let v = v.trim();
         // Each is one value: a variable that lists the files of a pattern is none of them.
         if !v.is_empty() && !crate::plan::listing::holds_stand_in(v) {
@@ -9011,10 +9139,7 @@ pub(crate) fn exec_variables(repo: &OdkRepo) -> std::collections::BTreeMap<Strin
 /// own, and the canonical BOT/make-base pipeline is synthesized from its flags.
 fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> Vec<Step> {
     let make = &repo.make;
-    let robot_prefix = {
-        let p = make.expand("$(ROBOT)");
-        if p.trim().is_empty() { "robot".to_string() } else { p.trim().to_string() }
-    };
+    let robot_prefix = ontology_command(make);
 
     // Collect the rule chain from the module target back toward the mirror,
     // following the first prerequisite (`$<`) while it is itself an `imports/…`
@@ -9075,15 +9200,14 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
         }
     };
     // The recipes of the chain are one pipeline, so they run one way.
-    let as_lines = chain.iter().any(|link| runs_as_lines(make, &link.0, &link.1, &target, &robot_prefix));
-    let stops = make.recipe_shell().stops_at_a_failure();
+    let run = LinesRun::of(make, chain.iter().map(|(recipe, autos)| (&recipe[..], autos)), &target, &robot_prefix);
     for (recipe, mut autos) in chain {
         for line in &recipe {
             let (mut parked, mut line_steps) = make.recipe_line(
                 line,
                 &autos,
                 &target,
-                &|line| opening(line, as_an_engine_takes_them(steps_of_line(line, &robot_prefix, as_lines, stops)), &steps),
+                &|line| opening(line, as_an_engine_takes_them(steps_of_line(line, &robot_prefix, run)), &steps),
                 &|_| true,
             );
             if parked.is_blank() {

@@ -1602,7 +1602,8 @@ pub struct ImportPlan {
     /// How the mirror is made under other values of the switches, where another rule makes
     /// it there: a pattern rule outside `ifeq ($(MIR),true)`, with a rule of the mirror's
     /// own inside, or the half of an `else`. Where no rule does, and the plan's own is none
-    /// that the run keeps the mirror from, a case says so.
+    /// that the run keeps the mirror from, a case says so. Or how it is made in the runs of
+    /// another case of the parameters it depends on, where the switches have no part in it.
     pub mirror_branches: Vec<MirrorBranch>,
     /// The switches of this run select another recipe for the target of the module than
     /// `steps` are written from ([`crate::spec::bind_switches`]): one that does nothing
@@ -1611,11 +1612,11 @@ pub struct ImportPlan {
     pub by_its_rule: bool,
 }
 
-/// The mirror of an import as a run under other values of the switches makes it, each field
-/// as [`ImportPlan`] has it.
+/// The mirror of an import as a run under other values of the switches makes it, or one of
+/// other cases of its parameters, each field as [`ImportPlan`] has it.
 #[derive(Clone, Debug)]
 pub struct MirrorBranch {
-    /// The values of the switches that select it.
+    /// The values of the switches, or the cases of the parameters, that select it.
     pub of: BranchOf,
     pub source: String,
     pub mirror_steps: Vec<Step>,

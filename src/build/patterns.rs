@@ -450,7 +450,7 @@ fn make_definitions(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
         let others = (!dosdp.merged_with.is_empty()).then(|| Step::Op(Op::plain_merge(dosdp.merged_with.clone())));
         let own = dosdp.steps.iter().cloned().map(crate::spec::StepSpec::into_step);
         let steps: Vec<Step> = others.into_iter().chain(own).collect();
-        let steps = steps_with_files(repo, &steps)?.unwrap_or(steps);
+        let steps = steps_of_an_engine(repo, &dosdp.output, &steps)?;
         let catalog = load_catalog_planned(repo);
         let work = repo.work_dir(&repo.dir)?;
         let output = Some(&dosdp.output);

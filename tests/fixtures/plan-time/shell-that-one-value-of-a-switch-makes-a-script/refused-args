@@ -1,0 +1,2 @@
+TIMED=yes :: ./stamp.sh
+SHELL=./stamp.sh :: ./stamp.sh

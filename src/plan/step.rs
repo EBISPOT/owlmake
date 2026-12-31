@@ -1064,6 +1064,23 @@ impl Capture {
     }
 }
 
+/// The recipes that make a mirror, of its `steps`: those of the name that fetches it and
+/// those of the mirror's own rule, where the steps are of both. The commands whose output the
+/// steps of a recipe take run as it is about to, after the recipe before it, so a
+/// [`Step::Capture`] opens each that has any, and the steps ahead of one are of the recipe
+/// before.
+pub fn recipes_of_a_mirror(steps: &[Step]) -> Vec<&[Step]> {
+    let mut recipes = Vec::new();
+    let mut rest = steps;
+    while !rest.is_empty() {
+        let next = rest[1..].iter().position(|step| matches!(step, Step::Capture { .. }));
+        let (recipe, others) = rest.split_at(next.map_or(rest.len(), |at| at + 1));
+        recipes.push(recipe);
+        rest = others;
+    }
+    recipes
+}
+
 /// How a step refers to what the N-th command of the [`Step::Capture`] before
 /// it printed (N from 1), or to a capture of the plan by its name.
 pub fn capture_ref(name: &str) -> String {
