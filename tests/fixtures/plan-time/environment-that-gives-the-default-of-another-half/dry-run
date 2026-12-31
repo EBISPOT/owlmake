@@ -1,0 +1,4 @@
+exit 0
+echo 2.in > 2.in
+echo 1.in > 1.in
+cat 2.in 1.in > out.txt

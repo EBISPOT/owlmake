@@ -196,7 +196,9 @@ pub(super) fn state_by_case(
             let is_a_switch = |name: &str| readings.iter().any(|reading| reading.switches.contains_key(name));
             let shown = |name: &str| {
                 let default = make.default_of_assigned(name);
-                if make.ending_blanks.borrow().contains(name) { default } else { default.trim_end().to_string() }
+                let is_told = |words: SwitchWords| !words.alike(&default, default.trim_end());
+                let may_show = make.ending_blanks.borrow().contains(name) || make.told_by_conditionals_alone(name).is_some_and(is_told);
+                if may_show { default } else { default.trim_end().to_string() }
             };
             let held = names.iter().filter(|name| is_one(name) && is_held(name) && is_a_default(name));
             let held = held.map(|name| (name.to_string(), shown(name)));

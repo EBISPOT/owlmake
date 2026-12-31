@@ -12426,11 +12426,12 @@ impl MakeModel {
         self.params.borrow().get(name).is_some_and(|parameter| parameter.fixed)
     }
 
-    /// Whether the variable `name` has a default and nothing else, and that is text whoever reads
-    /// it.
+    /// Whether the variable `name` has a default and nothing else, in whichever half of a
+    /// conditional, and that is text whoever reads it.
     pub(super) fn has_text_by_default(&self, name: &str) -> bool {
         let is_text = |var: &Variable| !var.value.contains('$') && !holds_command(&var.value) && !runs_between_backticks(&var.value);
         self.defaulted.contains(name)
+            && !self.in_conditionals.contains(name)
             && !self.replaced_defaults.contains_key(name)
             && !self.stated_additions.contains_key(name)
             && self.vars.get(name).is_some_and(|var| is_text(var) && !var.value.ends_with([' ', '\t']))

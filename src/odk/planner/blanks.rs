@@ -85,11 +85,15 @@ pub(super) fn state_whose_each_is(repo: &OdkRepo, only: &[String], plan: Plan) -
     plan.assigned.extend(held.into_iter().map(|name| (name.clone(), Some(repo.make.default_of_assigned(&name)))));
     describe_in_cases(repo, only, &mut plan)?;
     // One whose default the plan is held to in a case may be named without its blank there, but
-    // where the build of such a run is another one, which the plan has just described.
+    // where the build of such a run is another one, which the plan has just described, or which a
+    // conditional tells by the blank.
     let Plan { assigned_cases, recipe_assignments, parameters, .. } = &mut plan;
     let is_described = |name: &String, value: &str| recipe_assignments.contains(&[(name.clone(), value.trim_end().to_string())].into());
     for case in assigned_cases {
-        let of_these = case.fixed.iter_mut().filter(|(name, value)| said.contains(name) && !is_described(name, value));
+        let told_by = &case.told_by;
+        let is_told_apart = |name: &String, value: &str| told_by.get(name).is_some_and(|words| !words.alike(value, value.trim_end()));
+        let is_the_same = |name: &String, value: &str| !is_described(name, value) && !is_told_apart(name, value);
+        let of_these = case.fixed.iter_mut().filter(|(name, value)| said.contains(name) && is_the_same(name, value));
         of_these.for_each(|(_, value)| without_its_blank(value));
     }
     // Nor is one that decides something the value of a run whose environment gives the text alone.
