@@ -1,0 +1,6 @@
+Prefix(:=<http://example.org/kinds#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+
+Ontology(<http://example.org/kinds>
+Declaration(AnnotationProperty(:q))
+)

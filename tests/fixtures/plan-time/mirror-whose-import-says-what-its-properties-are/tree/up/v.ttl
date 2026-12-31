@@ -1,0 +1,7 @@
+@prefix : <http://example.org/v#> .
+@prefix k: <http://example.org/kinds#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<http://example.org/v> a owl:Ontology ; owl:imports <http://example.org/kinds> .
+:p a owl:ObjectProperty ; rdfs:label "p" ; rdfs:subPropertyOf k:q .

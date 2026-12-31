@@ -7436,6 +7436,9 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
 
     refuse_steps_without_a_version(repo, &format!("mirror/{}.owl", imp.id), &imp.mirror_steps)?;
     let catalog = load_catalog_planned(repo);
+    // Every document these steps read finds its imports by that catalog, when it names them as
+    // much as when they are read.
+    let _through = crate::io::imports::read_through(planned_places(repo, &catalog));
     let work = repo.work_dir(&repo.dir)?;
 
     // A staged file or a mirror left by an earlier run is not what this run's
