@@ -1,0 +1,3 @@
+id	category	name	description	provided_by	synonym	broad_synonyms	exact_synonyms	iri	narrow_synonyms	related_synonyms	same_as
+OBO:X_1	biolink:OntologyClass	one	It says hi and "ho".	relations.json	uno		uno	http://purl.obolibrary.org/obo/X_1			
+OBO:X_2	biolink:OntologyClass	two		relations.json				http://purl.obolibrary.org/obo/X_2			

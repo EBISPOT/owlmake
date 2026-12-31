@@ -31,11 +31,13 @@ use horned_owl::model::{
 use horned_owl::ontology::set::SetOntology;
 
 use crate::cmd::reason::ReasonerKind;
+use crate::emulation::Behaviour;
 use crate::model::Model;
 
 const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
 const RDFS_COMMENT: &str = "http://www.w3.org/2000/01/rdf-schema#comment";
 const IAO_DEF: &str = "http://purl.obolibrary.org/obo/IAO_0000115";
+const OBO_ID: &str = "http://www.geneontology.org/formats/oboInOwl#id";
 const XREF: &str = "http://www.geneontology.org/formats/oboInOwl#hasDbXref";
 const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 
@@ -269,23 +271,29 @@ pub fn merge_equivalent_sets(mut model: Model, options: &Options) -> Result<Mode
         leaders.len()
     );
 
-    // 4. Rewrite all members → their leader.
-    let gone: Vec<_> = model
-        .ont
-        .iter()
-        .filter(|ac| match &ac.component {
-            Component::AnnotationAssertion(aa) => match &aa.subject {
-                AnnotationSubject::IRI(s) => {
-                    stripped.get(aa.ann.ap.0.as_ref()).is_some_and(|members| members.contains(s.as_ref()))
-                }
-                _ => false,
-            },
+    // 4. Rewrite all members → their leader. The OBO id of a member names a class there is
+    // no longer.
+    let every_id = Behaviour::MergedSetsLoseEveryId.is_reproduced();
+    let is_gone = |ac: &horned_owl::model::AnnotatedComponent<horned_owl::model::RcStr>, its_own: bool| {
+        let Component::AnnotationAssertion(aa) = &ac.component else { return false };
+        let property = aa.ann.ap.0.as_ref();
+        match &aa.subject {
+            _ if property == OBO_ID && every_id => true,
+            AnnotationSubject::IRI(subject) if property == OBO_ID => rename.contains_key(subject.as_ref()),
+            AnnotationSubject::IRI(subject) => {
+                its_own && stripped.get(property).is_some_and(|members| members.contains(subject.as_ref()))
+            }
             _ => false,
-        })
-        .cloned()
-        .collect();
+        }
+    };
+    let gone: Vec<_> = model.ont.iter().filter(|ac| is_gone(ac, true)).cloned().collect();
     for ac in &gone {
         model.ont.remove(ac);
+    }
+    if !every_id {
+        if let Some(apart) = &mut model.imports_apart {
+            apart.components.retain(|ac| !is_gone(ac, false));
+        }
     }
 
     if options.drop_xrefs {
@@ -305,15 +313,6 @@ pub fn merge_equivalent_sets(mut model: Model, options: &Options) -> Result<Mode
             Component::EquivalentClasses(eq) if distinct_count(&eq.0) < 2 => continue,
             // Reflexive subsumptions, over any expression shape.
             Component::SubClassOf(sc) if sc.sub == sc.sup => continue,
-            Component::AnnotationAssertion(aa) => {
-                // Every `oboInOwl:id` assertion goes — the merge invalidates the
-                // OBO ids of collapsed cliques, and the cleanup removes the lot
-                // rather than tracking which survived (69,039 axioms of the
-                // composite chain's diff were exactly these).
-                if aa.ann.ap.0.as_ref() == "http://www.geneontology.org/formats/oboInOwl#id" {
-                    continue;
-                }
-            }
             _ => {}
         }
         ont.insert(ac.clone());

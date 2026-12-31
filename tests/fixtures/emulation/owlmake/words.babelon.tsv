@@ -1,0 +1,6 @@
+source_language	source_value	subject_id	predicate_id	translation_language	translation_value	translation_status
+en	none	HP:1	rdfs:label	de	None	OFFICIAL
+en	nan bread	HP:2	rdfs:label	sv	nan	OFFICIAL
+en	a	HP:3	rdfs:label	de		CANDIDATE
+en	NA	HP:4	rdfs:label	de	NA	OFFICIAL
+en	b	HP:5	rdfs:label	de	be	OFFICIAL

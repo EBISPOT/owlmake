@@ -226,6 +226,10 @@ pub fn is_propagatable(slot: &str) -> bool {
 pub fn is_multivalued(slot: &str) -> bool {
     MULTIVALUED_SLOTS.contains(&slot)
 }
+/// Whether `mapping` denies the relation it names.
+pub fn is_negated(mapping: &Mapping) -> bool {
+    mapping.get("predicate_modifier").is_some_and(|modifier| modifier == "Not")
+}
 pub fn is_entity_reference(slot: &str) -> bool {
     ENTITY_REFERENCE_SLOTS.contains(&slot)
 }

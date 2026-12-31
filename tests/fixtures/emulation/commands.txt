@@ -18,7 +18,7 @@
 1.7|only.obo|owltools only.ofn -o -f obo only.obo
 1.6 1.6.1 1.7|scored.json|sssom convert scored.sssom.tsv -O json -o scored.json
 1.6 1.6.1 1.7|concept-map.json|sssom convert scored.sssom.tsv -O fhir_json -o concept-map.json
-1.6 1.6.1 1.7|sources.json|sssom convert scored.sssom.tsv -O ontoportal_json -o sources.json
+1.6 1.6.1 1.7|sources.json|sssom convert sources.sssom.tsv -O ontoportal_json -o sources.json
 1.6 1.6.1 1.7|dated.json|sssom convert dated.sssom.tsv -O ontoportal_json -o dated.json
 1.6 1.6.1 1.7|small-unions.ofn|robot convert -i small-unions.owl -o small-unions.ofn
 1.6 1.6.1 1.7|small-unions.obo|robot convert -i small-unions.owl -o small-unions.obo
@@ -122,4 +122,23 @@
 1.6 1.6.1 1.7|read-vocabulary.ofn|owltools read-vocabulary.obo -o -f ofn read-vocabulary.ofn
 1.6 1.6.1 1.7|obo-bare.obo|owltools obo-bare.ofn -o -f obo obo-bare.obo
 -|obo-metadata-tag.obo|robot convert -i obo-metadata-tag.ofn -o obo-metadata-tag.obo
+1.6.1 1.7|denied-one.ttl|sssom convert denied-one.sssom.tsv -O owl -o denied-one.ttl
+1.6 1.6.1 1.7|denied-fhir.json|sssom convert denied-one.sssom.tsv -O fhir_json -o denied-fhir.json
+1.6 1.6.1 1.7|denied-ontoportal.json|sssom convert denied-one.sssom.tsv -O ontoportal_json -o denied-ontoportal.json
+1.6 1.6.1 1.7|denied.tsv|sssom dedupe denied.sssom.tsv -o denied.tsv
+1.6 1.6.1 1.7|words.tsv|sssom convert words.sssom.tsv -o words.tsv
+1.6 1.6.1 1.7|one-licence.tsv|sssom merge licence-one.sssom.tsv licence-two.sssom.tsv -o one-licence.tsv
+1.6 1.6.1 1.7|two-licences.tsv|sssom merge licence-one.sssom.tsv licence-other.sssom.tsv -o two-licences.tsv
+1.6 1.6.1 1.7|words.babelon.tsv|babelon merge words-one.babelon.tsv words-two.babelon.tsv -o words.babelon.tsv
+1.6 1.6.1 1.7|species-merged.ofn|robot uberon:merge-species -i species.ofn -t NCBITaxon:9606 -s human -o species-merged.ofn
+1.6 1.6.1 1.7|equal-sets-merged.ofn|robot uberon:merge-equivalent-sets -i equal-sets.ofn -s U=10 -o equal-sets-merged.ofn
+1.6 1.6.1 1.7|two-parts-related.ofn|robot upheno:extract-upheno-relations -i two-parts.ofn --relation UPHENO:0000001 --relation UPHENO:0000003 --root-phenotype obo:P_1 -o two-parts-related.ofn
+1.7|below-imported.ofn|robot kgcl:apply -i terms.ofn --catalog catalog-v001.xml -k 'create edge EX:0000003 rdfs:subClassOf <http://purl.obolibrary.org/obo/IM_0000002>' -o below-imported.ofn
+1.6 1.6.1 1.7|imported-synonym.ofn|robot kgcl:apply -i terms.ofn --catalog catalog-v001.xml --no-reject-file -k "create exact synonym 'also imported' for <http://purl.obolibrary.org/obo/IM_0000002>" -o imported-synonym.ofn
+1.6 1.6.1|below-unknown.ofn|robot kgcl:apply -i terms.ofn --catalog catalog-v001.xml --no-reject-file -k 'create edge EX:0000003 rdfs:subClassOf EX:0000009' -o below-unknown.ofn
+1.6 1.6.1 1.7|replaced-class-1.ofn|owltools replaced-class.ofn --obsolete-replace X:1 X:2 -o -f ofn replaced-class-1.ofn
+1.6 1.6.1 1.7|replaced-class-3.ofn|owltools replaced-class.ofn --obsolete-replace X:3 X:4 -o -f ofn replaced-class-3.ofn
+1.6 1.6.1 1.7|same-individuals.owl|owltools same-individuals.ofn -o same-individuals.owl
+1.6 1.6.1 1.7|same-individuals.ttl|owltools same-individuals.ofn -o -f ttl same-individuals.ttl
+1.6 1.6.1 1.7|simple/x-simple.obo|ontology-release-runner --allow-overwrite --no-reasoner --no-subsets --simple --outdir simple foreign-parents.ofn
 1.6 1.6.1 1.7|read-idspace.ofn|owltools read-idspace.obo -o -f ofn read-idspace.ofn

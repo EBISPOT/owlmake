@@ -95,7 +95,8 @@ fn an_emulated_release_has_the_faults_of_its_tools() {
 /// Without emulation each command writes the correct result, which is none of the tools'.
 /// The two files with a character XML has not are refused, by the character, a mapping set
 /// whose header states a key twice, by the key, an OBO file with a date there is not, by the
-/// date, and an `rdfs:Class` under `--strict`, by the statement.
+/// date, an `rdfs:Class` under `--strict`, by the statement, and a denied mapping in a format
+/// that cannot deny one, by the mapping.
 #[test]
 fn nothing_emulated_has_none_of_the_faults() {
     let mut wrong = Vec::new();
@@ -107,6 +108,7 @@ fn nothing_emulated_has_none_of_the_faults() {
                 "duplicate entry with key \"A\"",
                 "<http://example.org/B> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2000/01/rdf-schema#Class>.",
                 "the header date is no date of the form dd:MM:yyyy HH:mm: 32:13:2020 10:11",
+                "OntoPortal JSON cannot say that a mapping is denied, as X:3 rdfs:subClassOf Y:4 is",
             ];
             assert!(named.iter().any(|named| said.contains(named)), "`{}`: {said}", case.command);
         }

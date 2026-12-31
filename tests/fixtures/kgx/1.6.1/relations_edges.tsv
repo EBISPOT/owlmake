@@ -1,0 +1,3 @@
+id	subject	predicate	object	relation	knowledge_source
+urn:uuid:	OBO:X_1	biolink:related_to	OBO:X_2	OBO:R_2	relations.json
+urn:uuid:	OBO:X_1	biolink:subclass_of	OBO:X_2	rdfs:subClassOf	relations.json

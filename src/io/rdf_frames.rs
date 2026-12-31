@@ -63,6 +63,8 @@ pub(crate) fn write<W: Write>(
     Ok(unplaced)
 }
 
+const OWL_ANNOTATION: &str = "http://www.w3.org/2002/07/owl#Annotation";
+
 /// The banner of the section `graph` is in, where it is in one.
 fn banner(graph: &Graph) -> Option<&'static str> {
     Some(match graph.kind {
@@ -92,8 +94,16 @@ fn write_graph<W: Write>(
     if graph.kind.is_some() {
         write!(w, "    \n\n\n    <!-- {} -->\n\n", esc_comment(graph.of))?;
     }
-    // What is said of the ontology is all that its header holds.
-    let blank_roots = if graph.of == HEADER_GRAPH { Vec::new() } else { graph.blank_roots() };
+    // The header holds what is said of the ontology and of its annotations, and nothing else
+    // that its graph does.
+    let is_annotation = |node: &Node| {
+        let of_type = |(p, o): (&RcStr, &Node)| {
+            p.strip_prefix(RDF) == Some("type") && matches!(o, Node::Iri(class) if **class == *OWL_ANNOTATION)
+        };
+        graph.about(node).any(of_type)
+    };
+    let mut blank_roots = graph.blank_roots();
+    blank_roots.retain(|node| graph.of != HEADER_GRAPH || is_annotation(node));
     let mut text = Text {
         graph,
         prefixes,

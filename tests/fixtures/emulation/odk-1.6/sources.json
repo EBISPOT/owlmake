@@ -32,20 +32,6 @@
   },
   {
     "classes": [
-      "http://ex/x/3",
-      "http://ex/y/3"
-    ],
-    "object_source_id": "Y:src",
-    "source_name": "http://ex/sets/ms.sssom.tsv",
-    "source_contact_info": "orcid:0000-0001,orcid:0000-0002",
-    "name": "A set of na\u00efve mappings",
-    "source": "https://w3id.org/semapv/vocab/ManualMappingCuration",
-    "relation": [
-      "http://www.w3.org/2004/02/skos/core#exactMatch"
-    ]
-  },
-  {
-    "classes": [
       "http://ex/x/4",
       "http://ex/y/4"
     ],

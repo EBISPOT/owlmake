@@ -78,3 +78,24 @@ fn a_line_with_short_options_is_read_as_kgx_reads_it() {
     assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
     assert_eq!(std::fs::read(nodes).unwrap(), std::fs::read(fixture.join("1.7/nodes_nodes.tsv")).unwrap());
 }
+
+/// Two relations between the same two terms are two edges, one that is stated twice is one,
+/// and a text has its backslashes.
+#[test]
+fn a_graph_loses_no_relation_and_no_text() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kgx");
+    let out = scratch::dir().join("whole");
+    let mut om = Command::new(env!("CARGO_BIN_EXE_om"));
+    om.current_dir(&fixture).args(["kgx", "transform", "-i", "obojson", "-f", "tsv", "-o"]).arg(&out).arg("relations.json");
+    let ran = om.output().unwrap();
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    let table = |kind: &str| std::fs::read_to_string(out.with_file_name(format!("whole_{kind}.tsv"))).unwrap();
+    let edges = table("edges");
+    let (columns, edges) = edges.split_once('\n').unwrap();
+    let relation = columns.split('\t').position(|column| column == "relation").unwrap();
+    let mut relations: Vec<&str> = edges.lines().map(|edge| edge.split('\t').nth(relation).unwrap()).collect();
+    relations.sort();
+    assert_eq!(relations, ["OBO:R_1", "OBO:R_2", "rdfs:subClassOf"], "{edges}");
+    let nodes = table("nodes");
+    assert!(nodes.contains(r#"It says \"hi\" and "ho"."#) && nodes.contains(r#"\"uno\""#), "{nodes}");
+}

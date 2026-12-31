@@ -1,0 +1,13 @@
+Prefix(:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://purl.obolibrary.org/obo/parts.owl>
+Declaration(Class(:P_1))
+Declaration(Class(:Q_1))
+Declaration(Class(:Q_2))
+Declaration(Class(:A_1))
+Declaration(Class(:A_2))
+Declaration(ObjectProperty(:BFO_0000051))
+Declaration(ObjectProperty(:RO_0000052))
+EquivalentClasses(:P_1 ObjectSomeValuesFrom(:BFO_0000051 ObjectIntersectionOf(:Q_1 ObjectSomeValuesFrom(:RO_0000052 :A_1))) ObjectSomeValuesFrom(:BFO_0000051 ObjectIntersectionOf(:Q_2 ObjectSomeValuesFrom(:RO_0000052 :A_2))))
+)

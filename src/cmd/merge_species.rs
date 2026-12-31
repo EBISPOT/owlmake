@@ -30,6 +30,7 @@ use horned_owl::model::MutableOntology;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::cmd::babelon::expand_curie;
+use crate::emulation::Behaviour;
 use crate::model::{Model, Str};
 use crate::reason::el;
 
@@ -396,6 +397,7 @@ fn merge_one(
     };
 
     // 3. Process each taxon-specific class.
+    let bare = Behaviour::MovedAxiomsAreBare.is_reproduced();
     let mut to_remove: Vec<AnnotatedComponent<Str>> = Vec::new();
     let mut to_add: Vec<AnnotatedComponent<Str>> = Vec::new();
     let mut bar = crate::progress::Progress::new("merge-species", 0);
@@ -405,10 +407,7 @@ fn merge_one(
         // Gather the axioms "about" C: its asserted SubClassOf/EquivalentClasses/
         // annotations, plus its inferred direct named superclasses.
         // Each axiom about C travels WITH its own annotations: a synonym's
-        // `oboInOwl:hasDbXref`, a definition's provenance. Translating the bare
-        // component instead silently unreified every assertion the species merge
-        // rewrote — 29,004 annotated `hasExactSynonym` in `composite-metazoan.owl`
-        // kept their text and lost their source.
+        // `oboInOwl:hasDbXref`, a definition's provenance.
         let mut axioms: Vec<(Component<Str>, std::collections::BTreeSet<Annotation<Str>>)> =
             Vec::new();
         for ac in &about[c.as_str()] {
@@ -419,13 +418,14 @@ fn merge_one(
             if p != &tx_root {
                 // Synthesised from the inferred hierarchy, so it carries no
                 // annotations of its own.
-                axioms.push((
-                    Component::SubClassOf(SubClassOf {
-                        sub: CE::Class(b.class(c.as_str())),
-                        sup: CE::Class(b.class(p.as_str())),
-                    }),
-                    Default::default(),
-                ));
+                let inferred = Component::SubClassOf(SubClassOf {
+                    sub: CE::Class(b.class(c.as_str())),
+                    sup: CE::Class(b.class(p.as_str())),
+                });
+                // One that is asserted is there already, with its annotations.
+                if bare || !axioms.iter().any(|(asserted, _)| *asserted == inferred) {
+                    axioms.push((inferred, Default::default()));
+                }
             }
         }
         if opts.remove_declarations && ec_map.contains_key(c) {
@@ -446,19 +446,12 @@ fn merge_one(
             if named.contains(&tx_root) {
                 continue;
             }
-            // A translated LOGICAL axiom is re-asserted BARE: the translation
-            // builds a new axiom and its reification does not follow it. An
-            // annotation assertion keeps its axiom annotations only when it
-            // passes through UNCHANGED — a relabelled one (the `(suffix)` form)
-            // is a new assertion with none. This is what keeps a synonym's
-            // `hasDbXref` reification on an untouched assertion while the
-            // brain-atlas equivalences come back without their `rdfs:label`
-            // reification blocks.
-            let keep_anns = t == axiom && matches!(t, Component::AnnotationAssertion(_));
-            let ac = AnnotatedComponent {
-                component: t,
-                ann: if keep_anns { anns } else { Default::default() },
-            };
+            // What says something of an axiom says it of its translation. Where
+            // [`Behaviour::MovedAxiomsAreBare`], only an annotation that passes
+            // through unchanged keeps what is said of it.
+            let unchanged = || t == axiom && matches!(t, Component::AnnotationAssertion(_));
+            let keep_anns = !bare || unchanged();
+            let ac = AnnotatedComponent { ann: if keep_anns { anns } else { Default::default() }, component: t };
             tr.record_shared(&ac, &mut shared_recs);
             to_add.push(ac);
         }
@@ -662,12 +655,18 @@ impl Translator<'_> {
                 }
                 if aa.ann.ap.0.as_ref() == RDFS_LABEL {
                     if let AnnotationValue::Literal(lit) = &aa.ann.av {
-                        let new = format!("{} ({suffix})", lit.literal());
+                        let literal = format!("{} ({suffix})", lit.literal());
+                        let new = match lit {
+                            Literal::Language { lang, .. } if !Behaviour::MovedAxiomsAreBare.is_reproduced() => {
+                                Literal::Language { literal, lang: lang.clone() }
+                            }
+                            _ => Literal::Simple { literal },
+                        };
                         return Some(Component::AnnotationAssertion(AnnotationAssertion {
                             subject: aa.subject.clone(),
                             ann: Annotation { ann: Default::default(),
                                 ap: aa.ann.ap.clone(),
-                                av: AnnotationValue::Literal(Literal::Simple { literal: new }),
+                                av: AnnotationValue::Literal(new),
                             },
                         }));
                     }

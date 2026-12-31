@@ -13,8 +13,9 @@
 //!  * **relaxed** (`--relaxed`, `<id>-relaxed.*`): main, without equivalence
 //!    axioms.
 //!  * **simple** (`--simple`, `<id>-simple.*`): relaxed, without its imports,
-//!    holding only what is about the classes of the ontology's own id space, and
-//!    no axiom annotation OBO has no tag for.
+//!    holding only what is about the classes of the ontology's own id space, with
+//!    the paths between them that lead through other classes closed, and no axiom
+//!    annotation OBO has no tag for.
 //!
 //! Beside each variant stands a table of counts ([`metadata`]), and beside the
 //! release what the reasoner found (`<id>-reasoner-report.txt`). Unless
@@ -38,6 +39,8 @@ use std::collections::{BTreeSet, HashSet};
 use anyhow::{bail, Context, Result};
 use horned_owl::model::{AnnotatedComponent, AnnotationSubject, ClassExpression as CE, Component, MutableOntology};
 
+use crate::cmd::owltools_subset::{related, Gaps};
+use crate::emulation::Behaviour;
 use crate::io::entities::Kind;
 use crate::io::Format;
 use crate::model::{Model, Str};
@@ -245,12 +248,23 @@ impl<'o> Release<'o> {
                 spaces.into_iter().collect::<Vec<_>>().join(", ")
             );
         } else {
+            let mut own: HashSet<String> = classes.iter().filter(|class| !foreign.contains(*class)).cloned().collect();
+            let across = match Behaviour::SimpleLosesParentsAcrossOthers.is_reproduced() {
+                true => Vec::new(),
+                false => related(&self.all().collect::<Vec<_>>(), &mut own, Gaps::Spanned),
+            };
             self.remove(|ac| match &ac.component {
                 Component::AnnotationAssertion(aa) => {
                     matches!(&aa.subject, AnnotationSubject::IRI(i) if foreign.contains(i.as_ref()))
                 }
                 c => about(c).iter().any(|class| foreign.contains(*class)),
             });
+            // What relates two of its classes across those of another ontology.
+            let stated: HashSet<&Component<Str>> = self.root.ont.iter().map(|ac| &ac.component).collect();
+            let across: Vec<_> = across.into_iter().filter(|relation| !stated.contains(relation)).collect();
+            for relation in across {
+                self.root.ont.insert(AnnotatedComponent::from(relation));
+            }
             drop_dangling(&mut self.root);
         }
         self.drop_definitions();

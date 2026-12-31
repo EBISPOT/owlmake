@@ -74,6 +74,9 @@ fn tmp(name: &str, content: &str) -> std::path::PathBuf {
 /// ones are in the order of their texts: they are compared so.
 ///
 /// `diff` has its rows in an order of its own, and they are compared sorted.
+///
+/// Without emulation the commands write what those of ODK 1.7 do, but where that loses
+/// something of a set.
 #[test]
 fn the_set_commands_write_what_is_recorded_of_them() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sssom-commands");
@@ -86,7 +89,8 @@ fn the_set_commands_write_what_is_recorded_of_them() {
         rows.sort_unstable();
         format!("{header}{columns}\n{}\n", rows.join("\n"))
     };
-    let releases: [(&str, &str, &[&str]); 3] = [
+    let releases: [(&str, &str, &[&str]); 4] = [
+        ("odk-1.7", "commands.tsv", &["__emulate-robot-version=1.9.11", "__emulate-odk-version=1.7.0"]),
         ("odk-1.7", "commands.tsv", &[]),
         (
             "odk-1.6.1",
@@ -100,6 +104,7 @@ fn the_set_commands_write_what_is_recorded_of_them() {
         lines.into_iter().map(move |line| (*release, *emulated, line))
     });
     let mut wrong = Vec::new();
+    let mut without_emulation = std::collections::BTreeSet::new();
     for (release, emulated, line) in commands {
         let (name, command) = line.split_once('\t').unwrap();
         let split = name.starts_with("split-") || name.starts_with("partition-");
@@ -136,12 +141,22 @@ fn the_set_commands_write_what_is_recorded_of_them() {
                 [ours, theirs] if is_turtle => [mappings_in_order(&ours), theirs],
                 texts => texts,
             };
-            if ours != theirs {
+            if ours != theirs && emulated.is_empty() {
+                without_emulation.insert(name.to_string());
+            } else if ours != theirs {
                 wrong.push(format!("{release} {command}: compare {} and {}", recorded.display(), written.display()));
             }
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    // A cell that reads `N/A`; two mappings one of which is denied; a set's licence.
+    let words = ["parse-cells", "dedupe-cells", "ttl-cells", "owl-cells"];
+    let denied = ["dedupe-confidences", "owl-confidences", "owl-every-slot", "owl-predicates", "fhir-every-slot"];
+    let merged = [
+        "merge-two", "merge-three", "merge-with-itself", "merge-long", "merge-reconciled", "merge-not-reconciled",
+    ];
+    let expected = words.into_iter().chain(denied).chain(merged).map(str::to_string).collect();
+    assert_eq!(without_emulation, expected, "the files without emulation that are not as recorded");
 }
 
 /// A set in Turtle with the mappings that have no IRI in the order of their texts: those
@@ -204,26 +219,49 @@ fn a_split_set_declares_every_prefix_it_uses() {
     assert!(!part.contains("#   Z:"), "{part}");
 }
 
-/// `None` in a table is a cell without a value. The label of a node of a graph is what the
-/// graph says it is.
+/// A label that reads `None` is one, in a table and in a graph, and a confidence that does is
+/// no number. Under emulation the cell of a table has no value.
 #[test]
-fn a_null_marker_is_one_in_a_table_alone() {
+fn a_word_for_nothing_is_a_text() {
     let table = tmp(
         "null-marker.sssom.tsv",
-        "subject_id\tsubject_label\tpredicate_id\tobject_id\tmapping_justification\n\
-         X:1\tNone\tskos:exactMatch\tY:1\tsemapv:LexicalMatching\n",
+        "subject_id\tsubject_label\tpredicate_id\tobject_id\tmapping_justification\tconfidence\n\
+         X:1\tNone\tskos:exactMatch\tY:1\tsemapv:LexicalMatching\tNone\n",
     );
     let graph = tmp(
         "null-marker.json",
         r#"{"graphs": [{"id": "g", "edges": [], "nodes": [{"id": "http://purl.obolibrary.org/obo/GO_1",
             "lbl": "None", "meta": {"xrefs": [{"val": "HP:1"}]}}]}]}"#,
     );
-    let (out, err, code) = run(&["sssom", "convert", table.to_str().unwrap()], None);
+    let table = table.to_str().unwrap();
+    let (out, err, code) = run(&["sssom", "convert", table], None);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("X:1\tNone\tskos:exactMatch\tY:1\tsemapv:LexicalMatching\n") && !out.contains("confidence"), "{out}");
+    let odk = ["__emulate-robot-version=1.9.11", "__emulate-odk-version=1.7.0"];
+    let (out, err, code) = run(&[odk[0], odk[1], "sssom", "convert", table], None);
     assert_eq!(code, 0, "{err}");
     assert!(!out.contains("None"), "{out}");
     let (out, err, code) = run(&["sssom", "parse", graph.to_str().unwrap(), "-I", "obographs-json"], None);
     assert_eq!(code, 0, "{err}");
     assert!(out.contains("GO:1\tNone\t"), "{out}");
+}
+
+/// A mapping of a graph to an address that no prefix covers has no id to be written by. It is
+/// left out, and named.
+#[test]
+fn a_mapping_no_prefix_covers_is_named() {
+    let graph = tmp(
+        "no-prefix.json",
+        r#"{"graphs": [{"id": "g", "edges": [], "nodes": [{"id": "http://purl.obolibrary.org/obo/GO_1", "lbl": "one",
+            "meta": {"xrefs": [{"val": "HP:1"}, {"val": "http://example.org/thing/1"}]}}]}]}"#,
+    );
+    let (out, err, code) = run(&["sssom", "parse", graph.to_str().unwrap(), "-I", "obographs-json"], None);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("GO:1\tone\t") && out.contains("HP:1") && !out.contains("thing/1"), "{out}");
+    let says = "the mapping GO:1 oboInOwl:hasDbXref http://example.org/thing/1 is left out, as no prefix covers \
+                http://example.org/thing/1";
+    assert_eq!(err.matches(says).count(), 1, "{err}");
+    assert!(!err.contains("HP:1"), "{err}");
 }
 
 /// A cell holds a separator, a quotation mark or a line break in quotes, and is read back

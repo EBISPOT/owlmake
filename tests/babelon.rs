@@ -1,6 +1,7 @@
 //! `om babelon` against the `babelon` of ODK 1.7: what it prints and the files it writes for
 //! the command lines of `tests/fixtures/babelon/commands.txt`, which
-//! `scripts/gen_babelon_fixture.sh` records.
+//! `scripts/gen_babelon_fixture.sh` records. Where nothing is emulated a text that reads
+//! `None` is one, which `tests/emulation.rs` has more of.
 
 mod scratch;
 
@@ -24,8 +25,15 @@ fn files(name: &str) -> PathBuf {
     dir
 }
 
+const ODK_1_7: &[&str] = &["__emulate-robot-version=1.9.11", "__emulate-odk-version=1.7.0"];
+
 fn babelon(dir: &Path, line: &str) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_om")).current_dir(dir).arg("babelon").args(line.split(' ')).output().unwrap()
+    babelon_as(&[], dir, line)
+}
+
+fn babelon_as(emulated: &[&str], dir: &Path, line: &str) -> Output {
+    let mut om = Command::new(env!("CARGO_BIN_EXE_om"));
+    om.current_dir(dir).args(emulated).arg("babelon").args(line.split(' ')).output().unwrap()
 }
 
 /// The lines of the file `name` of `dir`.
@@ -44,11 +52,26 @@ fn with_axioms_in_order(document: &str) -> String {
 
 #[test]
 fn each_command_writes_what_babelon_does() {
-    let dir = files("recorded");
+    let wrong = other_than_recorded(ODK_1_7, "recorded");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Without emulation the one other file is that of the table with a `None` among its texts.
+#[test]
+fn nothing_emulated_loses_no_text() {
+    let other = other_than_recorded(&[], "not-emulated");
+    assert!(matches!(&other[..], [one] if one.starts_with("again.babelon.tsv:")), "{}", other.join("\n"));
+    let table = lines(&scratch::dir().join("not-emulated"), "again.babelon.tsv");
+    assert!(table.contains(&"\tNone\tHP:0000004\trdfs:label\tja\tx\tCANDIDATE\t".to_string()), "{table:#?}");
+}
+
+/// Each file that is not as `babelon` wrote it, by its name, with both texts.
+fn other_than_recorded(emulated: &[&str], of: &str) -> Vec<String> {
+    let dir = files(of);
     let recorded = fixture().join("recorded");
     let mut wrong = Vec::new();
     for (n, line) in std::fs::read_to_string(fixture().join("commands.txt")).unwrap().lines().enumerate() {
-        let ran = babelon(&dir, line);
+        let ran = babelon_as(emulated, &dir, line);
         assert!(ran.status.success(), "babelon {line}: {}", String::from_utf8_lossy(&ran.stderr));
         std::fs::write(dir.join(format!("{}.txt", n + 1)), ran.stdout).unwrap();
     }
@@ -66,7 +89,7 @@ fn each_command_writes_what_babelon_does() {
             wrong.push(format!("{name}:\nowlmake  {ours:?}\nrecorded {theirs:?}"));
         }
     }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    wrong
 }
 
 /// A unit in a group, the text of an element inside a value, and a term whose name has
@@ -121,7 +144,7 @@ fn a_command_that_cannot_be_done_fails_by_name() {
         ),
         (
             "translate translated.babelon.tsv --update-existing true --model deepl -o x.babelon.tsv",
-            "8 of its 9 rows are to be translated again, the first the rdfs:label of HP:0000001 (`All`). A translation \
+            "9 of its 9 rows are to be translated again, the first the rdfs:label of HP:0000001 (`All`). A translation \
              service would be asked for them (DeepL, model `deepl`), which owlmake does not do",
         ),
     ] {
@@ -138,7 +161,8 @@ fn a_command_that_cannot_be_done_fails_by_name() {
 #[test]
 fn a_line_of_a_recipe_runs_as_it_is_written() {
     let dir = files("spelling");
-    let ran = babelon(&dir, "-q merge translated.babelon.tsv --drop-unknown-columns True --sort-tables false -o merged.tsv");
+    let merge = "-q merge translated.babelon.tsv --drop-unknown-columns True --sort-tables false -o merged.tsv";
+    let ran = babelon_as(ODK_1_7, &dir, merge);
     assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
     assert_eq!(lines(&dir, "merged.tsv"), lines(&fixture().join("recorded"), "again.babelon.tsv"));
     let ran = babelon(&dir, "-vvv convert convert.babelon.tsv -t json -o table.json");

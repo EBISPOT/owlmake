@@ -5,3 +5,4 @@ nodes nodes.json
 edges edges.json
 empty empty.json
 namespaces namespaces.json
+relations relations.json

@@ -1,0 +1,56 @@
+Prefix(:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(oboInOwl:=<http://www.geneontology.org/formats/oboInOwl#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/x.owl>
+
+Declaration(Class(:X_1))
+Declaration(Class(:X_2))
+Declaration(Class(:X_3))
+Declaration(Class(:X_4))
+Declaration(ObjectProperty(:R_1))
+Declaration(AnnotationProperty(:IAO_0000115))
+Declaration(AnnotationProperty(:IAO_0100001))
+Declaration(AnnotationProperty(oboInOwl:hasDbXref))
+Declaration(AnnotationProperty(oboInOwl:hasExactSynonym))
+Declaration(AnnotationProperty(oboInOwl:source))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: :X_1 (one)
+
+AnnotationAssertion(Annotation(oboInOwl:source "A:1") :IAO_0000115 :X_1 "The first.")
+AnnotationAssertion(Annotation(oboInOwl:source "A:2") oboInOwl:hasExactSynonym :X_1 "uno")
+AnnotationAssertion(rdfs:comment :X_1 "said of one")
+AnnotationAssertion(rdfs:label :X_1 "one")
+SubClassOf(:X_1 :X_2)
+SubClassOf(:X_1 :X_4)
+
+# Class: :X_2 (two)
+
+AnnotationAssertion(rdfs:label :X_2 "two")
+
+# Class: :X_3 (obsolete three)
+
+AnnotationAssertion(:IAO_0100001 :X_3 "X:4"^^xsd:string)
+AnnotationAssertion(rdfs:label :X_3 "obsolete three"^^xsd:string)
+AnnotationAssertion(owl:deprecated :X_3 "true"^^xsd:boolean)
+
+# Class: :X_4 (:X_4)
+
+AnnotationAssertion(Annotation(oboInOwl:hasDbXref "X:3"^^xsd:string) oboInOwl:hasExactSynonym :X_4 "three"^^xsd:string)
+AnnotationAssertion(rdfs:seeAlso :X_4 :X_1)
+SubClassOf(Annotation(oboInOwl:source "A:3") :X_4 :X_1)
+SubClassOf(:X_4 ObjectSomeValuesFrom(:R_1 :X_1))
+
+
+)
