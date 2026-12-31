@@ -241,7 +241,6 @@ fn write_output(
                 .and_then(|o| Path::new(o).extension().and_then(|e| e.to_str()).map(str::to_string))
         })
         .unwrap_or_else(|| "tsv".to_string());
-    let mut w = writer(output)?;
     let condense = condense && lifts_shared_slots();
     let text = match fmt.as_str() {
         "tsv" => io::write_table(ms, '\t', condense, false)?,
@@ -261,7 +260,8 @@ fn write_output(
         "fhir_json" => super::json::to_fhir_json(ms, condense)?,
         other => bail!("Unknown output format: {other}"),
     };
-    w.write_all(text.as_bytes())?;
+    // A set that has no text in the format leaves the file there is as it was.
+    writer(output)?.write_all(text.as_bytes())?;
     Ok(())
 }
 
@@ -737,9 +737,15 @@ fn declare_prefixes_of<'a>(ms: &mut MappingSet, sets: impl IntoIterator<Item = &
     }
 }
 
+/// The licence a set states, where it states one.
+fn licence_of(ms: &MappingSet) -> Option<String> {
+    ms.metadata.get("license").map(value_to_cell).filter(|licence| !licence.is_empty() && licence != super::DEFAULT_LICENSE)
+}
+
 /// `sssom merge`: the mappings of several sets as one new set, which says of each mapping
-/// which set it comes from. What a set says of itself — its identifier, its licence, its
-/// title — it says of a set that is not this one, and it is not carried over.
+/// which set it comes from. What a set says of itself — its identifier, its title — it says
+/// of a set that is not this one, and it is not carried over. The licence is: the new set has
+/// the one all of them have, and where they have several each mapping has that of its set.
 fn cmd_merge(rest: &[String]) -> Result<i32> {
     let p = parse(
         rest,
@@ -759,6 +765,7 @@ fn cmd_merge(rest: &[String]) -> Result<i32> {
     const SOURCE: &str = "mapping_source";
     let mut merged = MappingSet::new();
     let mut tables = Vec::new();
+    let mut licences = Vec::new();
     let mut sources_added = 0;
     for input in &p.pos {
         let mut ms = read_set(Path::new(input), None, None, p.flag("propagate", true))?;
@@ -779,7 +786,19 @@ fn cmd_merge(rest: &[String]) -> Result<i32> {
             table.add_column(SOURCE, ms.metadata.get("mapping_set_id").map(value_to_cell).as_deref());
             sources_added += 1;
         }
+        licences.push(licence_of(&ms));
         tables.push(table);
+    }
+    licences.retain(|_| !Behaviour::MergedSetsLoseTheirLicence.is_reproduced());
+    match licences.first() {
+        Some(Some(licence)) if licences.iter().all(|other| other.as_ref() == Some(licence)) => {
+            merged.metadata.insert("license".into(), serde_yaml::Value::String(licence.clone()));
+        }
+        _ => {
+            for (table, licence) in tables.iter_mut().zip(licences) {
+                table.fill("license", licence.as_deref());
+            }
+        }
     }
     // Two sets that hold one mapping would each give it a source of its own, so a source
     // added here does not make two mappings of it.

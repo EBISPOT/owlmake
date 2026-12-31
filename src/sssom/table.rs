@@ -10,7 +10,8 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{invert_column_name, is_multivalued, Mapping, MappingSet, NUMERIC_SLOTS, SLOT_ORDER};
+use super::{invert_column_name, is_multivalued, is_negated, Mapping, MappingSet, NUMERIC_SLOTS, SLOT_ORDER};
+use crate::emulation::Behaviour;
 
 /// The predicates a pair of terms may be related by, the one that says the most first.
 const PREDICATES_BY_STRENGTH: &[&str] = &[
@@ -148,6 +149,17 @@ impl Table {
         }
     }
 
+    /// Put `value` under `column` in every row that has nothing there.
+    pub fn fill(&mut self, column: &str, value: Option<&str>) {
+        let Some(value) = value.filter(|_| !self.rows.is_empty()) else { return };
+        if !self.columns.iter().any(|c| c == column) {
+            self.columns.push(column.to_string());
+        }
+        for row in self.rows.iter_mut().filter(|row| cell(row, column).is_empty()) {
+            row.insert(column.to_string(), value.to_string());
+        }
+    }
+
     /// Sort the rows on every column, the leftmost first.
     pub fn sort_rows(&mut self) {
         let columns = std::mem::take(&mut self.columns);
@@ -226,7 +238,9 @@ impl Table {
     /// stay; of the ones with one confidence under several predicates, those under the
     /// predicate that says the most ([`PREDICATES_BY_STRENGTH`]). A mapping without a
     /// confidence stays, unless the table has no confidence at all: there every mapping
-    /// counts as having the same.
+    /// counts as having the same. A mapping that denies a relation is another than the one
+    /// that states it, and a stronger predicate says nothing of one that is denied: of those
+    /// under one predicate, the ones with the highest confidence stay.
     pub fn without_redundant_rows(&self) -> Table {
         let has_confidence = self.columns.iter().any(|c| c == "confidence");
         let confidence = |row: &Mapping| -> Option<f64> {
@@ -238,23 +252,23 @@ impl Table {
         sorted.sort_by_columns(&columns, true);
 
         let terms = |row: &Mapping| (cell(row, "subject_id").to_string(), cell(row, "object_id").to_string());
+        let is_denial = |row: &Mapping| is_negated(row) && !Behaviour::NegationIsNoDifference.is_reproduced();
+        let mapped = |row: &Mapping| (terms(row), cell(row, "predicate_id").to_string(), is_denial(row));
         let mut highest: BTreeMap<_, f64> = BTreeMap::new();
         for row in &sorted.rows {
             if let Some(c) = confidence(row) {
-                let best = highest.entry((terms(row), cell(row, "predicate_id").to_string())).or_insert(c);
+                let best = highest.entry(mapped(row)).or_insert(c);
                 *best = best.max(c);
             }
         }
-        let is_highest = |row: &Mapping| {
-            confidence(row).is_some_and(|c| c >= highest[&(terms(row), cell(row, "predicate_id").to_string())])
-        };
+        let is_highest = |row: &Mapping| confidence(row).is_some_and(|c| c >= highest[&mapped(row)]);
         let left = Table::together(vec![sorted.rows_where(is_highest), sorted.rows_where(|r| confidence(r).is_none())])
             .drop_duplicates(None);
 
         // The mappings between two terms with one confidence, in the order of the terms and
         // then the confidence. A negated mapping does not make a second one.
         let group = |row: &Mapping| {
-            confidence(row).map(|c| {
+            confidence(row).filter(|_| !is_denial(row)).map(|c| {
                 let (subject, object) = terms(row);
                 (subject, object, OrderedNumber(c))
             })
@@ -263,7 +277,7 @@ impl Table {
         for row in &left.rows {
             if let Some(key) = group(row) {
                 let (size, rows) = groups.entry(key).or_default();
-                *size += usize::from(cell(row, "predicate_modifier") != "Not");
+                *size += usize::from(!is_negated(row));
                 rows.push(row);
             }
         }

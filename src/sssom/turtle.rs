@@ -20,11 +20,12 @@ use crate::io::graph_ttl::{Blanks, Graph, Names, Node, RDF_TYPE};
 
 use super::schema::{entity_type, slot_of, Of, Range, OWL, SCHEMA_PREFIXES, SSSOM};
 use super::table::Table;
-use super::{flatten_value, split_multivalued, Mapping, MappingSet};
+use super::{flatten_value, is_negated, split_multivalued, Mapping, MappingSet};
 
 /// The mapping set in Turtle. As an ontology (`owl`) each mapping is an axiom that annotates
 /// the statement it makes, the set is the ontology's own annotations, and each property a
-/// mapping has is declared.
+/// mapping has is declared. A mapping that denies its statement is an annotation of the
+/// ontology.
 pub fn to_turtle(set: &MappingSet, owl: bool) -> Result<String> {
     let turned = if owl { turned(set) } else { set.clone() };
     let set = &turned;
@@ -35,7 +36,7 @@ pub fn to_turtle(set: &MappingSet, owl: bool) -> Result<String> {
         add_ontology(&mut graph, set, &about, &held)?;
     } else {
         for mapping in &set.mappings {
-            let node = add_mapping(&mut graph, set, mapping, &held);
+            let node = add_mapping(&mut graph, set, mapping, true, &held);
             graph.add(&about, format!("{SSSOM}mappings"), node);
         }
         graph.add(&about, RDF_TYPE.into(), Node::Iri(format!("{SSSOM}MappingSet")));
@@ -91,13 +92,18 @@ fn add_extensions(graph: &mut Graph, set: &MappingSet, stated: &serde_yaml::Valu
     }
 }
 
-/// Add what `mapping` states, and give the node it is: its record's where it names one.
-fn add_mapping(graph: &mut Graph, set: &MappingSet, mapping: &Mapping, blanks: &Blanks) -> Node {
+/// Add what `mapping` states, and give the node it is: its record's where it names one. The
+/// node is an axiom of OWL about the terms where `as_axiom`, and else has a property for each
+/// slot.
+fn add_mapping(graph: &mut Graph, set: &MappingSet, mapping: &Mapping, as_axiom: bool, blanks: &Blanks) -> Node {
     let record = mapping.get("record_id").filter(|id| !id.is_empty() && !Behaviour::SetSchemaOf1_6.is_reproduced());
     let node = record.map_or_else(|| blanks.next(), |id| Node::Iri(set.expand(id)));
-    graph.add(&node, RDF_TYPE.into(), Node::Iri(format!("{OWL}Axiom")));
+    if as_axiom {
+        graph.add(&node, RDF_TYPE.into(), Node::Iri(format!("{OWL}Axiom")));
+    }
     for (slot, cell) in mapping {
         let Some((iri, range)) = slot_of(slot, Of::Mapping) else { continue };
+        let iri = if as_axiom || !iri.starts_with(OWL) { iri } else { format!("{SSSOM}{slot}") };
         let texts = if super::is_multivalued(slot) { split_multivalued(cell) } else { vec![cell.clone()] };
         for text in texts {
             add_value(graph, set, &node, &iri, range, &text);
@@ -114,11 +120,18 @@ fn add_mapping(graph: &mut Graph, set: &MappingSet, mapping: &Mapping, blanks: &
     node
 }
 
-/// Add the mappings as the axioms of the ontology the set `about` is.
+/// Add the mappings as the axioms of the ontology the set `about` is, and the ones that deny
+/// what they relate as its annotations: a reader takes the axiom an `owl:Axiom` describes for
+/// one the ontology states.
 fn add_ontology(graph: &mut Graph, set: &MappingSet, about: &Node, blanks: &Blanks) -> Result<()> {
     graph.add(about, RDF_TYPE.into(), Node::Iri(format!("{OWL}Ontology")));
     for mapping in &set.mappings {
-        let node = add_mapping(graph, set, mapping, blanks);
+        let denied = is_negated(mapping) && !Behaviour::NegatedMappingIsAnAxiom.is_reproduced();
+        let node = add_mapping(graph, set, mapping, !denied, blanks);
+        if denied {
+            graph.add(about, format!("{SSSOM}mappings"), node.clone());
+            graph.add(&Node::Iri(format!("{SSSOM}mappings")), RDF_TYPE.into(), Node::Iri(format!("{OWL}AnnotationProperty")));
+        }
         for property in graph.properties_of(&node) {
             if property != RDF_TYPE && !property.starts_with(&format!("{OWL}annotated")) {
                 graph.add(&Node::Iri(property), RDF_TYPE.into(), Node::Iri(format!("{OWL}AnnotationProperty")));
@@ -129,6 +142,9 @@ fn add_ontology(graph: &mut Graph, set: &MappingSet, about: &Node, blanks: &Blan
             cell.map(|cell| iri_of(set, cell)).with_context(|| format!("a mapping has no `{slot}`"))
         };
         let (subject, predicate, object) = (entity("subject_id")?, entity("predicate_id")?, entity("object_id")?);
+        if denied {
+            continue;
+        }
         let kind = match predicate.strip_prefix(OWL) {
             Some("equivalentClass") => Some("Class"),
             Some("equivalentProperty") => Some("ObjectProperty"),

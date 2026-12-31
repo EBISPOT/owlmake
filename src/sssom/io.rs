@@ -11,7 +11,7 @@ use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 
-use super::{Mapping, MappingSet, BUILTIN_PREFIXES, MAPPING_JUSTIFICATION_UNSPECIFIED};
+use super::{Mapping, MappingSet, BUILTIN_PREFIXES, MAPPING_JUSTIFICATION_UNSPECIFIED, NUMERIC_SLOTS};
 use crate::emulation::Behaviour;
 
 /// Separator for a serialisation name (`csv` → comma, everything else → tab).
@@ -25,8 +25,8 @@ pub fn separator(serialisation: &str) -> char {
 
 // ───────────────────────────── TSV/CSV reading ──────────────────────────────
 
-/// Whether a cell's text is one of the null markers of a table: the text `None` in an
-/// `object_label` column is an absent label, not a label spelled "None".
+/// Whether a cell's text is one of the null markers of a table, which say in a column of
+/// numbers that there is none.
 fn is_na_cell(val: &str) -> bool {
     matches!(
         val,
@@ -515,7 +515,7 @@ pub fn parse_obographs_json(text: &str, external_meta: Option<&str>) -> Result<M
 
     // `_make_mdict` + `_add_valid_mapping_to_list`: compress each of the three
     // ids, omitting any that will not compress, then keep the record only if
-    // every required slot survived.
+    // every required slot survived, and name one that is left out.
     let mut push = |ms: &mut MappingSet, subject: &str, predicate: &str, object: &str| {
         let mut row: Mapping = BTreeMap::new();
         row.insert("mapping_justification".into(), MAPPING_JUSTIFICATION_UNSPECIFIED.to_string());
@@ -537,8 +537,16 @@ pub fn parse_obographs_json(text: &str, external_meta: Option<&str>) -> Result<M
         if let Some(l) = labels.get(object) {
             row.insert("object_label".into(), (*l).to_string());
         }
-        if s.is_none() || p.is_none() || o.is_none() {
-            return;
+        for (id, short) in [(subject, &s), (predicate, &p), (object, &o)] {
+            if short.is_none() {
+                eprintln!(
+                    "warning: the mapping {} {} {} is left out, as no prefix covers {id}",
+                    s.as_deref().unwrap_or(subject),
+                    p.as_deref().unwrap_or(predicate),
+                    o.as_deref().unwrap_or(object),
+                );
+                return;
+            }
         }
         ms.mappings.push(row);
     };
@@ -695,7 +703,8 @@ fn format_of(path: &Path, format: Option<&str>) -> String {
 }
 
 /// Read a mapping set as [`read_path`] does, and where it is a table take the null
-/// markers (see [`is_na_cell`]) out of its cells, as the set commands read one.
+/// markers (see [`is_na_cell`]) out of its columns of numbers, as the set commands read one.
+/// In any other column such a word is the text of the cell.
 pub fn read_path_without_null_markers(
     path: &Path,
     format: Option<&str>,
@@ -704,7 +713,10 @@ pub fn read_path_without_null_markers(
     let mut ms = read_path(path, format, metadata)?;
     if matches!(format_of(path, format).as_str(), "tsv" | "csv") {
         for mapping in &mut ms.mappings {
-            mapping.retain(|_, cell| !is_na_cell(cell));
+            mapping.retain(|slot, cell| {
+                let may_be_one = NUMERIC_SLOTS.contains(&slot.as_str()) || Behaviour::NullWordsAreEmpty.is_reproduced();
+                !(may_be_one && is_na_cell(cell))
+            });
         }
         ms.mappings.retain(|mapping| !mapping.is_empty());
     }

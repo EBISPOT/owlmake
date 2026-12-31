@@ -12,7 +12,9 @@ use serde_json::{json, Map, Value};
 
 use super::schema::{is_of_a_later_schema, Of};
 use super::table::number_cell;
-use super::{flatten_value, is_multivalued, split_multivalued, value_to_cell, Mapping, MappingSet, NUMERIC_SLOTS};
+use super::{
+    flatten_value, is_multivalued, is_negated, split_multivalued, value_to_cell, Mapping, MappingSet, NUMERIC_SLOTS,
+};
 use crate::emulation::Behaviour;
 
 /// The slots of a set in the order it states them.
@@ -141,7 +143,8 @@ fn equivalence(predicate: &str) -> Option<&'static str> {
     })
 }
 
-/// The set as a concept map of FHIR R4.
+/// The set as a concept map of FHIR R4. A mapping that denies its relation says so in a
+/// `modifierExtension`, which a reader that does not know it may not pass over.
 pub fn to_fhir_json(set: &MappingSet, condense: bool) -> Result<String> {
     let set = lifted(set, condense);
     let as_the_tool = Behaviour::ConceptMapHoldsAnyText.is_reproduced();
@@ -166,6 +169,10 @@ pub fn to_fhir_json(set: &MappingSet, condense: bool) -> Result<String> {
         if let Some(justification) = mapping.get("mapping_justification").filter(|j| !j.is_empty()) {
             let url = "http://example.org/fhir/StructureDefinition/mapping_justification";
             target.insert("extension".into(), json!([{"url": url, "valueString": justification}]));
+        }
+        if is_negated(mapping) && !Behaviour::NegationIsLostInJson.is_reproduced() {
+            let url = "http://example.org/fhir/StructureDefinition/predicate_modifier";
+            target.insert("modifierExtension".into(), json!([{"url": url, "valueString": "Not"}]));
         }
         let mut element = term(mapping, "subject_id", "subject_label");
         element.insert("target".into(), json!([target]));
@@ -210,8 +217,23 @@ pub fn to_fhir_json(set: &MappingSet, condense: bool) -> Result<String> {
     written(&map)
 }
 
-/// The mappings of the set as OntoPortal has them.
+/// The mappings of the set as OntoPortal has them. It has no way to deny a relation, so a set
+/// with a mapping that does is refused.
 pub fn to_ontoportal_json(set: &MappingSet, condense: bool) -> Result<String> {
+    let mut denied = set.mappings.iter().filter(|mapping| is_negated(mapping));
+    if let Some(first) = denied.next().filter(|_| !Behaviour::NegationIsLostInJson.is_reproduced()) {
+        let part = |slot: &str| first.get(slot).map_or("", String::as_str);
+        anyhow::bail!(
+            "OntoPortal JSON cannot say that a mapping is denied, as {} {} {} is (`predicate_modifier` is `Not`){}",
+            part("subject_id"),
+            part("predicate_id"),
+            part("object_id"),
+            match denied.count() {
+                0 => String::new(),
+                others => format!(", and {others} more of the set"),
+            }
+        );
+    }
     let as_the_tool = Behaviour::OntoportalTakesTheSetsDate.is_reproduced();
     let loses_sources = Behaviour::OntoportalLosesSharedSources.is_reproduced();
     let set = lifted(set, condense && loses_sources);
