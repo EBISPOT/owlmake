@@ -19,7 +19,7 @@ the version of a vocabulary. The releases are those of the ODK whose tool does i
 release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
 release before 1.5 has what 1.5 has.
 
-The list has 142 entries, 111 faults and 31 conventions.
+The list has 143 entries, 112 faults and 31 conventions.
 
 ## ROBOT
 
@@ -70,7 +70,7 @@ The list has 142 entries, 111 faults and 31 conventions.
 *fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
 
 - The tool: Shortens an address by its last part alone, so that a file has one name for two classes, or a name that reads back as another address.
-- owlmake: Writes a short name only where it reads back as the address, and any other address in full.
+- owlmake: Writes a short name only where it reads back as the address, and any other address in full. The header has an `idspace:` line for each other namespace the ontology has terms in, so that their names are short too.
 
 ### An exclamation mark in a text, in an OBO file
 
@@ -551,6 +551,13 @@ The list has 142 entries, 111 faults and 31 conventions.
 
 - The tool: Reads `rdfs:seeAlso` as `http://purl.obolibrary.org/obo/rdfs_seeAlso`, a property of its own, and `owl:Thing` as a class.
 - owlmake: Reads the property and the class these are.
+
+### The `idspace:` lines of an OBO file that `owltools` or `ontology-release-runner` reads
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Reads `EFO:1` as `http://purl.obolibrary.org/obo/EFO_1`, whatever the file says that `EFO` stands for.
+- owlmake: Reads it as the address the file says.
 
 ### What annotates a statement that individuals are different, in RDF/XML and Turtle of `owltools`
 

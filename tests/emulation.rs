@@ -253,7 +253,17 @@ fn differences(from: &Path, obo: &Path) -> Vec<String> {
     let again = obo.with_extension("back.ofn");
     assert!(om(&format!("convert -i {} -o {}", obo.display(), again.display()), obo.parent().unwrap()).status.success());
     let again = std::fs::read_to_string(again).unwrap().replace("http://purl.obolibrary.org/obo/", "");
-    let declared = |axiom: &str| axiom.starts_with("Declaration(") && again.lines().any(|line| line == axiom);
+    // The prefixes of the OBO file are those of the ontology written of it, which has an entity
+    // by its short name.
+    let prefixes = again.lines().filter_map(|line| line.strip_prefix("Prefix(")?.strip_suffix(">)")?.split_once(":=<"));
+    let prefixes: Vec<(&str, &str)> = prefixes.filter(|(prefix, _)| !prefix.is_empty()).collect();
+    let short = |axiom: &str, (prefix, namespace): &(&str, &str)| {
+        axiom.replace(&format!("(<{namespace}"), &format!("({prefix}:")).replace(">))", "))")
+    };
+    let declared = |axiom: &str| {
+        let names: Vec<String> = prefixes.iter().map(|prefix| short(axiom, prefix)).chain([axiom.to_string()]).collect();
+        axiom.starts_with("Declaration(") && again.lines().any(|line| names.iter().any(|name| name == line))
+    };
     let lost = lost.into_iter().filter(|axiom| !kept.contains(axiom) && !declared(axiom)).map(|axiom| format!("- {axiom}"));
     let added = added.into_iter().filter(|axiom| !kept.contains(axiom) && !of_the_reader(axiom)).map(|axiom| format!("+ {axiom}"));
     lost.chain(added).collect()

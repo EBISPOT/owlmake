@@ -1,13 +1,14 @@
 format-version: 1.2
-subsetdef: http://other.org/y#slim "a slim"
+subsetdef: y:slim "a slim"
 idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+idspace: y http://other.org/y# 
 ontology: x
 owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)\nPrefix(xml:=<http://www.w3.org/XML/1998/namespace>)\nPrefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\n\nOntology(\nDeclaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#inSubset>))\n\n\nAnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#inSubset> <http://purl.obolibrary.org/obo/X_2> \"slim\")\n)
 
 [Term]
 id: X:1
 name: x1
-subset: http://other.org/y#slim
+subset: y:slim
 
 [Term]
 id: X:2

@@ -141,3 +141,4 @@
 1.6 1.6.1 1.7|same-individuals.owl|owltools same-individuals.ofn -o same-individuals.owl
 1.6 1.6.1 1.7|same-individuals.ttl|owltools same-individuals.ofn -o -f ttl same-individuals.ttl
 1.6 1.6.1 1.7|simple/x-simple.obo|ontology-release-runner --allow-overwrite --no-reasoner --no-subsets --simple --outdir simple foreign-parents.ofn
+1.6 1.6.1 1.7|read-idspace.ofn|owltools read-idspace.obo -o -f ofn read-idspace.ofn
