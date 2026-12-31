@@ -10,7 +10,7 @@
 //! The nodes that hold the document together come first: those of [`FIRST`]'s
 //! types, then the ones no triple names, then what a cycle of triples leaves over.
 
-use crate::io::jena_ttl::{prefix_map_order, JNode, JenaGraph};
+use crate::io::jena_ttl::{prefix_map_order, About, JLiteral, JNode, JenaGraph};
 use crate::owlapi_hash::{is_ncname_char, is_ncname_start};
 use crate::sparql::jena_order::{java_string_hash, map_order, node_hash};
 use anyhow::{bail, Result};
@@ -65,19 +65,19 @@ type Id = (usize, usize);
 
 /// The graph as RDF/XML, with the query's prefixes.
 pub(crate) fn write(graph: &JenaGraph, prefixes: &[(String, String)]) -> Result<Vec<u8>> {
-    let mut nodes = Vec::new();
-    let mut triples = Vec::new();
-    for (subject, about) in graph.read_back() {
-        nodes.push(subject);
-        triples.push(about.into_iter().map(|(p, o)| (p.as_str(), o)).collect::<Vec<_>>());
+    let (nodes, triples): (Vec<u32>, Vec<Vec<About>>) = graph.read_back().unzip();
+    let mut named = vec![0; graph.len()];
+    for &(_, o) in triples.iter().flatten().filter(|(_, o)| !graph.node(*o).is_literal()) {
+        named[o as usize] += 1;
     }
-    let mut named: HashMap<&JNode, usize> = HashMap::new();
-    for (_, o) in triples.iter().flatten().filter(|(_, o)| is_resource(o)) {
-        *named.entry(o).or_default() += 1;
+    let mut place = vec![None; graph.len()];
+    for (i, &node) in nodes.iter().enumerate() {
+        place[node as usize] = Some(i);
     }
     let writer = Writer {
-        place: nodes.iter().enumerate().map(|(i, n)| (*n, i)).collect(),
-        namespaces: namespaces(&triples, prefixes),
+        graph,
+        place,
+        namespaces: namespaces(graph, &triples, prefixes),
         left: triples.iter().map(Vec::len).collect(),
         written: triples.iter().map(|t| vec![false; t.len()]).collect(),
         nodes,
@@ -94,17 +94,19 @@ pub(crate) fn write(graph: &JenaGraph, prefixes: &[(String, String)]) -> Result<
 }
 
 struct Writer<'g> {
-    nodes: Vec<&'g JNode>,
-    place: HashMap<&'g JNode, usize>,
-    triples: Vec<Vec<(&'g str, &'g JNode)>>,
+    graph: &'g JenaGraph,
+    /// The subjects, and where each node of the graph stands among them.
+    nodes: Vec<u32>,
+    place: Vec<Option<usize>>,
+    triples: Vec<Vec<About>>,
     written: Vec<Vec<bool>>,
     /// How many of a subject's triples are still to be written.
     left: Vec<usize>,
-    /// How many triples name a node, and one more once it is written on its own.
-    named: HashMap<&'g JNode, usize>,
+    /// How many triples name each node, and one more once it is written on its own.
+    named: Vec<usize>,
     /// The nodes whose elements are open.
-    open: HashSet<&'g JNode>,
-    labels: HashMap<&'g JNode, usize>,
+    open: HashSet<u32>,
+    labels: HashMap<u32, usize>,
     /// Whether a node of one of [`FIRST`]'s types is announced where it is named.
     announces: bool,
     /// Each namespace with its prefix, in the order they are declared.
@@ -135,13 +137,13 @@ impl<'g> Writer<'g> {
 
     /// Every node that is written on its own.
     fn subjects(&mut self) -> Result<()> {
-        let hashes: Vec<i32> = self.nodes.iter().map(|n| hash(n)).collect();
+        let hashes: Vec<i32> = self.nodes.iter().map(|&n| self.hash(n)).collect();
         let listed = map_order(&hashes);
         let mut first: [Vec<usize>; FIRST.len()] = Default::default();
         for &i in &listed {
             let Some((_, kind)) = self.kind(self.nodes[i]) else { continue };
             let Some(rank) = FIRST.iter().position(|t| *t == kind) else { continue };
-            if !(self.has_one_place(self.nodes[i]) && self.named.contains_key(self.nodes[i])) {
+            if !(self.has_one_place(self.nodes[i]) && self.is_named(i)) {
                 first[rank].push(i);
             }
         }
@@ -153,13 +155,14 @@ impl<'g> Writer<'g> {
         }
         self.announces = false;
         for &i in &listed {
-            if !self.named.contains_key(self.nodes[i]) {
+            if !self.is_named(i) {
                 self.on_its_own(i)?;
             }
         }
         let cyclic = self.cyclic();
         for &i in &cyclic {
-            if matches!(self.nodes[i], JNode::Iri(_)) && self.named.get(self.nodes[i]) > Some(&1) {
+            let node = self.nodes[i];
+            if !self.graph.node(node).is_blank() && self.named[node as usize] > 1 {
                 self.on_its_own(i)?;
             }
         }
@@ -178,41 +181,50 @@ impl<'g> Writer<'g> {
         if self.left[i] == 0 {
             return Ok(());
         }
-        *self.named.entry(self.nodes[i]).or_default() += 1;
+        self.named[self.nodes[i] as usize] += 1;
         self.node(self.nodes[i], true)
+    }
+
+    /// Whether a triple names the subject at `i`, or it is written on its own.
+    fn is_named(&self, i: usize) -> bool {
+        self.named[self.nodes[i] as usize] > 0
+    }
+
+    fn hash(&self, node: u32) -> i32 {
+        node_hash(&self.graph.node(node).name())
     }
 
     /// The subjects that the triples still to be written lead back to.
     fn cyclic(&self) -> Vec<usize> {
         let mut links: Vec<Vec<usize>> = vec![Vec::new(); self.nodes.len()];
-        let mut met: HashMap<&JNode, ()> = HashMap::new();
-        let mut in_order: Vec<&JNode> = Vec::new();
+        let mut met = vec![false; self.graph.len()];
+        let mut in_order: Vec<u32> = Vec::new();
         for (s, about) in self.triples.iter().enumerate() {
-            for (t, (_, o)) in about.iter().enumerate() {
-                if self.written[s][t] || !is_resource(o) {
+            for (t, &(_, o)) in about.iter().enumerate() {
+                if self.written[s][t] || self.graph.node(o).is_literal() {
                     continue;
                 }
                 for node in [self.nodes[s], o] {
-                    if met.insert(node, ()).is_none() {
+                    if !std::mem::replace(&mut met[node as usize], true) {
                         in_order.push(node);
                     }
                 }
-                links[s].extend(self.place.get(o));
+                links[s].extend(self.place[o as usize]);
             }
         }
         let on_cycle = on_a_cycle(&links);
-        let hashes: Vec<i32> = in_order.iter().map(|n| hash(n)).collect();
+        let hashes: Vec<i32> = in_order.iter().map(|&n| self.hash(n)).collect();
         let kept: Vec<usize> = map_order(&hashes)
             .into_iter()
-            .filter_map(|i| self.place.get(in_order[i]).copied())
+            .filter_map(|i| self.place[in_order[i] as usize])
             .filter(|&i| on_cycle[i])
             .collect();
-        let hashes: Vec<i32> = kept.iter().map(|&i| hash(self.nodes[i])).collect();
+        let hashes: Vec<i32> = kept.iter().map(|&i| self.hash(self.nodes[i])).collect();
         map_order(&hashes).into_iter().map(|i| kept[i]).collect()
     }
 
     /// A node's element, with everything that is still to be written of it.
-    fn node(&mut self, node: &'g JNode, on_its_own: bool) -> Result<()> {
+    fn node(&mut self, node: u32, on_its_own: bool) -> Result<()> {
         self.open.insert(node);
         let name = match self.kind(node) {
             Some((id, kind)) => {
@@ -223,7 +235,7 @@ impl<'g> Writer<'g> {
                     self.print(&format!("<{name}"));
                     self.identify(node)?;
                     self.print("/>");
-                    self.open.remove(node);
+                    self.open.remove(&node);
                     return Ok(());
                 }
                 name
@@ -252,16 +264,16 @@ impl<'g> Writer<'g> {
             self.line();
             self.print(&format!("</{name}>"));
         }
-        self.open.remove(node);
+        self.open.remove(&node);
         Ok(())
     }
 
     /// The triples of a node that number its members from one without a gap.
-    fn items(&self, node: &JNode) -> Vec<Id> {
-        let Some(&s) = self.place.get(node) else { return Vec::new() };
+    fn items(&self, node: u32) -> Vec<Id> {
+        let Some(s) = self.place[node as usize] else { return Vec::new() };
         let mut numbered: HashMap<usize, Id> = HashMap::new();
-        for (t, (p, _)) in self.triples[s].iter().enumerate() {
-            let number = p.strip_prefix(RDF).and_then(|n| n.strip_prefix('_'));
+        for (t, &(p, _)) in self.triples[s].iter().enumerate() {
+            let number = self.graph.predicate(p).strip_prefix(RDF).and_then(|n| n.strip_prefix('_'));
             let number = number.filter(|n| n.bytes().all(|b| b.is_ascii_digit())).and_then(|n| n.parse().ok());
             if let Some(number) = number.filter(|_| !self.written[s][t]) {
                 numbered.insert(number, (s, t));
@@ -270,11 +282,11 @@ impl<'g> Writer<'g> {
         (1..).map_while(|number| numbered.get(&number).copied()).collect()
     }
 
-    fn properties(&mut self, node: &'g JNode) -> Result<()> {
-        let Some(&s) = self.place.get(node) else { return Ok(()) };
+    fn properties(&mut self, node: u32) -> Result<()> {
+        let Some(s) = self.place[node as usize] else { return Ok(()) };
         for t in 0..self.triples[s].len() {
             if !self.written[s][t] {
-                let name = self.name(self.triples[s][t].0)?;
+                let name = self.name(self.graph.predicate(self.triples[s][t].0))?;
                 self.property(&name, (s, t))?;
             }
         }
@@ -284,7 +296,8 @@ impl<'g> Writer<'g> {
     /// The property element of a triple.
     fn property(&mut self, name: &str, id: Id) -> Result<()> {
         let object = self.triples[id.0][id.1].1;
-        if let JNode::Lit { lex, lang, dt } = object {
+        if let JNode::Lit(literal) = self.graph.node(object) {
+            let JLiteral { lex, lang, dt } = &**literal;
             self.done(id);
             self.line();
             self.print(&format!("<{name}"));
@@ -314,11 +327,11 @@ impl<'g> Writer<'g> {
             return Ok(());
         }
         let nothing_left = self.unwritten(object) == 0;
-        if (nothing_left || self.open.contains(object)) && !(nothing_left && self.has_one_place(object)) {
+        if (nothing_left || self.open.contains(&object)) && !(nothing_left && self.has_one_place(object)) {
             self.done(id);
             self.line();
             self.print(&format!("<{name}"));
-            match object {
+            match self.graph.node(object) {
                 JNode::Iri(iri) => {
                     let resource = self.rdf_attribute("resource");
                     self.print(&format!(" {resource}={}", attribute(iri)?));
@@ -365,23 +378,23 @@ impl<'g> Writer<'g> {
     /// The `rdf:first` and `rdf:rest` triples of each cell of the list that starts
     /// at `head`, where each cell is a blank node one triple names, holds those two
     /// triples alone, and has a node for its member.
-    fn list(&self, head: &'g JNode) -> Option<Vec<(Id, Id)>> {
+    fn list(&self, head: u32) -> Option<Vec<(Id, Id)>> {
         let mut cells = Vec::new();
-        let mut met: HashSet<&JNode> = HashSet::new();
+        let mut met: HashSet<u32> = HashSet::new();
         let mut next = head;
-        while !matches!(next, JNode::Iri(iri) if iri == RDF_NIL) {
+        while !matches!(self.graph.node(next), JNode::Iri(iri) if **iri == *RDF_NIL) {
             if !self.has_one_place(next) || !met.insert(next) {
                 return None;
             }
-            let s = *self.place.get(next)?;
+            let s = self.place[next as usize]?;
             let (mut first, mut rest) = (None, None);
-            for (t, (p, o)) in self.triples[s].iter().enumerate() {
-                let slot = match *p {
+            for (t, &(p, o)) in self.triples[s].iter().enumerate() {
+                let slot = match self.graph.predicate(p) {
                     RDF_FIRST => &mut first,
                     RDF_REST => &mut rest,
                     _ => return None,
                 };
-                if self.written[s][t] || !is_resource(o) || slot.replace((s, t)).is_some() {
+                if self.written[s][t] || self.graph.node(o).is_literal() || slot.replace((s, t)).is_some() {
                     return None;
                 }
             }
@@ -393,11 +406,11 @@ impl<'g> Writer<'g> {
 
     /// The `rdf:about` or `rdf:nodeID` a node's element has. A blank node that is
     /// written where the one triple that names it stands has neither.
-    fn identify(&mut self, node: &'g JNode) -> Result<()> {
+    fn identify(&mut self, node: u32) -> Result<()> {
         if self.has_one_place(node) {
             return Ok(());
         }
-        let written = match node {
+        let written = match self.graph.node(node) {
             JNode::Iri(iri) => format!(" {}={}", self.rdf_attribute("about"), attribute(iri)?),
             _ => {
                 let next = self.labels.len();
@@ -410,23 +423,23 @@ impl<'g> Writer<'g> {
     }
 
     /// Whether a node is a blank node that no triple names from elsewhere.
-    fn has_one_place(&self, node: &JNode) -> bool {
-        matches!(node, JNode::Bnode(_)) && self.named.get(node).is_none_or(|n| *n <= 1)
+    fn has_one_place(&self, node: u32) -> bool {
+        self.graph.node(node).is_blank() && self.named[node as usize] <= 1
     }
 
     /// The type a node's element is named by: that of its first `rdf:type` triple,
     /// where it is an IRI with a local name.
-    fn kind(&self, node: &JNode) -> Option<(Id, &'g str)> {
-        let s = *self.place.get(node)?;
-        let t = self.triples[s].iter().position(|(p, _)| *p == RDF_TYPE)?;
-        match self.triples[s][t].1 {
+    fn kind(&self, node: u32) -> Option<(Id, &'g str)> {
+        let s = self.place[node as usize]?;
+        let t = self.triples[s].iter().position(|(p, _)| self.graph.predicate(*p) == RDF_TYPE)?;
+        match self.graph.node(self.triples[s][t].1) {
             JNode::Iri(iri) if !matches!(split(iri), 0) && split(iri) < iri.len() => Some(((s, t), iri)),
             _ => None,
         }
     }
 
-    fn unwritten(&self, node: &JNode) -> usize {
-        self.place.get(node).map_or(0, |&s| self.left[s])
+    fn unwritten(&self, node: u32) -> usize {
+        self.place[node as usize].map_or(0, |s| self.left[s])
     }
 
     fn done(&mut self, (s, t): Id) {
@@ -503,21 +516,10 @@ impl<'g> Writer<'g> {
     }
 }
 
-fn is_resource(node: &JNode) -> bool {
-    !matches!(node, JNode::Lit { .. })
-}
-
-fn hash(node: &JNode) -> i32 {
-    match node {
-        JNode::Iri(name) | JNode::Bnode(name) => node_hash(name),
-        JNode::Lit { .. } => unreachable!("a literal is not a node of its own"),
-    }
-}
-
 /// The namespaces a document declares, each with its prefix: the query's, RDF's,
 /// and those of the graph's properties and types. A namespace with no prefix of
 /// its own is `j.0`, `j.1`, ….
-fn namespaces(triples: &[Vec<(&str, &JNode)>], prefixes: &[(String, String)]) -> Vec<(String, String)> {
+fn namespaces(graph: &JenaGraph, triples: &[Vec<About>], prefixes: &[(String, String)]) -> Vec<(String, String)> {
     let mut known: Vec<(String, String)> = USUAL.map(|(p, n)| (p.to_string(), n.to_string())).to_vec();
     let mut needed: Vec<String> = Vec::new();
     let mut need = |namespace: &str| {
@@ -533,7 +535,7 @@ fn namespaces(triples: &[Vec<(&str, &JNode)>], prefixes: &[(String, String)]) ->
         }
     }
     need(RDF);
-    let mut met: HashSet<&str> = HashSet::new();
+    let mut met: HashSet<u32> = HashSet::new();
     let mut names = |iri: &'_ str, met: &mut HashSet<String>| {
         let namespace = &iri[..split(iri)];
         if met.insert(namespace.to_string()) {
@@ -541,13 +543,15 @@ fn namespaces(triples: &[Vec<(&str, &JNode)>], prefixes: &[(String, String)]) ->
         }
     };
     let mut seen = HashSet::new();
-    for (p, _) in triples.iter().flatten() {
+    for &(p, _) in triples.iter().flatten() {
         if met.insert(p) {
-            names(p, &mut seen);
+            names(graph.predicate(p), &mut seen);
         }
     }
-    for (p, o) in triples.iter().flatten() {
-        if let (&RDF_TYPE, JNode::Iri(kind)) = (p, *o) {
+    let mut kinds: HashSet<u32> = HashSet::new();
+    for &(p, o) in triples.iter().flatten() {
+        if let (RDF_TYPE, JNode::Iri(kind), true) = (graph.predicate(p), graph.node(o), !kinds.contains(&o)) {
+            kinds.insert(o);
             names(kind, &mut seen);
         }
     }

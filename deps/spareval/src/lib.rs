@@ -10,6 +10,7 @@ mod eval;
 mod expression;
 mod model;
 mod moment;
+mod java_11;
 mod number;
 mod service;
 mod update;
@@ -24,8 +25,8 @@ use crate::eval::{EvalNodeWithStats, SimpleEvaluator, Timer};
 use crate::expression::{
     CustomFunctionRegistry, ExpressionEvaluatorContext, build_expression_evaluator,
 };
-pub use crate::expression::there_is_no;
-pub use crate::number::{Decimal, Integer, double_to_string, float_to_string, plain_number};
+pub use crate::expression::{is_kind_of_string, there_is_no};
+pub use crate::number::{Decimal, Integer, double_to_string, float_to_string, plain_number, print_as_java_11};
 pub use crate::model::{QueryResults, QuerySolution, QuerySolutionIter, QueryTripleIter};
 use crate::service::ServiceHandlerRegistry;
 pub use crate::service::{DefaultServiceHandler, ServiceHandler};

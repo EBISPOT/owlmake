@@ -1100,25 +1100,40 @@ pub fn resolve(base: &Iri<String>, text: &str) -> Iri<String> {
     let authority = after.strip_prefix("//").map_or(0, |host| 2 + host.find(['/', '?', '#']).unwrap_or(host.len()));
     let path = colon + 1 + authority;
     let end = text[path..].find(['?', '#']).map_or(text.len(), |at| path + at);
-    if !text[path..end].starts_with('/') {
+    // One that has none but at its beginning, or begins above itself, is as it is written.
+    let is_dots = |segment: &str| matches!(segment, "." | "..");
+    if text[path..].starts_with("../") || !text[path..end].split('/').skip(1).any(is_dots) {
         return Iri::parse_unchecked(text.to_owned());
     }
-    let mut segments: Vec<&str> = Vec::new();
-    let mut parts = text[path + 1..end].split('/').peekable();
-    while let Some(part) = parts.next() {
-        match part {
-            "." | ".." => {
-                if part == ".." {
-                    segments.pop();
-                }
-                if parts.peek().is_none() {
-                    segments.push("");
-                }
-            }
-            part => segments.push(part),
+    let without = without_dot_segments(&text[path..end]);
+    Iri::parse_unchecked(format!("{}{without}{}", &text[..path], &text[end..]))
+}
+
+/// owlmake: a path with its dot segments taken out, as RFC 3986 (5.2.4) does it. What stands
+/// ahead of a `..` goes with it, and the `/` behind it stays: `b/../c` is `/c`.
+fn without_dot_segments(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    let mut left = path;
+    while !left.is_empty() {
+        let up = left.starts_with("/../") || left == "/..";
+        left = if let Some(after) = left.strip_prefix("../").or_else(|| left.strip_prefix("./")) {
+            after
+        } else if matches!(left, "." | "..") {
+            ""
+        } else if matches!(left, "/." | "/..") {
+            "/"
+        } else if left.starts_with("/./") || up {
+            &left[if up { 3 } else { 2 }..]
+        } else {
+            let end = left.char_indices().skip(1).find(|(_, c)| *c == '/').map_or(left.len(), |(at, _)| at);
+            out.push_str(&left[..end]);
+            &left[end..]
+        };
+        if up {
+            out.truncate(out.rfind('/').unwrap_or(0));
         }
     }
-    Iri::parse_unchecked(format!("{}/{}{}", &text[..path], segments.join("/"), &text[end..]))
+    out
 }
 
 fn unescape_iriref(mut input: &str) -> Result<String, &'static str> {

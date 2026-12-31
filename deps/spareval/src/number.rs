@@ -4,6 +4,8 @@
 use crate::eval::Rules;
 use std::cmp::Ordering;
 use std::str::FromStr;
+use std::sync::atomic::{self, AtomicBool};
+use crate::java_11;
 
 use num_bigint::{BigInt, Sign};
 use oxrdf::vocab::xsd;
@@ -402,21 +404,40 @@ impl From<&Decimal> for Float {
     }
 }
 
+/// Whether numbers are printed as [`java_11`] says.
+static AS_JAVA_11: AtomicBool = AtomicBool::new(false);
+
+/// Have this process print numbers of floating point as Java 11 does, or as Java does from
+/// release 19 on.
+pub fn print_as_java_11(as_java_11: bool) {
+    AS_JAVA_11.store(as_java_11, atomic::Ordering::Relaxed);
+}
+
+fn is_as_java_11() -> bool {
+    AS_JAVA_11.load(atomic::Ordering::Relaxed)
+}
+
 /// `v` printed as `Float.toString` prints it.
 pub fn float_to_string(v: f32) -> String {
     let a = v.abs();
-    let digits = shortest(&format!("{a:e}"), &format!("{a:.1e}"), || format!("{a:.160e}"), |s| {
-        s.parse::<f32>().ok() == Some(a)
-    });
+    let digits = match is_as_java_11() && a.is_finite() && a > 0.0 {
+        true => java_11::float(a),
+        false => shortest(&format!("{a:e}"), &format!("{a:.1e}"), || format!("{a:.160e}"), |s| {
+            s.parse::<f32>().ok() == Some(a)
+        }),
+    };
     java_decimal(v.is_nan(), v.is_infinite(), v.is_sign_negative(), v == 0.0, &digits)
 }
 
 /// `v` printed as `Double.toString` prints it.
 pub fn double_to_string(v: f64) -> String {
     let a = v.abs();
-    let digits = shortest(&format!("{a:e}"), &format!("{a:.1e}"), || format!("{a:.800e}"), |s| {
-        s.parse::<f64>().ok() == Some(a)
-    });
+    let digits = match is_as_java_11() && a.is_finite() && a > 0.0 {
+        true => java_11::double(a),
+        false => shortest(&format!("{a:e}"), &format!("{a:.1e}"), || format!("{a:.800e}"), |s| {
+            s.parse::<f64>().ok() == Some(a)
+        }),
+    };
     java_decimal(v.is_nan(), v.is_infinite(), v.is_sign_negative(), v == 0.0, &digits)
 }
 
@@ -622,6 +643,12 @@ fn is_written_as(text: &str, datatype: NamedNodeRef<'_>) -> bool {
     }
 }
 
+/// The text of a number, a date or a boolean without the blanks that may stand around it, which
+/// XML Schema leaves out of the value.
+pub fn without_blanks(text: &str) -> &str {
+    text.trim_matches([' ', '\t', '\n', '\r'])
+}
+
 /// `term` as a value of `datatype` ([`is_cast`]), `None` where it is none.
 ///
 /// Text and a number of another datatype keep their spelling (`07`), but that a
@@ -636,7 +663,7 @@ pub fn cast(term: &Term, datatype: NamedNodeRef<'_>, rules: Rules) -> Option<Lit
     };
     let (text, from) = (literal.value(), literal.datatype());
     if from == datatype {
-        return is_written_as(text, datatype).then(|| literal.clone());
+        return is_written_as(without_blanks(text), datatype).then(|| literal.clone());
     }
     let as_written = |text: &str| {
         is_written_as(text, datatype).then(|| match datatype {

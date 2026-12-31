@@ -19,7 +19,7 @@ the version of a vocabulary. The releases are those of the ODK whose tool does i
 release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
 release before 1.5 has what 1.5 has.
 
-The list has 124 entries, 93 faults and 31 conventions.
+The list has 126 entries, 94 faults and 32 conventions.
 
 ## ROBOT
 
@@ -302,6 +302,13 @@ The list has 124 entries, 93 faults and 31 conventions.
 
 - The tool: Writes the text as the tag, `"a"@x y`, which no reader of the answer takes.
 - owlmake: Gives nothing.
+
+### A solution found twice before a `SELECT DISTINCT` subquery
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Gives it once: with a class `:a` that has `:k "x"`, `?s a owl:Class { ?s :k ?k } UNION { ?s :k ?k } { SELECT DISTINCT ?n { ?m :n ?n } }` has one row for each `?n`.
+- owlmake: Gives it twice, as SPARQL does: the subquery drops repeats of its own rows alone.
 
 ### Values a query of ROBOT gets wrong
 
@@ -914,3 +921,12 @@ The list has 124 entries, 93 faults and 31 conventions.
 
 - The tool: Keeps it where the run did not make it.
 - owlmake: Removes it where the run came to it behind another file on the way.
+
+## Java
+
+### Numbers with a point that a tool in Java works out
+
+*convention; ODK 1.6, 1.6.1*
+
+- The tool: Prints a digit more than the number needs now and then, as Java 11 does: `9.2233720368547748E18`.
+- owlmake: Prints the fewest digits that read back as the number, as Java does from release 19 on: `9.223372036854775E18`.

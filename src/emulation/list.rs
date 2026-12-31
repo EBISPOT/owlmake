@@ -179,6 +179,9 @@ behaviours! {
     QueryTakesAnyLanguage("`STRLANG()` with a text that is no language tag, in a query"): Fault(Invalid), Robot, EVERY;
         "Writes the text as the tag, `\"a\"@x y`, which no reader of the answer takes.";
         "Gives nothing.";
+    QueryDistinctDropsWhatStandsBefore("A solution found twice before a `SELECT DISTINCT` subquery"): Fault(Loses), Robot, EVERY;
+        "Gives it once: with a class `:a` that has `:k \"x\"`, `?s a owl:Class { ?s :k ?k } UNION { ?s :k ?k } { SELECT DISTINCT ?n { ?m :n ?n } }` has one row for each `?n`.";
+        "Gives it twice, as SPARQL does: the subquery drops repeats of its own rows alone.";
     QueryComputesOtherValues("Values a query of ROBOT gets wrong"): Fault(Changes), Robot, EVERY;
         "`ROUND()` gives 9.2E18 for infinity and for any greater number, and 0 for `NaN`; `YEAR()` gives 44 for the year -44; `xsd:long(true)` is an `xsd:integer`; `SUBSTR(\"abc\", 0)` leaves the last character out.";
         "Gives the number rounded, the year with its sign, a value of the datatype that is asked for, and the text to its end.";
@@ -426,6 +429,9 @@ behaviours! {
     ArqReadsCommentsInAPattern("A `#` under the flag `x` in `arq`"): Fault(Changes), Arq, &[V1_7];
         "Takes a `#` in the pattern, and all that follows it, for a comment, and a blank between `[` and `]` for nothing.";
         "Looks for the `#`, and for the blank.";
+    DigitsOfJava11("Numbers with a point that a tool in Java works out"): Convention, Java, UP_TO_1_6_1;
+        "Prints a digit more than the number needs now and then, as Java 11 does: `9.2233720368547748E18`.";
+        "Prints the fewest digits that read back as the number, as Java does from release 19 on: `9.223372036854775E18`.";
     TsvalidWritesToStdout("Where `tsvalid` writes what it finds"): Convention, Tsvalid, BEFORE_1_6;
         "Writes it to standard output.";
         "Writes it to standard error.";

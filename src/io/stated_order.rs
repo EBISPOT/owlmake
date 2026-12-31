@@ -55,6 +55,11 @@ pub(crate) struct Annotations {
     of_sets: HashMap<u64, Vec<u64>>,
 }
 
+/// An axiom that is read, as the ontology that takes it holds it.
+fn as_taken(ac: Axiom) -> Axiom {
+    crate::strings::one_of_each(crate::strings::taken(ac))
+}
+
 impl Annotations {
     /// That of `lists`, each the text of the annotations of one thing, as the document
     /// states them. A parse gives a thing the set of its annotations, so `read` is given
@@ -75,12 +80,12 @@ impl Annotations {
         let mut stated: HashMap<u64, (Vec<Vec<u64>>, Vec<u64>)> = HashMap::new();
         for list in lists {
             let list: Vec<_> =
-                read.by_ref().take(list.len()).flat_map(|ac| crate::strings::one_of_each(ac).ann).collect();
+                read.by_ref().take(list.len()).flat_map(|ac| as_taken(ac).ann).collect();
             if let Some((set, members)) = stated_set(&list) {
                 stated.entry(set).or_default().0.push(members);
             }
         }
-        for ac in axioms().into_iter().flatten().map(crate::strings::one_of_each) {
+        for ac in axioms().into_iter().flatten().map(as_taken) {
             for set in twin_sets(&ac) {
                 if let Some((_, axioms)) = stated.get_mut(&hashed(set)) {
                     axioms.push(entry(&ac));

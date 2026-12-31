@@ -5,18 +5,18 @@
 # no value of what they take, which is where the tools differ.
 #
 #   scripts/gen_query_functions_fixture.sh                            # robot.txt and arq.txt, ODK 1.7's
-#   ODK_FIXTURE_VERSION=1.6.1 scripts/gen_query_functions_fixture.sh  # arq-odk-1.6.txt
+#   ODK_FIXTURE_VERSION=1.6.1 scripts/gen_query_functions_fixture.sh  # those of the same names and -odk-1.6
 #
 # Needs docker, for the tools of the ODK image: ROBOT 1.9.11 and Jena 6.2.0 in ODK 1.7, Jena
-# 4.9.0 in ODK 1.6.1, whose ROBOT has the Jena of the later one. tests/cli.rs holds `om query` to
-# robot.txt and `om arq` to the others.
+# 4.9.0 in ODK 1.6.1, whose ROBOT has the Jena of the later one and prints a number as Java 11
+# does. tests/cli.rs holds `om query` to the files of ROBOT and `om arq` to the others.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
 version="${ODK_FIXTURE_VERSION:-1.7}"
 case "$version" in
   1.7) recorded="robot:robot.txt arq:arq.txt" ;;
-  1.6.1) recorded="arq:arq-odk-1.6.txt" ;;
+  1.6.1) recorded="robot:robot-odk-1.6.txt arq:arq-odk-1.6.txt" ;;
   *) echo "no answers are recorded for ODK $version" >&2; exit 1 ;;
 esac
 image="${ODK_IMAGE:-obolibrary/odkfull:v$version}"

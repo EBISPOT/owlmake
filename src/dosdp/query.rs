@@ -426,8 +426,8 @@ pub(super) struct Table {
 }
 
 impl Table {
-    pub(super) fn from_solutions(columns: Vec<String>, rows: Vec<Vec<Option<oxigraph::model::Term>>>) -> Table {
-        let cell = |t: &Option<oxigraph::model::Term>| match t {
+    pub(super) fn from_solutions(solutions: &crate::sparql::Solutions) -> Table {
+        let cell = |t: Option<&oxigraph::model::Term>| match t {
             None => String::new(),
             Some(oxigraph::model::Term::NamedNode(n)) => n.as_str().to_string(),
             Some(oxigraph::model::Term::BlankNode(b)) => b.as_str().to_string(),
@@ -445,7 +445,8 @@ impl Table {
             #[allow(unreachable_patterns)]
             Some(other) => other.to_string(),
         };
-        Table { columns, rows: rows.iter().map(|r| r.iter().map(cell).collect()).collect() }
+        let rows = solutions.rows().map(|row| row.iter().map(|&number| cell(solutions.terms.get(number))).collect());
+        Table { columns: solutions.columns.clone(), rows: rows.collect() }
     }
 
     /// The table written in `format`, header first, each line ending CRLF. A

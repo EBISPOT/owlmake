@@ -32,3 +32,14 @@ SELECT DISTINCT * { ?s a owl:Class OPTIONAL { ?s :n ?n } { SELECT REDUCED ?n { ?
 SELECT * { ?s a owl:Class { SELECT REDUCED ?n { ?m :n ?n } } VALUES ?j { "x" "y" } }
 SELECT * { ?s a owl:Class OPTIONAL { ?s rdfs:subClassOf ?u } { SELECT REDUCED ?u { ?m rdfs:subClassOf ?u } } MINUS { ?s :k "x" } }
 SELECT * { ?s a owl:Class OPTIONAL { ?s rdfs:subClassOf ?u } { SELECT REDUCED ?u { ?m rdfs:subClassOf ?u } } { SELECT ?u (COUNT(?q) AS ?c) { ?q rdfs:subClassOf ?u } GROUP BY ?u } }
+SELECT * { ?s a owl:Class OPTIONAL { ?s :n ?n } OPTIONAL { { SELECT REDUCED ?n { ?m :n ?n } } } }
+SELECT * { ?s a owl:Class OPTIONAL { ?s rdfs:label ?l } OPTIONAL { { SELECT DISTINCT ?l { ?m rdfs:label ?l } } } }
+SELECT * { ?s a owl:Class OPTIONAL { ?s :k ?k } OPTIONAL { { SELECT ?k { ?m :k ?k } } } }
+SELECT * { ?s a owl:Class OPTIONAL { ?s rdfs:subClassOf ?u } { SELECT DISTINCT ?n { ?m :n ?n } } { SELECT ?u (COUNT(?q) AS ?c) { ?q rdfs:subClassOf ?u } GROUP BY ?u } }
+SELECT * { ?s a owl:Class OPTIONAL { ?s rdfs:subClassOf+ ?u } { SELECT DISTINCT ?k { ?m :k ?k } } { SELECT ?u (COUNT(?q) AS ?c) { ?q rdfs:subClassOf ?u } GROUP BY ?u } }
+SELECT * { ?s a owl:Class OPTIONAL { ?s :n ?n } { SELECT DISTINCT ?k { ?m :k ?k } } { SELECT ?n (COUNT(?q) AS ?c) { ?q :n ?n } GROUP BY ?n } }
+SELECT * { ?s a owl:Class OPTIONAL { ?s rdfs:label ?l . ?s :k ?k } OPTIONAL { ?w rdfs:label ?l } ?x ?p ?l }
+SELECT * { ?s a owl:Class OPTIONAL { ?s :n ?n } OPTIONAL { ?s rdfs:label ?n } ?x rdfs:label ?n }
+SELECT * { ?s a owl:Class OPTIONAL { ?s :n ?n } OPTIONAL { { { ?s :n ?n } UNION { ?s rdfs:label ?l } } ?s :n ?n } }
+SELECT * { ?s a owl:Class OPTIONAL { ?s :n ?l } OPTIONAL { { { ?s rdfs:label ?l } UNION { ?s :k ?k } } ?s rdfs:label ?l } }
+SELECT * { ?s a owl:Class OPTIONAL { ?s :k ?k } OPTIONAL { { { ?s rdfs:subClassOf+ ?u } UNION { ?s rdfs:label ?l . ?s :k ?k } } ?s rdfs:subClassOf+ ?u } }
