@@ -33,6 +33,10 @@ use crate::model::{default_prefixes, Model};
 use crate::io::natural_order::NaturalOrder;
 use crate::owlapi_hash::axiom_annotations_hash;
 
+mod unsaid;
+
+use unsaid::Unsaid;
+
 const OBO_BASE: &str = "http://purl.obolibrary.org/obo/";
 const OIO: &str = "http://www.geneontology.org/formats/oboInOwl#";
 const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
@@ -290,8 +294,18 @@ fn expanded_shorthand_id(id: &str) -> Option<String> {
 /// [`expand_curie`] says.
 fn property_iri(id: &str) -> String {
     let equivalent =
-        document(|d| d.typedef_xrefs.get(id)?.iter().find(|x| *x == "RO" || x.starts_with("RO:")).cloned());
+        document(|d| d.typedef_xrefs.get(id)?.iter().find(|x| names_relation_of_ro(x)).cloned());
     expand_curie(equivalent.as_deref().unwrap_or(id))
+}
+
+/// Whether an `xref:` of a `[Typedef]` with this id says which relation it is.
+fn names_relation_of_ro(xref: &str) -> bool {
+    xref == "RO" || xref.starts_with("RO:")
+}
+
+/// Whether an id of the document is read as the address `iri`, whatever clause it is in.
+fn reads_as(id: &str, iri: &str) -> bool {
+    !id.contains(' ') && !id.is_empty() && expand_curie(id) == iri && property_iri(id) == iri
 }
 
 /// The IRI an `owl:`, `rdf:`, `rdfs:` or `xsd:` id names when its local name is a
@@ -1201,7 +1215,10 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
                 qualifier_anns(&b, s),
             );
             if let Some((name, after)) = parse_quoted(rest.trim_start_matches(' ')) {
-                assert_ann(&b, &mut ont, &iri, tag_prop(descr_prop), &name);
+                // One that is empty describes nothing.
+                if !name.is_empty() || Behaviour::OboAxiomsAreAxiomsAlone.is_reproduced() {
+                    assert_ann(&b, &mut ont, &iri, tag_prop(descr_prop), &name);
+                }
                 // A synonym type's scope is the synonym property its
                 // synonyms take.
                 let scope = after.split_whitespace().next().filter(|s| !s.starts_with('{'));
@@ -1296,17 +1313,25 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
     // OBO has no tag for (ClassAssertion, DifferentIndividuals,
     // IrreflexiveObjectProperty, extra DisjointClasses/SubClassOf, re-declarations,
     // …). Its value, an unquoted string with its escapes resolved, is one
-    // functional-syntax `Ontology(…)` document; every axiom in it joins the model,
-    // its own name and annotations do not, and a value that does not parse fails
-    // the read.
+    // functional-syntax `Ontology(…)` document; every axiom in it joins the model
+    // and so do its annotations, its own name does not, and a value that does not
+    // parse fails the read. What it states of a clause's subject in full stands for
+    // what the clause says of it ([`unsaid::replace_with_whole`]).
+    let whole = !Behaviour::OboAxiomsAreAxiomsAlone.is_reproduced();
+    let mut stated: Vec<horned_owl::model::AnnotatedComponent<RcStr>> = Vec::new();
     for oa in header.all("owl-axioms") {
         let oa = super::remint_anon_labels(oa);
         let (mut parsed, ..) = super::ofn_read::read("", &oa)
             .context("the owl-axioms header clause is not an ontology in functional syntax")?;
         super::bare_labels(&mut parsed);
         for ac in parsed {
-            if matches!(ac.component, Component::OntologyID(_) | Component::OntologyAnnotation(_)) {
-                continue;
+            match ac.component {
+                Component::OntologyID(_) => continue,
+                Component::OntologyAnnotation(_) if !whole => continue,
+                _ => {}
+            }
+            if whole {
+                stated.push(ac.clone());
             }
             ont.insert(ac);
         }
@@ -1324,6 +1349,7 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
         }
     }
 
+    unsaid::replace_with_whole(&mut ont, &stated);
     under_view_relation(&b, &mut ont);
     if let Some(e) = document(|d| d.error.take()) {
         anyhow::bail!("could not read the OBO document: {e}");
@@ -3129,6 +3155,14 @@ struct Ctx {
     /// The natural order of the document's objects, in which the axioms the
     /// writer hashes store their sets.
     order: NaturalOrder,
+    /// The classes a relation is restricted to in a clause, which declares them.
+    fillers: std::cell::RefCell<HashSet<String>>,
+    /// Whether an id is written only where a reader of the document takes it for the
+    /// address it stands for ([`Ctx::read_back`]).
+    reads_back: bool,
+    /// The relations with an `xref:` that makes a reader take the `[Typedef]` for another
+    /// relation, one of RO, whatever its id.
+    renamed_by_xref: HashSet<String>,
 }
 
 /// The OBO identifier of an entity, as the writer spells it: a CURIE in the
@@ -3321,7 +3355,102 @@ impl Ctx {
             used: std::cell::RefCell::new(BTreeSet::new()),
             owlapi_456: model.owlapi_456,
             order: model.natural_order(),
+            fillers: Default::default(),
+            reads_back: false,
+            renamed_by_xref: HashSet::new(),
         }
+    }
+
+    /// Have every id be one a reader of the document takes for its address, and make
+    /// [`DOCUMENT`] say what the reader goes by: the document's prefixes, its name, and the
+    /// `xref:`s of the relations whose ids are shorthands. A shorthand no `xref:` explains is
+    /// no id.
+    fn read_back(&mut self, model: &Model) {
+        self.reads_back = true;
+        let ontology = model.ont.iter().find_map(|ac| match &ac.component {
+            Component::OntologyID(id) => id.iri.as_ref().map(|iri| ontology_name(iri)),
+            _ => None,
+        });
+        let relations: HashSet<&str> = model
+            .ont
+            .iter()
+            .filter_map(|ac| match &ac.component {
+                Component::DeclareObjectProperty(p) => Some(p.0 .0.as_ref()),
+                Component::DeclareAnnotationProperty(p) if self.metadata_tags.contains(p.0 .0.as_ref()) => {
+                    Some(p.0 .0.as_ref())
+                }
+                _ => None,
+            })
+            .collect();
+        let xref = format!("{OIO}hasDbXref");
+        let mut xrefs: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        for ac in model.ont.iter() {
+            let Component::AnnotationAssertion(aa) = &ac.component else { continue };
+            let (AnnotationSubject::IRI(subject), AnnotationValue::Literal(value)) = (&aa.subject, &aa.ann.av) else {
+                continue;
+            };
+            if aa.ann.ap.0.as_ref() == xref && relations.contains(subject.as_ref()) {
+                xrefs.entry(subject.as_ref()).or_default().push(value.literal().clone());
+            }
+        }
+        document(|d| {
+            d.id_spaces = self.idspaces.iter().cloned().collect();
+            d.default_id_space = format!("{OBO_BASE}{}#", ontology.unwrap_or_default());
+        });
+        let ids = |mut xrefs: Vec<String>| -> Vec<String> {
+            xrefs.sort_by_cached_key(|xref| (fold(xref), xref.clone()));
+            xrefs.iter().filter_map(|xref| Some(xref.split_whitespace().next()?.to_string())).collect()
+        };
+        // The first relation of a shorthand has it.
+        let mut shorthands: Vec<(String, String)> = std::mem::take(&mut self.shorthands).into_iter().collect();
+        shorthands.sort();
+        for (iri, shorthand) in shorthands {
+            if document(|d| d.typedef_xrefs.contains_key(&shorthand)) {
+                continue;
+            }
+            let of_it = ids(xrefs.get(iri.as_str()).cloned().unwrap_or_default());
+            document(|d| d.typedef_xrefs.insert(shorthand.clone(), of_it));
+            if reads_as(&shorthand, &iri) {
+                xrefs.remove(iri.as_str());
+                self.shorthands.insert(iri, shorthand);
+            } else {
+                document(|d| d.typedef_xrefs.remove(&shorthand));
+            }
+        }
+        for (iri, xrefs) in xrefs {
+            let mut of_it = ids(xrefs);
+            document(|d| d.typedef_xrefs.insert(iri.to_string(), of_it.clone()));
+            if !reads_as(iri, iri) {
+                self.renamed_by_xref.insert(iri.to_string());
+                of_it.retain(|xref| !names_relation_of_ro(xref));
+            }
+            let id = self.short_id(iri);
+            document(|d| {
+                d.typedef_xrefs.insert(iri.to_string(), of_it.clone());
+                d.typedef_xrefs.entry(id).or_insert(of_it);
+            });
+        }
+    }
+
+    /// The id of an address: the short one, in a document whose ids read back only where it
+    /// does ([`Ctx::read_back`]). Any other address stands in full, but for a term of the
+    /// OWL, RDF, RDFS and XML Schema vocabularies.
+    fn id(&self, iri: &str) -> String {
+        let short = self.short_id(iri);
+        if !self.reads_back || reads_as(&short, iri) {
+            return short;
+        }
+        for (prefix, ns) in [
+            ("rdfs", "http://www.w3.org/2000/01/rdf-schema#"),
+            ("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#"),
+            ("xsd", "http://www.w3.org/2001/XMLSchema#"),
+        ] {
+            let term = iri.strip_prefix(ns).map(|local| format!("{prefix}:{local}"));
+            if let Some(id) = term.filter(|id| reads_as(id, iri)) {
+                return id;
+            }
+        }
+        if reads_as(iri, iri) { iri.to_string() } else { short }
     }
 
     /// The OBO id for an IRI: a declared idspace prefix first, then OBO 1.4 table
@@ -3334,7 +3463,7 @@ impl Ctx {
     /// `seeAlso UBPROP:0000113` and `replaced_by: RO:0002131`, though the first is a
     /// property with the shorthand `dental_formula` and the second one with `overlaps`.
     /// An object or annotation property has the id [`Ctx::property_id`] gives it.
-    fn id(&self, iri: &str) -> String {
+    fn short_id(&self, iri: &str) -> String {
         for (prefix, ns) in &self.idspaces {
             if let Some(local) = iri.strip_prefix(ns.as_str()) {
                 // An empty local part is allowed: an IRI that *is* a declared
@@ -3400,6 +3529,11 @@ impl Ctx {
     /// where the document declares it one.
     fn frame_id(&self, iri: &str) -> String {
         if self.properties.contains(iri) { self.property_id(iri) } else { self.id(iri) }
+    }
+    /// The id of a class a relation is restricted to.
+    fn filler_id(&self, iri: &str) -> String {
+        self.fillers.borrow_mut().insert(iri.to_string());
+        self.id(iri)
     }
     /// The id a named individual is written under — its own `[Instance]` frame and
     /// every `relationship:` that names it: the OBO id when the reader expands that
@@ -4059,7 +4193,8 @@ const OBO_TAGS: &[&str] = &[
 fn frame_tag(ctx: &Ctx, prop: &str) -> Option<&'static str> {
     let tag = match annotation_tag(prop) {
         Some(tag) => tag,
-        None if prop.starts_with(OIO) => return None,
+        // A reader takes the tag for the property the tag stands for, and for no other.
+        None if prop.starts_with(OIO) || ctx.reads_back => return None,
         None => {
             let id = ctx.id(prop);
             OBO_TAGS.iter().find(|t| **t == id).copied()?
@@ -4119,9 +4254,13 @@ fn last_tag(ann: &Annotation<RcStr>) -> Option<&'static str> {
     };
     let prop = ann.ap.0.as_ref();
     annotation_tag(prop).filter(|tag| {
-        let read_as = annotation_vocabulary(tag).map_or_else(|| format!("{OIO}{tag}"), str::to_string);
-        text && LAST_TAGS.contains(tag) && read_as == prop
+        text && LAST_TAGS.contains(tag) && property_of_tag(tag) == prop
     })
+}
+
+/// The property a tag is read as.
+fn property_of_tag(tag: &str) -> String {
+    annotation_vocabulary(tag).map_or_else(|| format!("{OIO}{tag}"), str::to_string)
 }
 
 /// The OBO tag an annotation property is written as, when it has one: its entry
@@ -4629,14 +4768,15 @@ fn check_frame_structure<'a>(frames: impl Iterator<Item = (&'a str, &'a SubjData
 
 pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
     FEWER_ESCAPES.set(model.owlapi_456);
-    if let Some(ac) = model.ont.iter().find(|ac| relates_through_an_inverse(&ac.component)) {
+    let refuses_inverses = Behaviour::OboRefusesInverses.is_reproduced();
+    if let Some(ac) = model.ont.iter().find(|ac| refuses_inverses && relates_through_an_inverse(&ac.component)) {
         anyhow::bail!(
             "the ontology cannot be saved in OBO format: {} relates its class through an inverse \
              property, which a `relationship:` clause has no relation id for",
             crate::io::owlfunc::render_component_line(ac)
         );
     }
-    if let Some(ac) = model.ont.iter().find(|ac| {
+    if let Some(ac) = model.ont.iter().filter(|_| refuses_inverses).find(|ac| {
         matches!(&ac.component, Component::ObjectPropertyRange(r) if matches!(r.ope, OPE::InverseObjectProperty(_)))
     }) {
         anyhow::bail!(
@@ -4645,7 +4785,13 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
             crate::io::owlfunc::render_component_line(ac)
         );
     }
-    let ctx = Ctx::new(model);
+    let mut ctx = Ctx::new(model);
+    let _reader = Parsing::begin();
+    if !Behaviour::OboIdsNameOtherAddresses.is_reproduced() {
+        ctx.read_back(model);
+    }
+    let ctx = ctx;
+    let unsaid = Unsaid::of(&ctx, model);
     let mut classes: BTreeSet<String> = BTreeSet::new();
     let mut obj_props: BTreeSet<String> = BTreeSet::new();
     let mut ann_props: BTreeSet<String> = BTreeSet::new();
@@ -4690,7 +4836,7 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
         };
         if matches!(ac.component, Component::EquivalentClasses(_)) {
             equivs.push(ac);
-        } else if !untranslated {
+        } else if !untranslated && unsaid.has_clause(ac) {
             record_ac(ac, &ctx, &mut classes, &mut obj_props, &mut ann_props, &mut individuals, &mut data, &mut property_axioms, &mut ont_iri, &mut ont_version_iri, &mut header_anns, &mut imports);
         }
         match &ac.component {
@@ -4722,9 +4868,13 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
     // hash-bucket order below is over the REWRITTEN axioms.
     let rewritten: Vec<horned_owl::model::AnnotatedComponent<RcStr>> =
         if let Some(relation) = view_relation(model) {
-            report_definitions_outside_the_view(&ctx, relation, &equivs);
+            if Behaviour::OboViewTakesEveryDefinition.is_reproduced() {
+                report_definitions_outside_the_view(&ctx, relation, &equivs);
+            }
+            equivs.retain(|ac| unsaid.has_clause(ac));
             equivs.iter().map(|ac| rewrite_logical_definition_view(ac)).collect()
         } else {
+            equivs.retain(|ac| unsaid.has_clause(ac));
             Vec::new()
         };
     let equivs: Vec<&horned_owl::model::AnnotatedComponent<RcStr>> =
@@ -4745,6 +4895,10 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
         for (_, _, ac) in keyed {
             record_ac(ac, &ctx, &mut classes, &mut obj_props, &mut ann_props, &mut individuals, &mut data, &mut property_axioms, &mut ont_iri, &mut ont_version_iri, &mut header_anns, &mut imports);
         }
+    }
+    for class in unsaid.classes(&ctx, model) {
+        classes.insert(class.to_string());
+        data.entry(class.to_string()).or_default().framed = true;
     }
     let merged = merged_terms(&ctx, model);
     let mut frames = Frames::default();
@@ -4960,10 +5114,12 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
     let mut instance_order: Vec<(String, &String)> =
         individuals.iter().map(|i| (ctx.individual_id(i), i)).collect();
     instance_order.sort();
+    let mut instances: Vec<&str> = Vec::new();
     for (id, individual) in instance_order {
         match data.get(individual) {
             Some(sd) if instance_has_content(sd) => {
                 writeln!(body, "[Instance]")?;
+                instances.push(individual);
                 stanza(&mut body, &id, individual, Stanza2::Instance, sd)?;
                 writeln!(body)?;
             }
@@ -5110,6 +5266,25 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
         if model.owlapi_456 && !model.obo_drop_untranslatable {
             unt.extend(conflicting_ids(&ctx, model));
         }
+        let mut undeclared = Vec::new();
+        if !model.obo_drop_untranslatable {
+            unt = unsaid.with(unt);
+            if !Behaviour::OboLosesDeclarations.is_reproduced() {
+                use crate::io::entities::Kind;
+                let framed = terms
+                    .iter()
+                    .chain(&typedefs)
+                    .map(|(_, iri, frame, _)| match frame {
+                        Stanza2::Term => (Kind::Class, *iri),
+                        Stanza2::AnnotationProperty => (Kind::AnnotationProperty, *iri),
+                        _ => (Kind::ObjectProperty, *iri),
+                    })
+                    .chain(instances.iter().map(|iri| (Kind::NamedIndividual, *iri)))
+                    .chain(merged.keys().flat_map(|iri| [Kind::Class, Kind::ObjectProperty].map(|kind| (kind, iri.as_str()))));
+                undeclared = unsaid::undeclared(&ctx, model, framed.collect());
+            }
+        }
+        unt.extend(undeclared);
         // A definition in the clause is under the view relation as an
         // `intersection_of:` is, so it is written without it.
         let rewritten: Vec<horned_owl::model::AnnotatedComponent<RcStr>>;
@@ -5229,7 +5404,10 @@ fn header_annotation_clause(
         Some("comment") => Some("remark"),
         tag => tag,
     };
-    let Some(tag) = tag else {
+    // A `date:` that is none stops the reading of the whole document.
+    let is_date = |ann: &Annotation<RcStr>| HeaderDate::read(&ann_value_ctx(ctx, &ann.av).0).is_some();
+    let kept = !Behaviour::OboLosesAnnotations.is_reproduced();
+    let Some(tag) = tag.filter(|tag| !(kept && *tag == "date" && !is_date(ann))) else {
         if prop == format!("{OIO}shorthand") || unspellable_datatype(&ann.av) {
             return None;
         }
@@ -5566,7 +5744,7 @@ fn record_ac(
                         CE::ObjectSomeValuesFrom { ope: OPE::ObjectProperty(r), bce } => {
                             match bce.as_ref() {
                                 CE::Class(f) => {
-                                    Some((ctx.property_id(r.0.as_ref()), ctx.id(f.0.as_ref())))
+                                    Some((ctx.property_id(r.0.as_ref()), ctx.filler_id(f.0.as_ref())))
                                 }
                                 _ => None,
                             }
@@ -5627,6 +5805,7 @@ fn record_ac(
                 // Clauses this ONE axiom contributes; deduped before they join the
                 // frame (see the note on the conjunction branch below).
                 let rel_start = e.relationships.len();
+                let only_in_and_is_said = !Behaviour::OboOnlyInAnAndIsSome.is_reproduced();
                 while let Some((sup, in_inter)) = queue.pop_front() {
                     match sup {
                         CE::Class(sup) => {
@@ -5645,7 +5824,7 @@ fn record_ac(
                             if let (OPE::ObjectProperty(r), CE::Class(t)) = (ope, bce.as_ref()) {
                                 e.relationships.push((
                                     ctx.property_id(r.0.as_ref()),
-                                    ctx.id(t.0.as_ref()),
+                                    ctx.filler_id(t.0.as_ref()),
                                     axanns.clone(),
                                     gci_quals.clone(),
                                     sc_hash,
@@ -5660,17 +5839,16 @@ fn record_ac(
                         CE::ObjectAllValuesFrom { ope, bce } => {
                             if let (OPE::ObjectProperty(r), CE::Class(t)) = (ope, bce.as_ref()) {
                                 let mut q = gci_quals.clone();
-                                // …but ONLY when the universal is the whole
-                                // superclass. Inside a conjunction every conjunct
-                                // is a PLAIN `relationship:` clause:
+                                // Under a release that has it so, a conjunct is a
+                                // PLAIN `relationship:` clause all the same:
                                 //   C ⊑ (∃R.Y ⊓ ∀R.Z)  →  `R Y` and `R Z`, unqualified.
                                 let plain = ctx.owlapi_456 && Behaviour::OnlyIsWrittenAsSome.is_reproduced();
-                                if !in_inter && !plain {
+                                if (!in_inter || only_in_and_is_said) && !plain {
                                     q.push(("all_only".to_string(), "true".to_string()));
                                 }
                                 e.relationships.push((
                                     ctx.property_id(r.0.as_ref()),
-                                    ctx.id(t.0.as_ref()),
+                                    ctx.filler_id(t.0.as_ref()),
                                     axanns.clone(),
                                     q,
                                     sc_hash,
@@ -5700,7 +5878,9 @@ fn record_ac(
                         _ => {}
                     }
                 }
-                // The conjuncts over one relation and filler are one clause: the
+                // Each conjunct is a clause of its own, which its qualifiers tell from
+                // another over the same relation and filler. Under a release that has
+                // it so, the conjuncts over one relation and filler are one clause: the
                 // first in the conjunction's order (an existential or a universal,
                 // then a minimum, an exact and a maximum cardinality) stands, and
                 // the others' qualifiers follow its own. MONDO's FOODON_03400229,
@@ -5719,7 +5899,10 @@ fn record_ac(
                         .unwrap_or(0)
                 });
                 for (r, t, anns, q, hash) in conjuncts {
-                    if e.relationships[rel_start..].iter().any(|(r2, t2, ..)| *r2 == r && *t2 == t) {
+                    let beside = |(r2, t2, _, q2, _): &(String, String, _, Vec<(String, String)>, i32)| {
+                        *r2 == r && *t2 == t && (!only_in_and_is_said || *q2 == q)
+                    };
+                    if e.relationships[rel_start..].iter().any(beside) {
                         e.absorbed.entry((r, t, hash)).or_default().push((anns, q));
                     } else {
                         e.relationships.push((r, t, anns, q, hash));
@@ -6159,7 +6342,7 @@ fn ce_to_inter_tokens(ctx: &Ctx, ce: &CE<RcStr>) -> Option<(Vec<String>, Vec<(St
 /// how X is reached.
 fn relation_and(ctx: &Ctx, ope: &OPE<RcStr>, filler: &str) -> Vec<String> {
     match ope {
-        OPE::ObjectProperty(r) => vec![ctx.property_id(r.0.as_ref()), ctx.id(filler)],
+        OPE::ObjectProperty(r) => vec![ctx.property_id(r.0.as_ref()), ctx.filler_id(filler)],
         OPE::InverseObjectProperty(_) => vec![ctx.id(filler)],
     }
 }
@@ -6248,7 +6431,13 @@ fn record_annotation(
             Some("hasNarrowSynonym") => e.synonyms.push(("NARROW".into(), val, axanns.clone(), hash())),
             Some("hasBroadSynonym") => e.synonyms.push(("BROAD".into(), val, axanns.clone(), hash())),
             Some("hasRelatedSynonym") => e.synonyms.push(("RELATED".into(), val, axanns.clone(), hash())),
-            Some("hasDbXref") => e.xrefs.push((val, axanns.clone(), hash())),
+            Some("hasDbXref") => {
+                let val = match &ann.av {
+                    AnnotationValue::IRI(i) if ctx.reads_back => i.to_string(),
+                    _ => val,
+                };
+                e.xrefs.push((val, axanns.clone(), hash()))
+            }
             Some("hasOBONamespace") => {
                 // A term/typedef may carry several `hasOBONamespace` values — e.g.
                 // BSPO's `ventral_to` keeps both "spatial" and the base-merge
@@ -6595,6 +6784,10 @@ fn ann_pieces(
     for (rank, a) in ordered.into_iter().enumerate() {
         let p = a.ap.0.as_ref();
         let (val, is_iri, _dt) = match &a.av {
+            // The type of a synonym is an id.
+            AnnotationValue::IRI(i) if ctx.reads_back && synonym && p.strip_prefix(OIO) == Some("hasSynonymType") => {
+                (ctx.id(i.as_ref()), true, None)
+            }
             AnnotationValue::IRI(i) => (qualifier_iri_value(ctx, i.as_ref()), true, None),
             _ => ann_value_ctx(ctx, &a.av),
         };
@@ -6640,6 +6833,7 @@ fn ann_pieces(
                 } else {
                     ctx.id(p)
                 };
+                let key = if ctx.reads_back && tag_iri(&key) != p { ctx.id(p) } else { key };
                 let (raw, dtf, langf, _) = av_lit_parts(&a.av);
                 quals.push((p.to_string(), key, val, is_iri, dtf, langf, raw, rank));
             }
@@ -8233,11 +8427,13 @@ fn escape_unquoted(s: &str) -> String {
     // comment carries an indented multi-line body with real tabs. Newlines still
     // escape, since a bare one would end the clause.
     let s = s.replace('\\', "\\\\").replace('{', "\\{").replace('\n', "\\n");
-    if FEWER_ESCAPES.get() {
-        s
-    } else {
-        s.replace('}', "\\}")
-    }
+    let s = if FEWER_ESCAPES.get() { s } else { s.replace('}', "\\}") };
+    if escapes_exclamation_marks() { s.replace('!', "\\!") } else { s }
+}
+
+/// Whether a `!` outside quotes is escaped, as a comment starts with one that is not.
+fn escapes_exclamation_marks() -> bool {
+    !Behaviour::OboRunsIntoComments.is_reproduced()
 }
 
 /// Escaping for an unquoted value other than a `comment:` (`name:`,
@@ -8312,6 +8508,7 @@ fn escape_xref(s: &str, in_list: bool) -> String {
                 out.push(c);
             }
             '\n' => out.push_str("\\n"),
+            '!' if escapes_exclamation_marks() => out.push_str("\\!"),
             _ => out.push(c),
         }
     }

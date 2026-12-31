@@ -1,0 +1,15 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+property_value: seeAlso "h" xsd:string
+property_value: seeAlso http://e.org/a
+
+[Term]
+id: X:1
+name: one {seeAlso="q"}
+property_value: seeAlso "s" xsd:string
+
+[Term]
+id: X:2
+property_value: seeAlso http://e.org/a
+

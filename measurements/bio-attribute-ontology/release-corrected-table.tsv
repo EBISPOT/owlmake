@@ -1,0 +1,183 @@
+path	class	odk_bytes	om_bytes	named_by_list_files	note
+docs/metrics.md	carried	140	140	named	
+oba-base.json	identical	56228218	56228218		
+oba-base.obo	identical	23706938	23706938		
+oba-base.owl	identical	153952717	153952717		
+oba-basic.json	identical	45046730	45046730		
+oba-basic.obo	identical	22245173	22245173		
+oba-basic.owl	identical	82482184	82482184		
+oba-full.json	identical	104360726	104360726		
+oba-full.obo	identical	44282347	44282347		
+oba-full.owl	identical	236653303	236653303		
+oba.json	identical	104360712	104360712		
+oba.obo	identical	44282321	44282321		
+oba.owl	identical	236653271	236653271		
+owlmake.yaml	om-only-written		29859		
+src/mappings/pato_attribute_value.csv	absent-both			named	
+src/mappings/pato_attribute_value.sssom.tsv	identical	41153	41153	named	
+src/ontology/Makefile	deleted-om-only	43669			
+src/ontology/components/obsoletes.owl	identical	61700	61700	named	
+src/ontology/components/synonyms.owl	identical	17078	17078	named	
+src/ontology/curation/impc-matches.txt	absent-both			named	
+src/ontology/curation/protein-bioportal-matches.tsv	carried	164544	164544	named	
+src/ontology/curation/protein-gilda-matches.tsv	carried	14404	14404	named	
+src/ontology/curation/protein-oba-matches.tsv	carried	865	865	named	
+src/ontology/curation/protein-pr-matches.tsv	carried	29794	29794	named	
+src/ontology/debug.log	odk-only-written	87096			
+src/ontology/imports/merged_import.owl	different	54701171	54701183	named	first diff at byte 4031199, line 61032: ODK `# Object Property: <http://purl.obolibrary.org/obo/RO_0004024> (disease disrupts)` | om `# Object Property: <http://purl.obolibrary.org/obo/RO_0004024> (disease causes disruption of)`
+src/ontology/mirror/bfo.owl	identical	154761	154761	named	
+src/ontology/mirror/chebi.owl	identical	193259117	193259117	named	
+src/ontology/mirror/cl.owl	identical	20395290	20395290	named	
+src/ontology/mirror/cob.owl	identical	21971	21971	named	
+src/ontology/mirror/go.owl	identical	129908494	129908494	named	
+src/ontology/mirror/goplus.owl	identical	160831622	160831622	named	
+src/ontology/mirror/hp.owl	identical	48548333	48548333	named	
+src/ontology/mirror/lipidmaps.owl	identical	12356	12356	named	
+src/ontology/mirror/merged.owl	identical	903852678	903852678	named	
+src/ontology/mirror/mondo.owl	identical	240206702	240206702	named	
+src/ontology/mirror/nbo.owl	identical	978019	978019	named	
+src/ontology/mirror/ncbitaxon.owl	identical	40822297	40822297	named	
+src/ontology/mirror/ncit.owl	identical	54377	54377	named	
+src/ontology/mirror/obi.owl	identical	5466	5466	named	
+src/ontology/mirror/omo.owl	identical	111065	111065	named	
+src/ontology/mirror/pato.owl	identical	3178797	3178797	named	
+src/ontology/mirror/po.owl	identical	5407192	5407192	named	
+src/ontology/mirror/pr.owl	identical	124920297	124920297	named	
+src/ontology/mirror/ro.owl	identical	876042	876042	named	
+src/ontology/mirror/so.owl	identical	3885333	3885333	named	
+src/ontology/mirror/swisslipids.owl	identical	62954	62954	named	
+src/ontology/mirror/uberon.owl	identical	62161370	62161370	named	
+src/ontology/oba-base.db	absent-both			named	
+src/ontology/oba-base.json	absent-both			named	
+src/ontology/oba-base.obo	absent-both			named	
+src/ontology/oba-base.owl	absent-both			named	
+src/ontology/oba-basic.json	absent-both			named	
+src/ontology/oba-basic.obo	absent-both			named	
+src/ontology/oba-basic.owl	absent-both			named	
+src/ontology/oba-full.json	absent-both			named	
+src/ontology/oba-full.obo	absent-both			named	
+src/ontology/oba-full.owl	absent-both			named	
+src/ontology/oba-odk.yaml	deleted-om-only	3693			
+src/ontology/oba.Makefile	deleted-om-only	19563			
+src/ontology/oba.json	absent-both			named	
+src/ontology/oba.obo	absent-both			named	
+src/ontology/oba.owl	absent-both			named	
+src/ontology/reports/basic-report.tsv	identical	7871013	7871013		
+src/ontology/reports/oak-metrics.yml	carried	3401	3401	named	
+src/ontology/reports/oba-edit.obo-obo-report.tsv	absent-both			named	
+src/ontology/reports/oba-vt-diff-simple.yaml	absent-both			named	
+src/ontology/reports/oba.owl-obo-report.tsv	identical	829	829	named	
+src/ontology/reports/release-diff.md	different	38634	38439	named	first diff at byte 23707, line 351: ODK `### retinal pigment epithelial cell morphology `http://purl.obolibrary.org/obo/OBA_0005018`` | om `### retinal melanocyte morphology `http://purl.obolibrary.org/obo/OBA_0005018``
+src/ontology/reports/robot-metrics.yml	carried	5612	5612	named	
+src/ontology/reports/validate_profile_owl2dl_oba.owl.txt	identical	67	67	named	
+src/ontology/tmp/all_pattern_terms.txt	identical	2367693	2367693	named	
+src/ontology/tmp/base_unsat.md	absent-both			named	
+src/ontology/tmp/bfo-download.owl	identical	157931	157931		
+src/ontology/tmp/cl-download.owl	identical	74931556	74931556		
+src/ontology/tmp/cob-download.owl	identical	21971	21971		
+src/ontology/tmp/construct_pato_attribute.json	identical	218870	218870		
+src/ontology/tmp/construct_pato_attribute.ttl	identical	77924	77924		
+src/ontology/tmp/current-release.owl	identical	236625301	236625301	named	
+src/ontology/tmp/efo-dl.owl	absent-both			named	
+src/ontology/tmp/go-download.owl	identical	129926009	129926009		
+src/ontology/tmp/hp-download.owl	identical	48548325	48548325		
+src/ontology/tmp/merged-oba-edit.ofn	absent-both			named	
+src/ontology/tmp/mirror-all.owl	absent-both			named	
+src/ontology/tmp/mirror-base-hp.owl	absent-both			named	
+src/ontology/tmp/mirror-base-mp.owl	absent-both			named	
+src/ontology/tmp/mirror-base-xpo.owl	absent-both			named	
+src/ontology/tmp/mirror-base-zp.owl	absent-both			named	
+src/ontology/tmp/mirror-bfo.owl	identical	154761	154761		
+src/ontology/tmp/mirror-chebi.owl	identical	193259117	193259117		
+src/ontology/tmp/mirror-cl.owl	identical	20395290	20395290		
+src/ontology/tmp/mirror-cob.owl	identical	21971	21971		
+src/ontology/tmp/mirror-efo.owl	absent-both			named	
+src/ontology/tmp/mirror-go.owl	identical	129908494	129908494		
+src/ontology/tmp/mirror-goplus.owl	identical	160831622	160831622		
+src/ontology/tmp/mirror-hp.owl	identical	48548333	48548333		
+src/ontology/tmp/mirror-mondo.owl	identical	240206702	240206702		
+src/ontology/tmp/mirror-nbo.owl	identical	978019	978019		
+src/ontology/tmp/mirror-ncbitaxon.owl	identical	40822297	40822297		
+src/ontology/tmp/mirror-ncit.owl	identical	54377	54377		
+src/ontology/tmp/mirror-omo.owl	identical	111065	111065		
+src/ontology/tmp/mirror-pato.owl	identical	3178797	3178797		
+src/ontology/tmp/mirror-po.owl	identical	5407192	5407192		
+src/ontology/tmp/mirror-pr.owl	identical	124920297	124920297		
+src/ontology/tmp/mirror-ro.owl	identical	876042	876042		
+src/ontology/tmp/mirror-so.owl	identical	3885333	3885333		
+src/ontology/tmp/mirror-uberon.owl	identical	62161370	62161370		
+src/ontology/tmp/mirror-vt.owl	absent-both			named	
+src/ontology/tmp/mondo-download.owl	identical	240206702	240206702		
+src/ontology/tmp/nbo-download.owl	identical	978019	978019		
+src/ontology/tmp/oba-preprocess.owl	absent-both			named	
+src/ontology/tmp/oba.owl	absent-both			named	
+src/ontology/tmp/obi-download.owl	identical	10337462	10337462		
+src/ontology/tmp/obi_mireot_terms.txt	identical	99	99	named	
+src/ontology/tmp/obo.epm.json	absent-both			named	
+src/ontology/tmp/omo-download.owl	identical	111065	111065		
+src/ontology/tmp/ontologyterms.txt	different	1632416	1632416	named	first diff at byte 41, line 2: ODK `http://purl.obolibrary.org/obo/OBA_2081436` | om `http://purl.obolibrary.org/obo/OBA_0000099`
+src/ontology/tmp/pato-download.owl	identical	3178797	3178797		
+src/ontology/tmp/pato.owl	identical	20899088	20899088	named	
+src/ontology/tmp/pattern_owl_seed.txt	different	2921	2921	named	first diff at byte 37, line 2: ODK `http://purl.obolibrary.org/obo/CHEBI_24431` | om `http://purl.obolibrary.org/obo/BFO_0000050`
+src/ontology/tmp/pattern_schema_checks	identical	0	0	named	
+src/ontology/tmp/plugins/kgcl.jar	odk-only-written	586763			
+src/ontology/tmp/plugins/odk.jar	odk-only-written	31571			
+src/ontology/tmp/plugins/sssom.jar	odk-only-written	969638			
+src/ontology/tmp/po-download.owl	identical	5426306	5426306		
+src/ontology/tmp/pre_seed.txt	different	2426883	2426883	named	first diff at byte 10, line 2: ODK `http://purl.obolibrary.org/obo/RO_0000052` | om `https://orcid.org/0000-0003-2699-3066`
+src/ontology/tmp/ro-download.owl	identical	876042	876042		
+src/ontology/tmp/seed.txt	identical	4792995	4792995	named	
+src/ontology/tmp/simple_seed.txt	identical	1634755	1634755	named	
+src/ontology/tmp/simple_seed.txt.tmp	identical	2302	2302		
+src/ontology/tmp/sl_haspart.sparql	identical	4705	4705	named	
+src/ontology/tmp/sl_haspart.ttl	identical	530	530	named	
+src/ontology/tmp/sl_metadata.sparql	identical	2682	2682	named	
+src/ontology/tmp/sl_metadata.ttl	identical	24669	24669	named	
+src/ontology/tmp/sl_partof.sparql	identical	4704	4704	named	
+src/ontology/tmp/sl_partof.ttl	identical	530	530	named	
+src/ontology/tmp/sl_subclasslipid.sparql	identical	2549	2549	named	
+src/ontology/tmp/sl_subclasslipid.ttl	identical	16514	16514	named	
+src/ontology/tmp/sl_subclassof.sparql	identical	2714	2714	named	
+src/ontology/tmp/sl_subclassof.ttl	identical	4644	4644	named	
+src/ontology/tmp/so-download.owl	identical	3974970	3974970		
+src/ontology/tmp/stamp-component-obsoletes.owl	identical	0	0	named	
+src/ontology/tmp/stamp-component-synonyms.owl	identical	0	0	named	
+src/ontology/tmp/uberon-download.owl	identical	96362958	96362958		
+src/ontology/tmp/validate.ofn	identical	82250918	82250918		
+src/ontology/tmp/vt-base.owl	absent-both			named	
+src/patterns/data/default/attribute_location.ofn	identical	26785	26785	named	
+src/patterns/data/default/attribute_location.txt	identical	2118	2118	named	
+src/patterns/data/default/attribute_location_during_activity.ofn	identical	12695	12695	named	
+src/patterns/data/default/attribute_location_during_activity.txt	identical	777	777	named	
+src/patterns/data/default/attribute_ratio.ofn	identical	6285874	6285874	named	
+src/patterns/data/default/attribute_ratio.txt	identical	166388	166388	named	
+src/patterns/data/default/chemical_role_attribute.ofn	identical	10459	10459	named	
+src/patterns/data/default/chemical_role_attribute.txt	identical	773	773	named	
+src/patterns/data/default/chemical_role_attribute_location.ofn	identical	20250	20250	named	
+src/patterns/data/default/chemical_role_attribute_location.txt	identical	1188	1188	named	
+src/patterns/data/default/disease_onset.ofn	identical	60206	60206	named	
+src/patterns/data/default/disease_onset.txt	identical	4660	4660	named	
+src/patterns/data/default/disease_progression.ofn	identical	24491	24491	named	
+src/patterns/data/default/disease_progression.txt	identical	1494	1494	named	
+src/patterns/data/default/entity_attribute.ofn	identical	6973033	6973033	named	
+src/patterns/data/default/entity_attribute.txt	identical	283749	283749	named	
+src/patterns/data/default/entity_attribute_location.ofn	identical	53889417	53889417	named	
+src/patterns/data/default/entity_attribute_location.txt	identical	1724279	1724279	named	
+src/patterns/data/default/entity_attribute_part_of.ofn	identical	3880004	3880004	named	
+src/patterns/data/default/entity_attribute_part_of.txt	identical	277816	277816	named	
+src/patterns/data/default/entity_homeostasis_trait.ofn	identical	21708	21708	named	
+src/patterns/data/default/entity_homeostasis_trait.txt	identical	1556	1556	named	
+src/patterns/data/default/entity_response_quality_in_location.ofn	identical	2655	2655	named	
+src/patterns/data/default/entity_response_quality_in_location.txt	identical	345	345	named	
+src/patterns/data/default/gene_expression_in_location.ofn	identical	3600	3600	named	
+src/patterns/data/default/gene_expression_in_location.txt	identical	345	345	named	
+src/patterns/data/default/gene_expression_trait.ofn	identical	10249	10249	named	
+src/patterns/data/default/gene_expression_trait.txt	identical	605	605	named	
+src/patterns/data/default/process_attribute_location.ofn	identical	6989	6989	named	
+src/patterns/data/default/process_attribute_location.txt	identical	564	564	named	
+src/patterns/data/default/response_to_chemical_stimulus_trait.ofn	identical	170911	170911	named	
+src/patterns/data/default/response_to_chemical_stimulus_trait.txt	identical	10640	10640	named	
+src/patterns/data/default/response_to_chemical_with_role_stimulus.ofn	identical	68672	68672	named	
+src/patterns/data/default/response_to_chemical_with_role_stimulus.txt	identical	4041	4041	named	
+src/patterns/definitions.owl	identical	68857554	68857554	named	
+src/patterns/pattern.owl	identical	43456	43456	named	
