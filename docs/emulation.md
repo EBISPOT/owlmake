@@ -19,7 +19,7 @@ the version of a vocabulary. The releases are those of the ODK whose tool does i
 release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
 release before 1.5 has what 1.5 has.
 
-The list has 71 entries, 40 faults and 31 conventions.
+The list has 92 entries, 61 faults and 31 conventions.
 
 ## ROBOT
 
@@ -36,6 +36,90 @@ The list has 71 entries, 40 faults and 31 conventions.
 
 - The tool: Stops at the first `[Instance]` frame and keeps what stands before it.
 - owlmake: Reads the frame and what follows it.
+
+### Several definitions of one class, in an OBO file
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes the parts of all of them as those of one, and leaves out a part OBO has no line for, or what of it the line does not hold.
+- owlmake: Writes one definition that OBO can state as the lines of the class, and every other in `owl-axioms`.
+
+### The inverse of a relation, in an OBO file
+
+*fault: refuses a valid input; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Refuses an ontology that says a class is below `inverse R some X`, or what the range of an inverse is.
+- owlmake: Writes the statement in `owl-axioms`.
+
+### Three or more equal or disjoint relations, and the domain of a relation, in an OBO file
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Names the first and the last of the relations, and leaves out a domain that is not a class with a name.
+- owlmake: Writes such a statement in `owl-axioms`.
+
+### Definitions under a `logical-definition-view-relation`, in an OBO file
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes a definition by another relation as one by that relation, and leaves out one of another form.
+- owlmake: Writes such a definition in `owl-axioms`, as the two subclass statements it consists of: a reader takes any definition for one by that relation.
+
+### Short names in an OBO file
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Shortens an address by its last part alone, so that a file has one name for two classes, or a name that reads back as another address.
+- owlmake: Writes a short name only where it reads back as the address, and any other address in full.
+
+### An exclamation mark in a text, in an OBO file
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes it as it is, and a reader takes what follows it for a comment.
+- owlmake: Writes it as `\!`.
+
+### Annotations without a line of their own, in an OBO file
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves out those of anything but a class or a relation, those with an unnamed individual for their value, `owl:deprecated "false"`, and a date or an `oboInOwl:id` that is not what the line has. Writes one of a property with the name of a line, such as `oboInOwl:is_a`, as that line, which says an axiom or cannot be read.
+- owlmake: Writes them in `owl-axioms`, and such a date as a `property_value`.
+
+### Languages, addresses and annotated annotations, in an OBO file
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes a text without its language, a text where the line has an address and an address where it has a text, and nothing of what annotates an annotation.
+- owlmake: Writes the whole statement in `owl-axioms`, and the line too where a person reads the same in it. A label that is an address has none.
+
+### What is declared and not used, in an OBO file
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves out the declaration.
+- owlmake: Writes it in `owl-axioms`.
+
+### The file of a refused conversion to OBO
+
+*fault: writes an invalid file; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves an empty file, which reads as an ontology that says nothing.
+- owlmake: Leaves no file.
+
+### `only` inside an `and`, in an OBO file
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes a class below `R some X and R only Y` with `relationship: R Y`, which reads as `R some Y`.
+- owlmake: Writes `relationship: R Y {all_only="true"}`.
+
+### What `owl-axioms` says of a line, when an OBO file is read
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Passes over the annotations of the ontology there, and has a label twice that a line says and `owl-axioms` says with its language. Gives a subset without a description an empty comment.
+- owlmake: Reads the annotations, and takes the statement of `owl-axioms` in the place of the line's. Gives such a subset no comment.
 
 ### An individual's relation to a class, in OBO Graphs JSON
 
@@ -64,6 +148,34 @@ The list has 71 entries, 40 faults and 31 conventions.
 
 - The tool: Writes a control character of a text as it is, and no XML reader takes the file.
 - owlmake: Fails and names the character and where it stands, since no XML document can hold it.
+
+### A disjoint union of one class or of none, in functional syntax and in the `owl-axioms` of an OBO file
+
+*fault: writes an invalid file; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes `DisjointUnion(:V :B)` and `DisjointUnion(:U )`. The syntax asks for two classes, and no reader takes the file, its own included.
+- owlmake: Names the one class twice, `DisjointUnion(:V :B :B)`. States the union of none as what it says, `EquivalentClasses(:U owl:Nothing)`, and says so.
+
+### Two expressions that are disjoint or equivalent, in Manchester syntax
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves the axiom out where neither of the two is a named class.
+- owlmake: Writes it in a `DisjointClasses:` or an `EquivalentClasses:` section of its own.
+
+### `reduce --named-classes-only true` with the `jfact` reasoner
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Removes every `SubClassOf` between two named classes, except between two that nothing can be in.
+- owlmake: Removes those another way through the hierarchy says too, as it does with `hermit`.
+
+### Numbers and dates written in two ways, in a query
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Finds `2.50` and `2.500` where a pattern asks for `2.5`, and joins two patterns by them. An `OPTIONAL` or a `MINUS` that is answered on its own, and a `VALUES` after a pattern, join a number as it is written.
+- owlmake: Joins a number, a date or a boolean as it is written in every part of a query, as SPARQL does. A `FILTER` compares them by value.
 
 ### `IRI()` of a text that is no IRI, in a query
 
@@ -195,6 +307,13 @@ The list has 71 entries, 40 faults and 31 conventions.
 - The tool: Writes a class below `R only X` as `relationship: R X`, which reads as `R some X`.
 - owlmake: Writes `relationship: R X {all_only="true"}`.
 
+### What annotates a statement that individuals are different, in RDF/XML and Turtle of `owltools`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves the annotations out.
+- owlmake: Writes them.
+
 ### How the classes of a subset are related, in `ontology-release-runner`
 
 *fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
@@ -303,6 +422,34 @@ The list has 71 entries, 40 faults and 31 conventions.
 
 - The tool: Says that its confidence is `NaN` where another mapping of the set has one.
 - owlmake: Says nothing of it.
+
+### A confidence of zero, in SSSOM JSON
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves a number out of a mapping where it is zero, its confidence or its similarity.
+- owlmake: Writes it.
+
+### Terms with no label and predicates FHIR has no code for, in a concept map
+
+*fault: writes an invalid file; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes an empty `display` for such a term, and the predicate itself as the `equivalence`. FHIR allows neither.
+- owlmake: Leaves the `display` out, and writes `equivalent` for `owl:equivalentClass` and `relatedto` for any other.
+
+### The date and the creators of a mapping, in OntoPortal JSON
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Gives a mapping the date of its set for its own, and writes a comma between every two letters of the creators it has itself.
+- owlmake: Gives it its own date and creators.
+
+### A source a set states for all its mappings, in OntoPortal JSON
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves it out.
+- owlmake: Writes it with each mapping.
 
 ### The version of the SSSOM schema in ODK 1.6
 

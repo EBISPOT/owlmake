@@ -19,8 +19,7 @@
 //! value, an annotation property's domain — is always written as `<IRI>`.
 //!
 //! Some axioms have no place in a Manchester document — an annotation assertion
-//! on an IRI that names no entity, a general axiom whose two sides are both
-//! anonymous — and some sections carry no axiom annotations (`InverseOf:`,
+//! on an IRI that names no entity — and some sections carry no axiom annotations (`InverseOf:`,
 //! `DisjointUnionOf:`, an annotation property's `SubPropertyOf:`/`Domain:`/
 //! `Range:`, a datatype's `EquivalentTo:`, `SameAs:`/`DifferentFrom:`). What a
 //! write leaves out is reported.
@@ -43,6 +42,7 @@ use horned_owl::model::{
 };
 use horned_owl::vocab::Facet;
 
+use crate::emulation::Behaviour;
 use crate::io::entities::{self, Kind};
 use crate::io::natural_order::{iri_split, sorted_set, str_cmp, NaturalOrder};
 use crate::io::stated_order::StatedOrder;
@@ -2036,15 +2036,12 @@ impl<'m> Renderer<'m> {
                 _ => true,
             });
         }
-        fn classes(v: &[CE<RcStr>]) -> bool {
-            distinct_ces(v) > 2 || holds_twice(v) && !matches!(v[0], CE::Class(_))
-        }
         fn individuals(v: &[Individual<RcStr>], annotated: bool) -> bool {
             distinct_inds(v) > 2 || in_a_frame(v, distinct_inds) && annotated
         }
         let sections: [Accept<AC>; 8] = [
-            ("DisjointClasses", |ac| matches!(&ac.component, C::DisjointClasses(d) if classes(&d.0))),
-            ("EquivalentClasses", |ac| matches!(&ac.component, C::EquivalentClasses(d) if classes(&d.0))),
+            ("DisjointClasses", |ac| matches!(&ac.component, C::DisjointClasses(d) if of_no_frame(&d.0))),
+            ("EquivalentClasses", |ac| matches!(&ac.component, C::EquivalentClasses(d) if of_no_frame(&d.0))),
             ("DisjointProperties", |ac| {
                 matches!(&ac.component, C::DisjointObjectProperties(d) if distinct_opes(&d.0) > 2)
             }),
@@ -2231,6 +2228,18 @@ impl<'m> Renderer<'m> {
                 "WARN: Manchester syntax cannot hold the annotations of {lost_annotations} axiom(s); the axioms are written without them"
             );
         }
+    }
+}
+
+/// Whether an axiom between the classes `v` has a section of its own: one of three and more
+/// has, and one that no named class is in, which would have it in its frame.
+fn of_no_frame(v: &[CE<RcStr>]) -> bool {
+    let unnamed = || !v.iter().any(|class| matches!(class, CE::Class(_)));
+    match distinct_ces(v) {
+        0 => false,
+        1 => holds_twice(v) && unnamed(),
+        2 => unnamed() && !Behaviour::UnnamedPairsAreLost.is_reproduced(),
+        _ => true,
     }
 }
 

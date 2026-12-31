@@ -143,7 +143,7 @@ fn functional_syntax_is_read_in_the_memory_rdfxml_takes() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("big.ofn"), ontology(CLASSES_READ_TWICE)).unwrap();
     let om = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_om")).args(args).current_dir(&dir).output().unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_om")).args(args).env("MIMALLOC_PURGE_DELAY", "0").current_dir(&dir).output().unwrap();
         assert!(out.status.success(), "{args:?}:\n{}", String::from_utf8_lossy(&out.stderr));
     };
     om(&["convert", "-i", "big.ofn", "-o", "big.owl"]);
@@ -153,10 +153,17 @@ fn functional_syntax_is_read_in_the_memory_rdfxml_takes() {
          grep VmHWM /proc/$$PPID/status > $@\n",
     )
     .unwrap();
+    // The lowest of three runs. A run gives back what it frees at once: when it does so
+    // otherwise goes by the clock, and tells two runs that hold the same apart by more than
+    // the two syntaxes.
     let most = |target: &str| {
-        om(&["make", target]);
-        let said = std::fs::read_to_string(dir.join(target)).unwrap();
-        said.split_whitespace().nth(1).unwrap().parse::<u64>().unwrap() / 1024
+        let run = |_| {
+            let _ = std::fs::remove_file(dir.join(target));
+            om(&["make", target]);
+            let said = std::fs::read_to_string(dir.join(target)).unwrap();
+            said.split_whitespace().nth(1).unwrap().parse::<u64>().unwrap() / 1024
+        };
+        (0..3).map(run).min().unwrap()
     };
     let (functional, rdfxml) = (most("ofn.txt"), most("owl.txt"));
     assert!(functional <= rdfxml, "{functional} MiB for functional syntax and {rdfxml} for RDF/XML");

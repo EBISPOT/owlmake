@@ -1,3 +1,6 @@
+# The release whose ROBOT wrote `expect`, which names `a#Aa` in OBO by its last part.
+ODK_VERSION_MAKEFILE = v1.6.1
+
 # The target is the file the last line of its recipe leaves, whatever that line did to it.
 comment.ofn: a.ofn
 	robot convert -i a.ofn -o $@

@@ -652,7 +652,8 @@ fn generate_graph(model: &Model) -> Graph {
                         g.add_node(&i);
                         g.add_node(c.0.as_ref());
                     }
-                    // See `INDIVIDUAL_RESTRICTIONS`: ROBOT leaves this assertion out.
+                    // An individual's relation to a class is an edge, as a class's is (see
+                    // [`Behaviour::GraphLosesIndividualsRelations`]).
                     CE::ObjectSomeValuesFrom { ope: OPE::ObjectProperty(p), bce } if !Behaviour::GraphLosesIndividualsRelations.is_reproduced() => {
                         if let CE::Class(filler) = bce.as_ref() {
                             g.add_edge(&i, p.0.as_ref(), filler.0.as_ref(), &meta);

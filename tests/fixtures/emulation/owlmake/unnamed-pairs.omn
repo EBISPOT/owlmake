@@ -1,0 +1,47 @@
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: xml: <http://www.w3.org/XML/1998/namespace>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+Prefix: : <http://example.org/unnamed-pairs>
+
+
+
+Ontology: <http://example.org/unnamed-pairs>
+
+
+AnnotationProperty: rdfs:comment
+
+    
+Datatype: rdf:PlainLiteral
+
+    
+ObjectProperty: <http://example.org/unnamed-pairs#p>
+
+    
+ObjectProperty: <http://example.org/unnamed-pairs#q>
+
+    
+Class: <http://example.org/unnamed-pairs#B>
+
+    DisjointWith: 
+        <http://example.org/unnamed-pairs#p> some <http://example.org/unnamed-pairs#D>
+    
+    
+Class: <http://example.org/unnamed-pairs#C>
+
+    
+Class: <http://example.org/unnamed-pairs#D>
+
+    
+DisjointClasses: 
+    
+        Annotations: rdfs:comment "x"
+    <http://example.org/unnamed-pairs#p> some <http://example.org/unnamed-pairs#B>,<http://example.org/unnamed-pairs#p> some <http://example.org/unnamed-pairs#C>
+
+EquivalentClasses: 
+    <http://example.org/unnamed-pairs#p> some <http://example.org/unnamed-pairs#C>,<http://example.org/unnamed-pairs#q> some <http://example.org/unnamed-pairs#C>,<http://example.org/unnamed-pairs#q> some <http://example.org/unnamed-pairs#D>
+
+EquivalentClasses: 
+    <http://example.org/unnamed-pairs#q> some <http://example.org/unnamed-pairs#B>,<http://example.org/unnamed-pairs#q> some <http://example.org/unnamed-pairs#C>
+

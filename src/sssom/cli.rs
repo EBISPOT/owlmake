@@ -257,14 +257,11 @@ fn write_output(
             }
             super::turtle::to_turtle(&ms, fmt == "owl")?
         }
-        "ontoportal_json" => to_ontoportal_json(ms)?,
-        "fhir_json" => to_fhir_json(ms)?,
+        "ontoportal_json" => super::json::to_ontoportal_json(ms, condense)?,
+        "fhir_json" => super::json::to_fhir_json(ms, condense)?,
         other => bail!("Unknown output format: {other}"),
     };
     w.write_all(text.as_bytes())?;
-    if !text.ends_with('\n') {
-        w.write_all(b"\n")?;
-    }
     Ok(())
 }
 
@@ -1177,73 +1174,6 @@ fn cmd_rewire(rest: &[String]) -> Result<i32> {
     w.write_all(&buf)?;
     eprintln!("sssom rewire: rewired {} entit(ies)", expanded.len());
     Ok(0)
-}
-
-// ─────────────────────────── extra JSON serializers ─────────────────────────
-
-fn to_ontoportal_json(ms: &MappingSet) -> Result<String> {
-    let mut list: Vec<serde_json::Value> = Vec::new();
-    for m in &ms.mappings {
-        let mut obj = serde_json::Map::new();
-        let subj = m.get("subject_id").map(|s| ms.expand(s)).unwrap_or_default();
-        let obj_id = m.get("object_id").map(|s| ms.expand(s)).unwrap_or_default();
-        obj.insert(
-            "classes".into(),
-            serde_json::Value::Array(vec![
-                serde_json::Value::String(subj),
-                serde_json::Value::String(obj_id),
-            ]),
-        );
-        let mut put = |k: &str, v: String| {
-            if !v.is_empty() {
-                obj.insert(k.into(), serde_json::Value::String(v));
-            }
-        };
-        put("subject_source_id", m.get("subject_source").cloned().unwrap_or_default());
-        put("object_source_id", m.get("object_source").cloned().unwrap_or_default());
-        put(
-            "source_name",
-            ms.metadata.get("mapping_set_id").map(super::value_to_cell).unwrap_or_default(),
-        );
-        if let Some(just) = m.get("mapping_justification") {
-            put("source", ms.expand(just));
-        }
-        put("comment", m.get("comment").cloned().unwrap_or_default());
-        if let Some(pred) = m.get("predicate_id") {
-            obj.insert(
-                "relation".into(),
-                serde_json::Value::Array(vec![serde_json::Value::String(ms.expand(pred))]),
-            );
-        }
-        list.push(serde_json::Value::Object(obj));
-    }
-    Ok(serde_json::to_string_pretty(&serde_json::Value::Array(list))?)
-}
-
-fn to_fhir_json(ms: &MappingSet) -> Result<String> {
-    // Minimal FHIR ConceptMap rendering of the mapping set.
-    let mut elements: Vec<serde_json::Value> = Vec::new();
-    for m in &ms.mappings {
-        let subj = m.get("subject_id").cloned().unwrap_or_default();
-        let obj = m.get("object_id").cloned().unwrap_or_default();
-        let equivalence = match m.get("predicate_id").map(String::as_str) {
-            Some("skos:exactMatch") | Some("owl:equivalentClass") => "equivalent",
-            Some("skos:broadMatch") => "wider",
-            Some("skos:narrowMatch") => "narrower",
-            Some("rdfs:subClassOf") => "subsumes",
-            _ => "relatedto",
-        };
-        elements.push(serde_json::json!({
-            "code": subj,
-            "target": [{"code": obj, "equivalence": equivalence}],
-        }));
-    }
-    let cm = serde_json::json!({
-        "resourceType": "ConceptMap",
-        "url": ms.metadata.get("mapping_set_id").map(super::value_to_cell).unwrap_or_default(),
-        "group": [{"element": elements}],
-    });
-    Ok(serde_json::to_string_pretty(&cm)?)
 }
 
 // ──────────────────────────────── help text ─────────────────────────────────

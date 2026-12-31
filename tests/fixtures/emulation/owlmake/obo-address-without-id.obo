@@ -1,0 +1,8 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)\nPrefix(xml:=<http://www.w3.org/XML/1998/namespace>)\nPrefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\n\nOntology(Annotation(rdfs:seeAlso <mailto:x@example.org>)\n\nDeclaration(Class(<doi:10.1000/1>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/X_1>))\n\n\n############################\n#   Classes\n############################\n\n# Class: <doi:10.1000/1> (one)\n\nAnnotationAssertion(rdfs:label <doi:10.1000/1> \"one\")\n\n# Class: <http://purl.obolibrary.org/obo/X_1> (<http://purl.obolibrary.org/obo/X_1>)\n\nAnnotationAssertion(rdfs:seeAlso <http://purl.obolibrary.org/obo/X_1> <mailto:x@example.org>)\nSubClassOf(<http://purl.obolibrary.org/obo/X_1> <doi:10.1000/1>)\n\n\n)
+
+[Term]
+id: X:1
+
