@@ -14,12 +14,26 @@ const LISTED_AGAIN: usize = 6;
 /// A table of fewer slots doubles where a slot would become a tree.
 const SLOTS_FOR_TREES: usize = 64;
 
+/// What a table gives back.
+pub struct ReadBack {
+    /// The order of the keys: their places among those put in.
+    pub order: Vec<usize>,
+    /// The slots the table has then.
+    pub slots: usize,
+}
+
 /// The order the keys with these hashes are given back in, which are put into the table
 /// one after another: their places in `hashes`. Keys of one tree whose hashes are equal
 /// have no order of their own, and here the later is before the earlier.
 pub fn read_back(hashes: &[i32]) -> Vec<usize> {
+    read_back_from(16, hashes).order
+}
+
+/// [`read_back`] for a table that begins with `slots`, a power of two. One that is emptied
+/// keeps the slots it had.
+pub fn read_back_from(slots: usize, hashes: &[i32]) -> ReadBack {
     let mut table = Table {
-        slots: vec![None; 16],
+        slots: vec![None; slots],
         keys: hashes.iter().map(|&h| Key { hash: h ^ ((h as u32) >> 16) as i32, ..Key::default() }).collect(),
     };
     for key in 0..hashes.len() {
@@ -32,7 +46,7 @@ pub fn read_back(hashes: &[i32]) -> Vec<usize> {
     for slot in &table.slots {
         order.extend(table.linked(*slot));
     }
-    order
+    ReadBack { order, slots: table.slots.len() }
 }
 
 #[derive(Clone, Default)]

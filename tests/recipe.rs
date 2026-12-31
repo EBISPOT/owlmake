@@ -190,8 +190,8 @@ fn a_lines_redirections_are_applied_as_the_shell_applies_them() {
 
 /// `robot … 2> FILE` makes FILE and writes there what the command says on
 /// standard error: nothing when it has nothing to say, whatever progress it
-/// would show a terminal, and otherwise the violations it finds, with no time of
-/// day. What the recipe builds is what it builds without the redirection, byte
+/// would show a terminal, and otherwise the violations it finds and what the file it
+/// writes leaves out, with no time of day. What the recipe builds is what it builds without the redirection, byte
 /// for byte, whether it is one command or several and whichever of them is
 /// redirected. Why a command failed is said on standard output, by the command
 /// and by a script that calls it. Built from the plan alone, with the Makefile
@@ -208,6 +208,10 @@ fn an_ontology_command_writes_its_errors_to_the_file_it_is_given() {
         let out = std::process::Command::new(BIN).args(["make", target]).current_dir(&dir).output().unwrap();
         (dir, out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
     };
+    // What an OBO graph of `in.owl` does not say.
+    const NOT_IN_A_GRAPH: &str = "WARN: the OBO graph leaves out 19 axiom(s): 19 DisjointClasses (first: \
+        DisjointClasses(<http://purl.obolibrary.org/obo/BFO_0000002> <http://purl.obolibrary.org/obo/BFO_0000003>))\n\
+        WARN: the OBO graph leaves out the language or the datatype of 292 value(s)\n";
     // (the target, its recipe, how many error files the recipe makes)
     let cases = [
         ("one.owl", "\trobot convert -i in.owl -o $@ 2> 1.log\n", 1),
@@ -225,7 +229,8 @@ fn an_ontology_command_writes_its_errors_to_the_file_it_is_given() {
         assert!(ok, "`{recipe}`:\n{err}");
         for log in 1..=logs {
             let said = std::fs::read_to_string(dir.join(format!("{log}.log")));
-            assert_eq!(said.ok().as_deref(), Some(""), "`{recipe}`: {log}.log\n{err}");
+            let expected = if (target, log) == ("both.json", 2) { NOT_IN_A_GRAPH } else { "" };
+            assert_eq!(said.ok().as_deref(), Some(expected), "`{recipe}`: {log}.log\n{err}");
         }
         let plain = regex::Regex::new(r" 2>>? \d\.log").unwrap().replace_all(recipe, "").into_owned();
         let (plain_dir, ok, err) = build(&format!("errors-{i}-plain"), target, &plain);
@@ -1732,7 +1737,6 @@ fn a_materialization_leaves_an_import_what_it_entails() {
         ("materialize -i edit.ofn", "all.ofn"),
         ("materialize -i edit.ofn --term http://example.org/r", "one.ofn"),
         ("materialize -i edit.ofn --reasoner hermit", "hermit.ofn"),
-        ("materialize -i edit.ofn --create-new-ontology true", "new.ofn"),
         ("materialize -i ring.ofn", "ring.ofn"),
         ("materialize -i edit.ofn materialize", "twice.ofn"),
         ("materialize -i edit.ofn reduce", "reduced.ofn"),
@@ -1742,6 +1746,9 @@ fn a_materialization_leaves_an_import_what_it_entails() {
     ];
     let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
     let _ = std::fs::remove_dir_all(written_as_robot_writes("materialize-imports", &commands));
+    let new = "materialize -i edit.ofn --create-new-ontology true".to_string();
+    let commands = [(new, "new.ofn".to_string(), "new.ofn".to_string())];
+    let _ = std::fs::remove_dir_all(written_as_odk_1_6_1_writes("materialize-imports", &commands));
 }
 
 /// What an import names in the annotations of itself is of its signature, though none of
@@ -2307,10 +2314,13 @@ fn a_subset_module_and_the_built_in_entities_are_written_as_robot_writes_them() 
         (format!("{} --imports exclude", subset("root", "property")), "property-excluded.ofn".to_string()),
         (format!("{} --annotate-with-source true", subset("root", "root")), "sources.owl".to_string()),
     ];
-    commands.extend(["root", "individuals", "unions", "itself", "unread", "only", "nested", "denied", "nothing", "left-out", "everything", "reflexive"].map(|name| (subset(name, name), format!("{name}.ofn"))));
+    commands.extend(["root", "individuals", "unions", "itself", "unread", "only", "nested", "nothing", "left-out", "everything", "reflexive"].map(|name| (subset(name, name), format!("{name}.ofn"))));
     commands.extend(["ttl", "owl"].map(|format| ("convert -i built-in.ofn".to_string(), format!("built-in.{format}"))));
     let commands: Vec<_> = commands.into_iter().map(|(command, name)| (command, name.clone(), name)).collect();
     let _ = std::fs::remove_dir_all(written_as_robot_writes("subset-module", &commands));
+    // Of a class that contradicts itself, a statement of what it is below is left out.
+    let commands = [(subset("denied", "denied"), "denied.ofn".to_string(), "denied.ofn".to_string())];
+    let _ = std::fs::remove_dir_all(written_as_odk_1_6_1_writes("subset-module", &commands));
 }
 
 /// A merge reads each input once for each time the command names it. The input
@@ -5543,8 +5553,8 @@ fn a_template_step_fails_on_an_unreadable_row_unless_forced() {
 
 /// A planned annotate step does everything its options say, as ROBOT 1.9.11
 /// does it: merge an annotation file, annotate the axioms with where they are
-/// derived from, assert what defines each entity, and replace the annotations
-/// of the axioms.
+/// derived from, assert what defines each entity, and, under a plan that emulates
+/// it, replace the annotations of the axioms.
 #[test]
 fn a_planned_annotate_does_what_every_option_says() {
     let root = workdir("annotate-options");
@@ -5562,7 +5572,7 @@ fn a_planned_annotate_does_what_every_option_says() {
                    \x20   needs: [annotate-options-subclasses.ofn]\n    steps:\n\
                    \x20     - op: annotate\n\
                    \x20       axiom_annotations: ['rdfs:comment', x, 'rdfs:comment', y, 'dc:source', s]\n";
-    let (ok, err) = make_own_plan(&root, targets, &["all.ofn", "axiom.ofn"]);
+    let (ok, err) = make_own_plan_stating(&root, "emulate_robot_version: 1.9.11\n", targets, &["all.ofn", "axiom.ofn"]);
     assert!(ok, "the build failed:\n{err}");
     for (target, robot) in [
         ("all.ofn", "annotate-options.all.robot.ofn"),
@@ -5577,9 +5587,9 @@ fn a_planned_annotate_does_what_every_option_says() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A planned repair does everything its options say, as ROBOT 1.9.11 does: it
-/// moves the annotations of the properties a step names and of those its file
-/// lists, and merges axiom annotations before it migrates. A file it names that
+/// A planned repair does everything its options say, as ROBOT 1.9.11 does, which its
+/// plan emulates: it moves the annotations of the properties a step names and of those
+/// its file lists, and merges axiom annotations before it migrates. A file it names that
 /// is not there fails the build.
 #[test]
 fn a_planned_repair_does_what_every_option_says() {
@@ -5605,8 +5615,9 @@ fn a_planned_repair_does_what_every_option_says() {
         target("missing.ofn", "", "        invalid_references: true\n        annotation_properties_file: absent.txt\n"),
     ]
     .concat();
+    let emulated = "emulate_robot_version: 1.9.11\n";
     let built = ["migrate.ofn", "file.ofn", "both.ofn"];
-    let (ok, err) = make_own_plan(&root, &targets, &built);
+    let (ok, err) = make_own_plan_stating(&root, emulated, &targets, &built);
     assert!(ok, "the build failed:\n{err}");
     for target in built {
         let robot = format!("repair-deprecated.{}.robot.ofn", target.trim_end_matches(".ofn"));
@@ -5616,7 +5627,7 @@ fn a_planned_repair_does_what_every_option_says() {
             "{target}"
         );
     }
-    let (ok, err) = make_own_plan(&root, &targets, &["missing.ofn"]);
+    let (ok, err) = make_own_plan_stating(&root, emulated, &targets, &["missing.ofn"]);
     assert!(!ok && err.contains("absent.txt"), "the build should fail on the missing file:\n{err}");
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -7555,8 +7566,9 @@ fn an_option_of_the_launcher_holds_for_every_command() {
 /// is built without it. `robot/` holds every file ROBOT 1.9.11 writes for the lines of `lines.txt`, each after
 /// the file it is for; a line that writes no such file fails, and one marked
 /// `fails` fails having written it. The lines of `given-prefixes`, whose OBO loses a
-/// declaration, and those of `undeclared`, where an ontology refused as OBO leaves an empty
-/// file, follow ODK 1.7. A line marked `refused` is one no plan can
+/// declaration, those of `undeclared`, where an ontology refused as OBO leaves an empty
+/// file, and those of `template`, whose graph has one text definition of two, follow ODK 1.7.
+/// A line marked `refused` is one no plan can
 /// state, and its target fails by name. A module of unsatisfiable classes has the
 /// ontology's IRI, where ROBOT gives it another one each time, so the files of
 /// `unsatisfiable` have the ontology's.
@@ -7607,7 +7619,7 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
             }
         }
         let (options, release) = match set {
-            "given-prefixes" | "undeclared" => ("__emulate-robot-version=1.9.11 __emulate-odk-version=1.7.0 ", "ODK_VERSION_MAKEFILE=v1.7\n"),
+            "given-prefixes" | "undeclared" | "template" => ("__emulate-robot-version=1.9.11 __emulate-odk-version=1.7.0 ", "ODK_VERSION_MAKEFILE=v1.7\n"),
             _ => ("", ""),
         };
         let mut makefile = format!("{release}ROBOT=robot\nall: {}\n\n", lines.iter().map(|l| l.0).collect::<Vec<_>>().join(" "));

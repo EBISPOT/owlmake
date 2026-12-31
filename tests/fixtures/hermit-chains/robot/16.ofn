@@ -1,0 +1,110 @@
+Prefix(:=<http://x/o.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x/o.owl>
+
+Declaration(Class(<http://x/c#A>))
+Declaration(Class(<http://x/c#B>))
+Declaration(Class(<http://x/c#C>))
+Declaration(Class(<http://x/c#D>))
+Declaration(Class(<http://x/c#Def0>))
+Declaration(Class(<http://x/c#Def1>))
+Declaration(Class(<http://x/c#Def2>))
+Declaration(Class(<http://x/c#Def3>))
+Declaration(Class(<http://x/c#E>))
+Declaration(Class(<http://x/c#F>))
+Declaration(Class(<http://x/c#G>))
+Declaration(Class(<http://x/c#H>))
+Declaration(ObjectProperty(<http://x/fd>))
+Declaration(ObjectProperty(<http://x/k>))
+Declaration(ObjectProperty(<http://x/located_in>))
+Declaration(ObjectProperty(<http://x/y>))
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://x/fd> (<http://x/fd>)
+
+SubObjectPropertyOf(<http://x/fd> <http://x/y>)
+InverseObjectProperties(<http://x/fd> <http://x/located_in>)
+
+# Object Property: <http://x/y> (<http://x/y>)
+
+SubObjectPropertyOf(<http://x/y> <http://x/located_in>)
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://x/c#A> (<http://x/c#A>)
+
+SubClassOf(<http://x/c#A> owl:Thing)
+SubClassOf(<http://x/c#A> ObjectSomeValuesFrom(<http://x/k> <http://x/c#D>))
+SubClassOf(<http://x/c#A> ObjectSomeValuesFrom(<http://x/k> <http://x/c#G>))
+
+# Class: <http://x/c#B> (<http://x/c#B>)
+
+SubClassOf(<http://x/c#B> owl:Thing)
+SubClassOf(<http://x/c#B> ObjectSomeValuesFrom(<http://x/located_in> <http://x/c#H>))
+SubClassOf(<http://x/c#B> ObjectAllValuesFrom(<http://x/y> <http://x/c#Def0>))
+
+# Class: <http://x/c#C> (<http://x/c#C>)
+
+SubClassOf(<http://x/c#C> <http://x/c#Def3>)
+SubClassOf(<http://x/c#C> ObjectSomeValuesFrom(<http://x/located_in> <http://x/c#G>))
+
+# Class: <http://x/c#D> (<http://x/c#D>)
+
+SubClassOf(<http://x/c#D> <http://x/c#Def3>)
+SubClassOf(<http://x/c#D> ObjectSomeValuesFrom(<http://x/y> <http://x/c#G>))
+
+# Class: <http://x/c#Def0> (<http://x/c#Def0>)
+
+EquivalentClasses(<http://x/c#Def0> ObjectSomeValuesFrom(<http://x/located_in> <http://x/c#E>))
+SubClassOf(<http://x/c#Def0> owl:Thing)
+
+# Class: <http://x/c#Def1> (<http://x/c#Def1>)
+
+EquivalentClasses(<http://x/c#Def1> ObjectSomeValuesFrom(<http://x/y> <http://x/c#A>))
+SubClassOf(<http://x/c#Def1> owl:Thing)
+
+# Class: <http://x/c#Def2> (<http://x/c#Def2>)
+
+EquivalentClasses(<http://x/c#Def2> ObjectSomeValuesFrom(<http://x/k> <http://x/c#H>))
+SubClassOf(<http://x/c#Def2> owl:Thing)
+
+# Class: <http://x/c#Def3> (<http://x/c#Def3>)
+
+EquivalentClasses(<http://x/c#Def3> ObjectSomeValuesFrom(<http://x/located_in> <http://x/c#G>))
+SubClassOf(<http://x/c#Def3> owl:Thing)
+
+# Class: <http://x/c#E> (<http://x/c#E>)
+
+SubClassOf(<http://x/c#E> owl:Thing)
+SubClassOf(<http://x/c#E> ObjectSomeValuesFrom(<http://x/located_in> <http://x/c#F>))
+SubClassOf(<http://x/c#E> ObjectSomeValuesFrom(<http://x/located_in> <http://x/c#H>))
+
+# Class: <http://x/c#F> (<http://x/c#F>)
+
+SubClassOf(<http://x/c#F> <http://x/c#Def3>)
+SubClassOf(<http://x/c#F> ObjectSomeValuesFrom(<http://x/y> <http://x/c#G>))
+
+# Class: <http://x/c#G> (<http://x/c#G>)
+
+SubClassOf(<http://x/c#G> owl:Thing)
+SubClassOf(<http://x/c#G> ObjectSomeValuesFrom(<http://x/y> <http://x/c#H>))
+
+# Class: <http://x/c#H> (<http://x/c#H>)
+
+SubClassOf(<http://x/c#H> owl:Thing)
+
+
+SubObjectPropertyOf(ObjectInverseOf(<http://x/y>) <http://x/located_in>)
+SubObjectPropertyOf(ObjectPropertyChain(<http://x/k> <http://x/y>) <http://x/y>)
+)
