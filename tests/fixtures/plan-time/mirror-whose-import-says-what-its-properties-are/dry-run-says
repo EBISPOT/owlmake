@@ -1,0 +1,6 @@
+# The rule that puts a fetched mirror in place is one owlmake does itself, for every mirror:
+# it says the comparison and the copy, and not the messages of the rule around them.
+robot --catalog catalog-v001.xml convert --input up/v.ttl --output tmp/mirror-v.owl
+if ! cmp -s tmp/mirror-v.owl mirror/v.owl; then cp tmp/mirror-v.owl mirror/v.owl; fi
+cp mirror/v.owl imports/v_import.owl
+cp imports/v_import.owl out.txt

@@ -226,7 +226,7 @@ fn read_table(path: &Path, allow_duplicates: bool) -> Result<Vec<Row>> {
     if !path.exists() {
         bail!("MISSING FILE ERROR mappings file '{name}' does not exist.");
     }
-    let text = std::fs::read_to_string(path).with_context(|| format!("reading {name}"))?;
+    let text = crate::io::text::read(path).with_context(|| format!("reading {name}"))?;
     let mut records = crate::table::read_instructions(&text, delim)
         .map_err(|e| anyhow::anyhow!("mappings file '{name}': {e}"))?
         .into_iter();

@@ -1,0 +1,16 @@
+exit 0
+make MIR=false mirror/a.owl
+if [ false = true ]; then cp up/a.ofn tmp/mirror-a.owl; fi
+echo asked for the mirror >> runs.txt
+if [ -f tmp/mirror-a.owl ]; then cp tmp/mirror-a.owl mirror/a.owl; fi
+echo went to its end >> runs.txt
+make MIR=false IMP=false mirror/a.owl
+if [ false = true ]; then cp up/a.ofn tmp/mirror-a.owl; fi
+echo asked for the mirror >> runs.txt
+if [ -f tmp/mirror-a.owl ]; then cp tmp/mirror-a.owl mirror/a.owl; fi
+ls mirror >> runs.txt
+make mirror/a.owl
+if [ true = true ]; then cp up/a.ofn tmp/mirror-a.owl; fi
+echo asked for the mirror >> runs.txt
+if [ -f tmp/mirror-a.owl ]; then cp tmp/mirror-a.owl mirror/a.owl; fi
+cat runs.txt mirror/a.owl > out.txt

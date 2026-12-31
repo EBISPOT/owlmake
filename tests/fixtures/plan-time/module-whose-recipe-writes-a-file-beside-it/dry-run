@@ -1,0 +1,6 @@
+exit 0
+robot convert -i up/a.ofn -o mirror/a.owl
+if [ true = true ]; then robot annotate -i mirror/a.owl --version-iri http://example.org/a/1 --output imports/a_part.tmp.owl && \
+	robot annotate -i imports/a_part.tmp.owl --version-iri http://example.org/a/2 --output imports/a_import.owl.tmp.owl && mv imports/a_import.owl.tmp.owl imports/a_import.owl; fi
+ls imports > out.txt
+cat imports/a_import.owl >> out.txt

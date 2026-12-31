@@ -1,0 +1,11 @@
+Makefile
+catalog-v001.xml
+imports/.gitkeep
+imports/v_import.owl
+mirror/.gitkeep
+mirror/v.owl
+out.txt
+tmp/.gitkeep
+tmp/mirror-v.owl
+up/kinds.ofn
+up/v.ttl

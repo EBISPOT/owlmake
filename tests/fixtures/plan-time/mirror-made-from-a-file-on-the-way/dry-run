@@ -1,0 +1,37 @@
+exit 0
+make mirror/b.owl
+cp up/b.txt up/b.mid
+echo made up/b.mid >> runs.txt
+cp up/b.mid mirror/b.owl
+echo made mirror/b.owl >> runs.txt
+rm up/b.mid
+make all
+cp up/b.txt up/b.mid
+echo made up/b.mid >> runs.txt
+cp up/b.mid mirror/b.owl
+echo made mirror/b.owl >> runs.txt
+cp mirror/b.owl imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
+rm up/b.mid mirror/b.owl
+echo again >> runs.txt
+make all
+cp up/b.txt up/b.mid
+echo made up/b.mid >> runs.txt
+cp up/b.mid mirror/b.owl
+echo made mirror/b.owl >> runs.txt
+cp mirror/b.owl imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
+rm up/b.mid mirror/b.owl
+touch -d '1 hour ago' mirror/b.owl
+touch -d '1 minute ago' imports/b_import.owl
+echo more >> up/b.txt
+make all
+cp up/b.txt up/b.mid
+echo made up/b.mid >> runs.txt
+cp up/b.mid mirror/b.owl
+echo made mirror/b.owl >> runs.txt
+cp mirror/b.owl imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
+rm up/b.mid mirror/b.owl
+ls up >> runs.txt
+cat runs.txt imports/b_import.owl > out.txt

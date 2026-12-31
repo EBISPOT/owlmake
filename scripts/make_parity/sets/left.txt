@@ -1,0 +1,720 @@
+=== 1267-both-tested
+--- Makefile
+IMP = false
+MIR = false
+IMPORTS = a
+imports/a_import.owl: mirror/a.owl
+	cp $< $@
+ifeq ($(MIR),true)
+mirror/a.owl: up.ofn
+	if [ $(MIR) = true ] && [ $(IMP) = true ]; then cp up.ofn $@; fi
+	echo 'mirror' >> log.txt
+else
+mirror/a.owl:
+	@echo "Not refreshing $@"
+endif
+--- mirror/a.owl age=100
+old
+--- up.ofn age=900
+up
+--- imports/a_import.owl age=50
+mod
+--- mirror/.keep age=900
+
+--- imports/.keep age=900
+
+--- runs
+MIR=true mirror/a.owl
+IMP=true MIR=true mirror/a.owl
+IMP=true mirror/a.owl
+mirror/a.owl
+MIR=true imports/a_import.owl
+
+=== 1267-both-tested-older
+--- Makefile
+IMP = false
+MIR = false
+IMPORTS = a
+imports/a_import.owl: mirror/a.owl
+	cp $< $@
+ifeq ($(MIR),true)
+mirror/a.owl: up.ofn
+	if [ $(MIR) = true ] && [ $(IMP) = true ]; then cp up.ofn $@; fi
+	echo 'mirror' >> log.txt
+else
+mirror/a.owl:
+	@echo "Not refreshing $@"
+endif
+--- mirror/a.owl age=900
+old
+--- up.ofn age=100
+up
+--- imports/a_import.owl age=50
+mod
+--- mirror/.keep age=900
+
+--- imports/.keep age=900
+
+--- runs
+MIR=true mirror/a.owl
+IMP=true MIR=true mirror/a.owl
+MIR=true imports/a_import.owl
+
+=== 1267-both-tested-none
+--- Makefile
+IMP = false
+MIR = false
+IMPORTS = a
+imports/a_import.owl: mirror/a.owl
+	cp $< $@
+ifeq ($(MIR),true)
+mirror/a.owl: up.ofn
+	if [ $(MIR) = true ] && [ $(IMP) = true ]; then cp up.ofn $@; fi
+	echo 'mirror' >> log.txt
+else
+mirror/a.owl:
+	@echo "Not refreshing $@"
+endif
+--- up.ofn age=100
+up
+--- mirror/.keep age=900
+
+--- imports/.keep age=900
+
+--- runs
+MIR=true mirror/a.owl
+IMP=true MIR=true mirror/a.owl
+MIR=true imports/a_import.owl
+
+=== 1267-no-recipe
+--- Makefile
+IMP = false
+IMPORTS = a
+imports/%_import.owl: mirror/%.owl
+	cp $< $@
+ifeq ($(IMP),true)
+mirror-a:
+	echo 'fetch' >> log.txt
+.PHONY: mirror-a
+endif
+mirror/%.owl: mirror-%
+--- mirror/a.owl age=500
+old
+--- imports/a_import.owl age=50
+mod
+--- mirror/.keep age=900
+
+--- imports/.keep age=900
+
+--- runs
+IMP=true imports/a_import.owl
+IMP=true mirror/a.owl
+imports/a_import.owl
+mirror/a.owl
+
+=== 1267-no-recipe-older
+--- Makefile
+IMP = false
+IMPORTS = a
+imports/%_import.owl: mirror/%.owl
+	cp $< $@
+ifeq ($(IMP),true)
+mirror-a:
+	echo 'fetch' >> log.txt
+.PHONY: mirror-a
+endif
+mirror/%.owl: mirror-%
+--- mirror/a.owl age=50
+old
+--- imports/a_import.owl age=500
+mod
+--- mirror/.keep age=900
+
+--- imports/.keep age=900
+
+--- runs
+IMP=true imports/a_import.owl
+IMP=true mirror/a.owl
+imports/a_import.owl
+
+=== 1267-no-recipe-none
+--- Makefile
+IMP = false
+IMPORTS = a
+imports/%_import.owl: mirror/%.owl
+	cp $< $@
+ifeq ($(IMP),true)
+mirror-a:
+	echo 'fetch' >> log.txt
+.PHONY: mirror-a
+endif
+mirror/%.owl: mirror-%
+--- mirror/.keep age=900
+
+--- imports/.keep age=900
+
+--- runs
+IMP=true imports/a_import.owl
+IMP=true mirror/a.owl
+imports/a_import.owl
+
+=== 1267-bare-secondary
+--- Makefile
+.PHONY: all
+all: f.c g.c
+%.c: %.b
+	cp $< $@
+	@echo $@ >> log.txt
+%.b: %.a
+	cp $< $@
+	@echo $@ >> log.txt
+.INTERMEDIATE: g.b
+.SECONDARY:
+--- f.a age=400
+f
+--- g.a age=400
+g
+--- g.b age=450
+gb
+--- runs
+all
+all ;; all
+
+=== 1267-ages
+--- Makefile
+h.e: g.c g.d f.d
+	cat $^ > $@
+	@echo $@ >> log.txt
+%.c: %.b
+	cp $< $@
+	@echo $@ >> log.txt
+%.d: %.c
+	cp $< $@
+	@echo $@ >> log.txt
+g.b: g.a
+	cp $< $@
+	@echo $@ >> log.txt
+.INTERMEDIATE: g.c g.b f.d
+--- g.a age=400
+ga
+--- g.b age=450
+gb
+--- g.d age=150
+gd
+--- f.a age=100
+fa
+--- f.b age=350
+fb
+--- f.d age=150
+fd
+--- h.e age=450
+he
+--- runs
+h.e
+h.e ;; h.e
+
+=== 1219-name-reads-imp
+--- Makefile
+IMP = true
+MIR = false
+IMPORTS = a
+TMPDIR = tmp
+MIRRORDIR = mirror
+all: imports/a_import.owl
+imports/a_import.owl: mirror/a.owl
+	cp $< $@
+ifeq ($(MIR),true)
+.PHONY: mirror-a
+mirror-a:
+	if [ $(IMP) = true ]; then cp up/a.txt tmp/mirror-a.owl; fi
+endif
+$(MIRRORDIR)/%.owl: mirror-%
+	if [ -f $(TMPDIR)/mirror-$*.owl ]; then if cmp -s $(TMPDIR)/mirror-$*.owl $@ ; then echo "Mirror identical, ignoring."; else echo "Mirrors different, updating." && cp $(TMPDIR)/mirror-$*.owl $@; fi; fi
+--- mirror/a.owl age=500
+old
+--- up/a.txt age=300
+up
+--- imports/a_import.owl age=50
+mod
+--- mirror/.keep age=900
+
+--- imports/.keep age=900
+
+--- tmp/.keep age=900
+
+--- runs
+IMP=false mirror/a.owl
+IMP=false all
+IMP=false MIR=true mirror/a.owl
+MIR=true mirror/a.owl
+mirror/a.owl
+IMP=false MIR=true all
+all
+
+=== 1219-name-reads-imp-none
+--- Makefile
+IMP = true
+MIR = false
+IMPORTS = a
+TMPDIR = tmp
+MIRRORDIR = mirror
+all: imports/a_import.owl
+imports/a_import.owl: mirror/a.owl
+	cp $< $@
+ifeq ($(MIR),true)
+.PHONY: mirror-a
+mirror-a:
+	if [ $(IMP) = true ]; then cp up/a.txt tmp/mirror-a.owl; fi
+endif
+$(MIRRORDIR)/%.owl: mirror-%
+	if [ -f $(TMPDIR)/mirror-$*.owl ]; then if cmp -s $(TMPDIR)/mirror-$*.owl $@ ; then echo "Mirror identical, ignoring."; else echo "Mirrors different, updating." && cp $(TMPDIR)/mirror-$*.owl $@; fi; fi
+--- up/a.txt age=300
+up
+--- mirror/.keep age=900
+
+--- imports/.keep age=900
+
+--- tmp/.keep age=900
+
+--- runs
+IMP=false mirror/a.owl
+IMP=false all
+MIR=true all
+IMP=false MIR=true all
+
+=== 1219-name-writes
+--- Makefile
+MIR = true
+IMPORTS = z
+ifeq ($(MIR),true)
+mirror/z.owl: up/z.ofn
+	cat $< > $@
+else
+.PHONY: mirror-z
+mirror-z:
+	cat up/z.ofn > mirror/z.owl
+mirror/z.owl: mirror-z
+endif
+--- mirror/z.owl age=500
+old
+--- up/z.ofn age=300
+up
+--- mirror/.keep age=900
+
+--- runs
+MIR=false mirror/z.owl
+mirror/z.owl
+MIR=false mirror/z.owl ;; MIR=false mirror/z.owl
+MIR=false mirror-z
+
+=== 1219-name-writes-none
+--- Makefile
+MIR = true
+IMPORTS = z
+ifeq ($(MIR),true)
+mirror/z.owl: up/z.ofn
+	cat $< > $@
+else
+.PHONY: mirror-z
+mirror-z:
+	cat up/z.ofn > mirror/z.owl
+mirror/z.owl: mirror-z
+endif
+--- up/z.ofn age=300
+up
+--- mirror/.keep age=900
+
+--- runs
+MIR=false mirror/z.owl
+mirror/z.owl
+
+=== 1225-first-rule-is-mirror
+--- Makefile
+ONT = x
+IMPORTS = b
+mirror/b.owl: b.ofn
+	cp $< $@
+
+imports/%_import.owl: mirror/%.owl
+	cp $< $@
+--- b.ofn age=300
+b
+--- mirror/.keep age=900
+
+--- imports/.keep age=900
+
+--- runs
+env:NOTHING=1
+mirror/b.owl
+-n
+
+=== 1225-ignored-errors
+--- Makefile
+ONT = x
+IMPORTS = b
+all: out.txt
+out.txt: mirror/b.owl
+	cp $< $@
+mirror/b.owl: b.ofn
+	false
+	cp $< $@
+
+imports/%_import.owl: mirror/%.owl
+	cp $< $@
+--- b.ofn age=300
+b
+--- mirror/.keep age=900
+
+--- imports/.keep age=900
+
+--- runs
+-i out.txt
+out.txt
+-k out.txt
+-i mirror/b.owl
+
+=== 1225-missing-on-the-way
+--- Makefile
+ONT = x
+IMPORTS = b
+all: out.txt
+out.txt: mirror/b.owl
+	cp $< $@
+	@echo $@ >> log.txt
+mirror/%.owl: %.mid
+	cp $< $@
+	@echo $@ >> log.txt
+%.mid: %.txt
+	cp $< $@
+	@echo $@ >> log.txt
+
+imports/%_import.owl: mirror/%.owl
+	cp $< $@
+--- b.txt age=900
+b
+--- mirror/b.owl age=300
+m
+--- mirror/.keep age=900
+
+--- imports/.keep age=900
+
+--- runs
+out.txt
+mirror/b.owl
+-B out.txt
+
+=== 1225-missing-on-the-way-older
+--- Makefile
+ONT = x
+IMPORTS = b
+all: out.txt
+out.txt: mirror/b.owl
+	cp $< $@
+	@echo $@ >> log.txt
+mirror/%.owl: %.mid
+	cp $< $@
+	@echo $@ >> log.txt
+%.mid: %.txt
+	cp $< $@
+	@echo $@ >> log.txt
+
+imports/%_import.owl: mirror/%.owl
+	cp $< $@
+--- b.txt age=100
+b
+--- mirror/b.owl age=300
+m
+--- mirror/.keep age=900
+
+--- imports/.keep age=900
+
+--- runs
+out.txt
+mirror/b.owl
+
+=== 1225-merged
+--- Makefile
+ONT = x
+IMPORTS = b c
+imports/%_import.owl: mirror/merged.owl
+	cp $< $@
+	@echo $@ >> log.txt
+mirror/merged.owl: mirror/b.owl mirror/c.owl
+	cat $^ > $@
+	@echo $@ >> log.txt
+mirror/b.owl: b.ofn
+	cp $< $@
+	@echo $@ >> log.txt
+mirror/c.owl: c.ofn
+	cp $< $@
+	@echo $@ >> log.txt
+--- b.ofn age=300
+b
+--- c.ofn age=300
+c
+--- mirror/.keep age=900
+
+--- imports/.keep age=900
+
+--- runs
+imports/c_import.owl
+imports/b_import.owl
+
+=== 1225-merged-fails
+--- Makefile
+ONT = x
+IMPORTS = b c
+imports/%_import.owl: mirror/merged.owl
+	cp $< $@
+	@echo $@ >> log.txt
+mirror/merged.owl: mirror/b.owl mirror/c.owl
+	cat $^ > $@
+	@echo $@ >> log.txt
+mirror/b.owl: b.ofn
+	cp $< $@
+	@echo $@ >> log.txt
+mirror/c.owl: c.ofn
+	cp $< $@
+	@echo $@ >> log.txt
+--- c.ofn age=300
+c
+--- mirror/.keep age=900
+
+--- imports/.keep age=900
+
+--- runs
+imports/c_import.owl
+-k imports/c_import.owl
+
+=== 1268-pattern-name
+--- Makefile
+IMP = true
+IMPORTS = a
+ifeq ($(IMP),true)
+mirror-a:
+	echo fetched
+.PHONY: mirror-a
+endif
+mirror/%.owl: mirror-a
+	cp up.ofn $@
+--- mirror/a.owl age=300
+m
+--- up.ofn age=500
+up
+--- mirror/.keep age=900
+
+--- runs
+IMP=false mirror/a.owl
+mirror/a.owl
+IMP=false all
+
+=== 1268-pattern-name-none
+--- Makefile
+IMP = true
+IMPORTS = a
+ifeq ($(IMP),true)
+mirror-a:
+	echo fetched
+.PHONY: mirror-a
+endif
+mirror/%.owl: mirror-a
+	cp up.ofn $@
+--- up.ofn age=500
+up
+--- mirror/.keep age=900
+
+--- runs
+IMP=false mirror/a.owl
+mirror/a.owl
+
+=== 1268-bare-fails
+--- Makefile
+IMP = false
+IMPORTS = a
+.PHONY: all
+all: imports/a_import.owl
+ifeq ($(IMP),true)
+n:
+.PHONY: n
+endif
+imports/a_import.owl: mirror/a.owl t.txt
+	cp mirror/a.owl $@
+mirror/a.owl: up.ofn
+	cp $< $@
+t.txt: n
+	echo t > $@
+--- up.ofn age=500
+up
+--- mirror/.keep age=900
+
+--- imports/.keep age=900
+
+--- runs
+env:NOTHING=1
+all
+-k all
+IMP=true all
+
+=== 1268-no-rule-on-the-way
+--- Makefile
+.INTERMEDIATE: f.b
+f.c: f.b
+	cp f.a $@
+--- f.a age=300
+fa
+--- f.c age=100
+fc
+--- runs
+f.c
+
+=== 1268-no-rule-on-the-way-older
+--- Makefile
+.INTERMEDIATE: f.b
+f.c: f.b
+	cp f.a $@
+--- f.a age=100
+fa
+--- f.c age=300
+fc
+--- runs
+f.c
+
+=== 1268-no-rule-on-the-way-none
+--- Makefile
+.INTERMEDIATE: f.b
+f.c: f.b
+	cp f.a $@
+--- f.a age=100
+fa
+--- runs
+f.c
+
+=== 1268-no-rule-secondary
+--- Makefile
+.SECONDARY: f.b
+f.c: f.b
+	cp f.a $@
+--- f.a age=300
+fa
+--- f.c age=100
+fc
+--- runs
+f.c
+=== 1268-nr-pattern
+--- Makefile
+.INTERMEDIATE: f.b
+%.c: %.b
+	cp f.a $@
+--- f.a age=300
+f.a
+--- f.c age=100
+f.c
+--- runs
+f.c
+-B f.c
+=== 1268-nr-pattern-none
+--- Makefile
+.INTERMEDIATE: f.b
+%.c: %.b
+	cp f.a $@
+--- f.a age=300
+f.a
+--- runs
+f.c
+-k f.c
+=== 1268-nr-behind
+--- Makefile
+.INTERMEDIATE: f.b f.c
+f.d: f.c
+	cp f.a $@
+f.c: f.b
+	cp f.a $@
+--- f.a age=300
+f.a
+--- f.d age=100
+f.d
+--- runs
+f.d
+-B f.d
+f.c
+=== 1268-nr-behind-old
+--- Makefile
+.INTERMEDIATE: f.b f.c
+f.d: f.c g
+	cp f.a $@
+f.c: f.b
+	cp f.a $@
+--- f.a age=300
+f.a
+--- f.d age=100
+f.d
+--- g age=50
+g
+--- runs
+f.d
+f.c
+=== 1268-nr-bare-secondary
+--- Makefile
+.SECONDARY:
+f.c: f.b
+	cp f.a $@
+--- f.a age=300
+f.a
+--- f.c age=100
+f.c
+--- runs
+f.c
+-B f.c
+=== 1268-nr-there
+--- Makefile
+.INTERMEDIATE: f.b
+f.c: f.b
+	cp f.b $@
+--- f.b age=100
+f.b
+--- f.c age=300
+f.c
+--- runs
+f.c
+f.c ;; f.c
+=== 1268-nr-goal
+--- Makefile
+.INTERMEDIATE: f.b
+all: f.b f.c
+f.c: f.a
+	cp f.a $@
+--- f.a age=100
+f.a
+--- f.c age=300
+f.c
+--- runs
+all
+f.b
+env:X=1
+=== 1268-nr-switch
+--- Makefile
+IMP = true
+ifeq ($(IMP),true)
+.INTERMEDIATE: f.b
+endif
+f.c: f.b
+	cp f.a $@
+--- f.a age=300
+f.a
+--- f.c age=100
+f.c
+--- runs
+f.c
+IMP=false f.c
+=== 1268-nr-order-only
+--- Makefile
+.INTERMEDIATE: f.b
+f.c: f.a | f.b
+	cp f.a $@
+--- f.a age=300
+f.a
+--- f.c age=100
+f.c
+--- runs
+f.c
+-B f.c

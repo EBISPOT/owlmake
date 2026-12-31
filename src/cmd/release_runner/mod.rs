@@ -325,7 +325,7 @@ fn read(options: &Options) -> Result<(Model, Vec<Model>)> {
     let fetched = ["http:", "https:"].iter().any(|scheme| input.starts_with(scheme));
     let path = crate::io::file_iri_path(input).unwrap_or_else(|| input.into());
     let catalog = match &options.catalog {
-        Some(c) => crate::cmd::parse_catalog(c).with_context(|| format!("reading catalog {}", c.display()))?,
+        Some(c) => crate::io::catalog::Catalog::read(c)?,
         None => Default::default(),
     };
     let places = crate::io::imports::Places { catalog: catalog.clone(), web: crate::io::imports::Web::Fetched };
@@ -336,8 +336,7 @@ fn read(options: &Options) -> Result<(Model, Vec<Model>)> {
             crate::io::load(&path)
         }
     })?;
-    let rule =
-        |iri: &str| Ok(crate::cmd::catalog_resolve(&catalog, iri).or_else(|| crate::io::file_iri_path(iri)));
+    let rule = crate::cmd::command_import_rule(&catalog);
     let mut imports = Vec::new();
     crate::cmd::for_each_import(crate::cmd::imports_of(&root), &rule, |source, imported, _| {
         root.imports_closure.get_or_insert_with(Default::default).add(source, &imported);

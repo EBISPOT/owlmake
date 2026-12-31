@@ -158,7 +158,7 @@ fn read_template(path: &std::path::Path) -> anyhow::Result<Vec<Vec<String>>> {
         bail!("TEMPLATE FILE ERROR template file '{name}' does not exist");
     }
     let delimiter = crate::table::delimiter_of(path).map_err(|e| anyhow::anyhow!(e))?;
-    let text = std::fs::read_to_string(path).with_context(|| format!("template {name}"))?;
+    let text = crate::io::text::read(path).with_context(|| format!("template {name}"))?;
     crate::table::read_instructions(&text, delimiter).map_err(|e| anyhow::anyhow!("template {name}: {e}"))
 }
 

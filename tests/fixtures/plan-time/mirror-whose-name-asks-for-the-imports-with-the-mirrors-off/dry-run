@@ -1,0 +1,5 @@
+exit 0
+if [ false = true ]; then cp up/a.ofn tmp/mirror-a.owl; fi
+if [ -f tmp/mirror-a.owl ]; then if cmp -s tmp/mirror-a.owl mirror/a.owl ; then echo "Mirror identical, ignoring."; else echo "Mirrors different, updating." && cp tmp/mirror-a.owl mirror/a.owl; fi; fi
+cp mirror/a.owl imports/a_import.owl
+echo cut >> runs.txt

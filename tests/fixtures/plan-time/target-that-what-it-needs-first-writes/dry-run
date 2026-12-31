@@ -1,0 +1,21 @@
+exit 0
+echo old > a.txt
+echo old > m.txt
+touch -d '2 hours ago' a.txt
+touch -d '1 hour ago' m.txt
+make m.txt
+cat source.in > a.txt
+echo wrote a.txt >> runs.txt
+echo nothing wrote it > a.txt
+echo made a.txt >> runs.txt
+cp a.txt m.txt
+echo made m.txt >> runs.txt
+cat m.txt >> runs.txt
+make m.txt
+cat source.in > a.txt
+echo wrote a.txt >> runs.txt
+echo nothing wrote it > a.txt
+echo made a.txt >> runs.txt
+cp a.txt m.txt
+echo made m.txt >> runs.txt
+cat runs.txt a.txt m.txt > out.txt

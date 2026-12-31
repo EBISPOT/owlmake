@@ -1,0 +1,5 @@
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Ontology: <http://x/o.owl>
+
+Class: <http://x/A>
+    Annotations: rdfs:label "the á"

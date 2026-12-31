@@ -168,7 +168,7 @@ pub fn step(
     // names DOES.
     let rules: Vec<ReportRule> = match &args.profile {
         Some(path) => {
-            let text = std::fs::read_to_string(path)
+            let text = crate::io::text::read(path)
                 .with_context(|| format!("report: reading profile {}", path.display()))?;
             report::parse_profile(&text)?
         }

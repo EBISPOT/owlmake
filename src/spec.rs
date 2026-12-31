@@ -4350,12 +4350,24 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
     // A file that a listing names has a line that names it, though the plan has a target of the
     // name that patterns alone give.
     crate::plan::take_listed_cases(&mut plan.listed_on_the_way, &cases, &on);
-    let listed: std::collections::HashSet<&String> = plan.listed_on_the_way.iter().collect();
+    // Where the build keeps every file of the pattern that makes it, it stays with them, and
+    // so does one that no target makes.
+    let stays = |name: &String| {
+        let fits = |a: &&ArtefactPlan| crate::plan::stems::Stem::of(&a.target, crate::plan::stems::STEM, name).is_some();
+        let mut patterns = plan.pattern_targets.iter().filter(fits).peekable();
+        let is_a_target = || plan.artefacts.iter().chain(&plan.prerequisites).any(|a| a.target == *name);
+        (patterns.peek().is_some() || !is_a_target())
+            && !patterns.any(|a| plan.transient_targets.contains(&a.target) || plan.precious.contains(&a.target))
+            && !plan.precious.contains(name)
+    };
+    let staying: std::collections::HashSet<String> = plan.listed_on_the_way.iter().filter(|name| stays(name)).cloned().collect();
+    let listed: std::collections::HashSet<&String> = plan.listed_on_the_way.iter().filter(|name| !staying.contains(*name)).collect();
     for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()).filter(|a| listed.contains(&a.target)) {
         a.intermediate = false;
         a.branches.iter_mut().for_each(|branch| branch.intermediate = false);
     }
-    let more: Vec<String> = plan.listed_on_the_way.iter().filter(|name| !plan.transient_targets.contains(name)).cloned().collect();
+    let is_more = |name: &&String| !staying.contains(*name) && !plan.transient_targets.contains(name);
+    let more: Vec<String> = plan.listed_on_the_way.iter().filter(is_more).cloned().collect();
     plan.transient_targets.extend(more);
     let mut taken: Vec<(String, String)> = Vec::new();
     for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
@@ -4389,6 +4401,14 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
                 taken.push(("IMP".to_string(), mirror.clone()));
             }
             i.take_mirror(branch);
+            // The name that fetches the mirror is one a run may ask for where these steps are its
+            // recipe, which leaves a copy to put in place.
+            let name = format!("mirror-{}", i.id);
+            let copy = format!("{name}.owl");
+            let is_the_copy = |path: &String| Path::new(path).file_name().is_some_and(|file| file == copy.as_str());
+            if !plan.native_targets.contains(&name) && crate::build::mirror_writes(&i.mirror_steps).iter().any(is_the_copy) {
+                plan.native_targets.push(name);
+            }
         }
     }
     for (flag, target) in taken {

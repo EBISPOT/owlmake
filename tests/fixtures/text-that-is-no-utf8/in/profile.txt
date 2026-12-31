@@ -1,0 +1,2 @@
+WARN	missing_definition
+ERROR	missing_labelá

@@ -33,9 +33,8 @@ use crate::model::{Model, Onto};
 /// Node ids are local to the document: every `_:label` is re-minted, in order of
 /// first mention, from the blank-node counter, exactly as a functional-syntax
 /// read does.
-pub fn load<R: BufRead>(mut reader: R, cfg: ParserConfiguration<RcStr>) -> Result<Model> {
-    let mut text = String::new();
-    reader.read_to_string(&mut text)?;
+pub fn load<R: BufRead>(reader: R, cfg: ParserConfiguration<RcStr>) -> Result<Model> {
+    let text = super::text_from(reader)?;
     let text = with_every_prefix_first(&text);
     let Some((text, names)) = renamed(&text) else { return load_named(&text, cfg) };
     let mut model = load_named(&text, cfg).map_err(|e| anyhow::anyhow!(names.said(&e.to_string())))?;

@@ -1,0 +1,14 @@
+fetched z
+fetched y
+cut imports/y_import.owl
+fetched z
+cut imports/z_import.owl
+fetched z
+fetched y
+cut imports/z_import.owl
+fetched y
+cut imports/y_import.owl
+made mirror/z.owl
+cut imports/z_import.owl
+up y
+up z

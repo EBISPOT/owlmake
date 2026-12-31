@@ -1,0 +1,2 @@
+<?xml version="1.0"?>
+<Ontology xmlns="http://www.w3.org/2002/07/owl#" ontologyIRI="http://x/o.owl"><Declaration><Class IRI="http://x/A"/></Declaration><AnnotationAssertion><AnnotationProperty IRI="http://www.w3.org/2000/01/rdf-schema#label"/><IRI>http://x/A</IRI><Literal>the á</Literal></AnnotationAssertion></Ontology>

@@ -17,8 +17,20 @@ use super::Plan;
 use crate::build::recipe::FileOp;
 
 /// Take the ends of lines out of `plan`, for a run that goes on past a line that fails
-/// where `goes_on`, and stops there otherwise.
+/// where `goes_on`, and stops there otherwise. The recipes of a mirror and of the module
+/// cut from it are recipes as any other's.
 pub fn settle(plan: &mut Plan, goes_on: bool) {
+    let mirrors = crate::spec::mirror_dir(&plan.variables).to_string();
+    // A mirror's recipe that reads an address reads the import's source.
+    let address = |source: &str| (source.starts_with("http://") || source.starts_with("https://")).then(|| source.to_string());
+    for i in &mut plan.imports {
+        let mirror = format!("{mirrors}/{}.owl", i.id);
+        settle_steps(&mut i.steps, Some(&mirror), Some(&i.output), goes_on);
+        settle_steps(&mut i.mirror_steps, address(&i.source).as_deref(), Some(&mirror), goes_on);
+        for b in &mut i.mirror_branches {
+            settle_steps(&mut b.mirror_steps, address(&b.source).as_deref(), Some(&mirror), goes_on);
+        }
+    }
     let targets = plan.artefacts.iter_mut().chain(&mut plan.prerequisites).chain(&mut plan.pattern_targets);
     for a in targets {
         let made = |side_effect_only: bool| (!side_effect_only).then_some(a.target.as_str());

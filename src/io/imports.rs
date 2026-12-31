@@ -28,17 +28,15 @@
 //! numbered and tells its importer nothing, and what goes on to read it says so.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use super::catalog::Catalog;
 use super::entities::{self, Kind};
 use super::property_kinds::{self, Declared};
 use crate::model::Model;
-
-/// Where import IRIs are read from, as a catalog file states it.
-type Catalog = BTreeMap<String, PathBuf>;
 
 /// The catalog a document's imports are found through when the run names none.
 const CATALOG_BESIDE: &str = "catalog-v001.xml";
@@ -157,14 +155,45 @@ pub(crate) struct Held {
 /// The size and time of a file.
 pub(crate) type Stamp = (u64, std::time::SystemTime);
 
-/// Where an import is read from: a file, or the IRI it is fetched from.
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub(crate) enum Origin {
+/// Where a document is read from: a file, or the address it is fetched from.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Origin {
     File(PathBuf),
     Web(String),
 }
 
+impl std::fmt::Display for Origin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Origin::File(path) => write!(f, "{}", path.display()),
+            Origin::Web(address) => write!(f, "<{address}>"),
+        }
+    }
+}
+
 impl Origin {
+    /// Where the document `iri` names is where no catalog says: the file a `file:` IRI
+    /// names, else the IRI itself.
+    pub(crate) fn of_iri(iri: &str) -> Origin {
+        super::file_iri_path(iri).map_or_else(|| Origin::Web(iri.to_string()), Origin::File)
+    }
+
+    /// The document, read as an import of one read before it.
+    pub(crate) fn read_import(&self) -> anyhow::Result<Model> {
+        match self {
+            Origin::File(path) => super::load_import(path),
+            Origin::Web(address) => super::load_import_iri(address),
+        }
+    }
+
+    /// The file, where it is one.
+    pub(crate) fn file(&self) -> Option<&Path> {
+        match self {
+            Origin::File(path) => Some(path),
+            Origin::Web(_) => None,
+        }
+    }
+
     /// The origin every way to name the document comes to; none for a file that
     /// is not there.
     pub(crate) fn settled(&self) -> Option<Origin> {
@@ -210,16 +239,17 @@ pub(crate) struct Places {
     pub(crate) web: Web,
 }
 
-/// What becomes of an import the catalog does not map, whose IRI names no file.
+/// What becomes of an import that is no file: the catalog maps it to an address of the
+/// web, or says nothing of it and its IRI names none.
 #[derive(Default)]
 pub(crate) enum Web {
     /// It is found nowhere.
     #[default]
     Never,
-    /// It is fetched from its IRI where a document names it. Every import of the
+    /// It is fetched from its address where a document names it. Every import of the
     /// document is to be read after it.
     Fetched,
-    /// It is the file this gives for its IRI, if it can be had.
+    /// It is the file this gives for its address, if it can be had.
     Kept(Box<dyn Fn(&str) -> Option<PathBuf>>),
 }
 
@@ -461,8 +491,8 @@ fn number(iri: &str, first: u64) -> Option<Named> {
     Some(Named { taken: count, kinds })
 }
 
-/// Where the import `iri` is read from: the file the catalog maps it to, else
-/// the file a `file:` IRI names, else the IRI itself where imports are fetched.
+/// Where the import `iri` is read from: the file or the address the catalog maps it to,
+/// else the file a `file:` IRI names, else the IRI itself, where imports are fetched.
 fn origin_of(iri: &str) -> Option<Origin> {
     let places = STATE.with(|s| {
         let mut s = s.borrow_mut();
@@ -473,23 +503,17 @@ fn origin_of(iri: &str) -> Option<Origin> {
             let (outermost, _) = s.reading.first()?;
             let folder = outermost.parent().unwrap_or(Path::new("")).to_path_buf();
             let beside = folder.join(CATALOG_BESIDE);
-            let catalog = match beside.is_file() {
-                true => crate::cmd::parse_catalog(&beside).ok()?,
-                false => Catalog::new(),
-            };
-            s.beside = Some(Rc::new(Places { catalog, web: Web::Never }));
+            s.beside = Some(Rc::new(Places { catalog: Catalog::at(&beside), web: Web::Never }));
         }
         s.beside.clone()
     })?;
-    let path = crate::cmd::catalog_resolve(&places.catalog, iri)
-        .or_else(|| super::file_iri_path(iri));
-    match path {
-        Some(path) => path.is_file().then_some(Origin::File(path)),
-        None => match &places.web {
-            Web::Never => None,
-            Web::Fetched => Some(Origin::Web(iri.to_string())),
-            Web::Kept(file) => file(iri).map(Origin::File),
-        },
+    // A catalog that cannot be read is reported where the import is read through it.
+    let origin = places.catalog.find(iri).ok()?.unwrap_or_else(|| Origin::of_iri(iri));
+    match (&origin, &places.web) {
+        (Origin::File(path), _) => path.is_file().then_some(origin),
+        (Origin::Web(_), Web::Never) => None,
+        (Origin::Web(_), Web::Fetched) => Some(origin),
+        (Origin::Web(address), Web::Kept(file)) => file(address).map(Origin::File),
     }
 }
 

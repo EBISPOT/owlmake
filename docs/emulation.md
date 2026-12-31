@@ -19,7 +19,7 @@ the version of a vocabulary. The releases are those of the ODK whose tool does i
 release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
 release before 1.5 has what 1.5 has.
 
-The list has 124 entries, 93 faults and 31 conventions.
+The list has 129 entries, 96 faults and 33 conventions.
 
 ## ROBOT
 
@@ -317,6 +317,27 @@ The list has 124 entries, 93 faults and 31 conventions.
 - The tool: Refuses the query.
 - owlmake: Leaves the blanks of the pattern out.
 
+### The synonym that `report` finds twice
+
+*fault: loses a statement; ODK 1.5.1 to 1.5.4*
+
+- The tool: Names each term of a `duplicate_exact_synonym` once, and not the synonym it shares.
+- owlmake: Names the term with each synonym it shares.
+
+### What a catalog says beside its `<uri>` entries
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Passes over `<nextCatalog>`, `<rewriteURI>`, `<uriSuffix>`, `<delegateURI>`, `xml:base` and an entry whose name has a prefix (`<c:uri>`), and reads an import they are for from its own IRI on the web, whatever version of it is there. A path is taken as it is written, `%20` and all. OWLTools does the same.
+- owlmake: Reads the import where the catalog says it is, and `%20` in a path as a blank.
+
+### Two properties of which one is named by its inverse
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes nothing of `EquivalentObjectProperties(:b ObjectInverseOf(:a))` in RDF/XML or Turtle, nor of a disjointness or an inverse stated so, where the inverse is of the property whose IRI sorts first. Of one with annotations it writes those alone.
+- owlmake: Writes the axiom among those of `:b`.
+
 ### Classes that are below each other, in `reason`
 
 *fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
@@ -407,6 +428,20 @@ The list has 124 entries, 93 faults and 31 conventions.
 
 - The tool: Has the obsolete replacement used in the place of the term.
 - owlmake: Goes on to what replaces that one, until a term is not obsolete. Where there is none, it says so and leaves the term where it is used.
+
+### `duplicate_exact_synonym` and `invalid_xref` in ROBOT 1.9.5
+
+*convention; ODK 1.5*
+
+- The tool: Holds two exact synonyms for one only where their case is alike, those marked as an abbreviation among them. A cross-reference is valid where letters, digits, `_`, `-` and `|` stand before its colon, or nothing.
+- owlmake: Has the rules of ROBOT 1.9.6 and later.
+
+### `lowercase_definition` before ROBOT 1.9.8
+
+*convention; ODK 1.5, 1.5.1 to 1.5.4*
+
+- The tool: Reports the definition of a deprecated term as well.
+- owlmake: Has the rule of ROBOT 1.9.8 and later.
 
 ### Prefixes after `query --update`
 

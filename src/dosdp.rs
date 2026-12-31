@@ -1126,7 +1126,7 @@ pub fn query_graph(
     match catalog {
         Some(cat) => crate::cmd::merge_import_closure(&mut model, cat)?,
         None => {
-            let empty = std::collections::BTreeMap::new();
+            let empty = crate::io::catalog::Catalog::default();
             crate::cmd::resolve_import_closure(&mut model, &crate::cmd::command_import_rule(&empty))?;
         }
     }

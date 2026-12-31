@@ -1,0 +1,22 @@
+tsv|template --prefix "x: http://x/" --template t.tsv -o OUT/t.ofn
+csv|template --prefix "x: http://x/" --template t.csv -o OUT/t.ofn
+extract|extract --method BOT --term-file terms.txt -i good.ofn -o OUT/t.ofn
+extract2|extract --method BOT --term-file terms2.txt -i good.ofn -o OUT/t.ofn
+remove|remove --term-file terms.txt -i good.ofn -o OUT/t.ofn
+filter|filter --term-file terms2.txt -i good.ofn -o OUT/t.ofn
+rename|rename --mappings map.tsv -i good.ofn -o OUT/t.ofn
+renamelabel|rename --mappings maplabel.tsv -i good.ofn -o OUT/t.ofn
+query|query --query q.rq OUT/t.tsv -i good.ofn
+update|query --update u.ru -i good.ofn -o OUT/t.ofn
+verify|verify --queries q.rq -i good.ofn --output-dir OUT
+ofn|convert -i bad.ofn -o OUT/t.ttl
+omn|convert -i bad.omn -o OUT/t.ttl
+obo|convert -i bad.obo -o OUT/t.ttl
+ttl|convert -i bad.ttl -o OUT/t.ofn
+owl|convert -i bad.owl -o OUT/t.ofn
+owx|convert -i bad.owx -o OUT/t.ofn
+prefixes|convert --prefixes prefixes.json -i good.ofn -o OUT/t.ofn
+profile|report --profile profile.txt -i good.ofn --fail-on none -o OUT/t.tsv
+annfile|annotate --annotation-file ann.ttl -i good.ofn -o OUT/t.ofn
+merge|merge -i good.ofn -i bad.ofn -o OUT/t.ofn
+diff|diff --left good.ofn --right bad.ofn -o OUT/t.txt

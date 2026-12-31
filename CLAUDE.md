@@ -95,7 +95,9 @@ at ingest and recorded. Anything that is merely **data a step consumes** is read
 at run time from a plan-named path. A useful sharpening: *if a curator can change
 it as part of ordinary curation, it is data.* Adding an `owl:imports` and its
 `catalog-v001.xml` line is curation — so the plan names the catalog file and
-execution reads it, rather than freezing the resolved map. Adding a file to a
+execution reads it, rather than freezing the resolved map. The catalog may map an
+import, or the IRI a step opens, to an address of the web: that is fetched as the
+step runs, and one that cannot be had fails the target. Adding a file to a
 folder the build takes every file of — a DOSDP table and its pattern, a query, a
 template — is curation too: the file states the folder's pattern, so the new
 file is in the next build with no plan rewritten. What is not curation is
@@ -358,6 +360,9 @@ the files of a pattern, the plan states it as the pattern, under a key of its ow
 (`listed_on_the_way`), and says which of these a run has under its own
 values of the switches where the line stands inside a conditional. A file of those that a rule
 names stays in a run without the line, and one that is precious stays in every run.
+A name on such a line that no rule makes is stated there too: what needs it stands while it is
+newer than all else it is made from, and fails for want of the file once it is to be made again.
+So it is with one that a pattern fits where there is no file to make it of.
 
 A file on the way that is there already is a file like any other where patterns alone name it: it
 is made again where it is older than what it is made from, and stays. So is one that a line names
@@ -371,8 +376,9 @@ name or the pattern it states among the files it removes and the `precious` ones
 file (`.SECONDARY:`) has no pattern among those it removes, and says nothing of a file that
 patterns alone name but that it stays.
 
-A target with no recipe that what it needs writes (`all.txt: write`) is as old to the rest of the
-run as it was when its turn came, so what is made from it is made again by the next run.
+A target that what it needs writes (`all.txt: write`) is as old to the rest of the run as it was
+when its turn came, where it has no recipe or was up to date then and its recipe does not run. So
+what is made from it is made again by the next run.
 
 One run of a recipe may make several targets: those of `a.txt b.txt &: c.txt`, and those of a
 pattern rule with two (`%.g %.h: %.a`). Each is out of date by its own file, and in the first

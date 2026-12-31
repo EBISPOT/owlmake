@@ -1,0 +1,12 @@
+exit 0
+make all || echo failed >> runs.txt
+cp up/a.ofn mirror/a.owl
+robot annotate -i mirror/a.owl --version-iri http://example.org/a/1 -o imports/a_import.owl
+robot convert -i later.owl -o imports/a_small.owl
+rm imports/a_import.owl
+cp up/small.ofn later.owl
+make all
+cp up/a.ofn mirror/a.owl
+robot annotate -i mirror/a.owl --version-iri http://example.org/a/1 -o imports/a_import.owl
+robot convert -i later.owl -o imports/a_small.owl
+cat runs.txt imports/a_import.owl imports/a_small.owl > out.txt

@@ -6,6 +6,8 @@ use anyhow::{bail, Context, Result};
 use clap::Args as ClapArgs;
 use horned_owl::curie::PrefixMapping;
 
+use crate::io::catalog::Catalog;
+use crate::io::imports::Origin;
 use crate::io::{self, Format};
 use crate::model::Model;
 
@@ -165,7 +167,7 @@ impl CommonArgs {
     pub fn given_prefixes(&self) -> Result<Vec<(String, String)>> {
         let mut out = Vec::new();
         for file in self.prefixes.iter().chain(self.add_prefixes.iter()) {
-            let text = std::fs::read_to_string(file)
+            let text = crate::io::text::read(file)
                 .with_context(|| format!("reading prefixes file {}", file.display()))?;
             let json: serde_json::Value = serde_json::from_str(&text)
                 .with_context(|| format!("parsing prefixes JSON {}", file.display()))?;
@@ -262,16 +264,21 @@ impl CommonArgs {
 
 /// Load an `-I/--input-iri` ontology. A catalog decides where an IRI is read
 /// from, for an input exactly as for an import: an IRI the catalog maps is the
-/// file it maps it to, and a mapped file that is missing is an error, never a
-/// fetch. Only an IRI the catalog does not map is fetched.
+/// document it maps it to, and a mapped file that is missing is an error, never a
+/// fetch. An IRI the catalog says nothing of is fetched itself.
 pub(crate) fn load_iri_via_catalog(
     iri: &str,
     format: Option<&str>,
-    catalog: &std::collections::BTreeMap<String, std::path::PathBuf>,
+    catalog: &Catalog,
 ) -> Result<Model> {
-    match catalog_resolve(catalog, iri) {
-        Some(path) => io::load_with(&path, format)
-            .with_context(|| format!("loading {iri} from {}, where the catalog maps it", path.display())),
+    let mapped = |origin: &Origin| format!("loading {iri} from {origin}, where the catalog maps it");
+    match catalog.find(iri)? {
+        Some(origin @ Origin::File(_)) => {
+            io::load_with(origin.file().unwrap_or(Path::new(iri)), format).with_context(|| mapped(&origin))
+        }
+        Some(Origin::Web(address)) => {
+            io::load_iri(&address, format).with_context(|| mapped(&Origin::Web(address.clone())))
+        }
         None => io::load_iri(iri, format),
     }
 }
@@ -287,7 +294,7 @@ fn single_input(input: Option<&Path>, common: &CommonArgs) -> Result<(Model, Str
     }
     if let Some(iri) = common.input_iri.first() {
         let catalog = match common.catalog.as_deref() {
-            Some(c) => parse_catalog(c).with_context(|| format!("reading catalog {}", c.display()))?,
+            Some(c) => Catalog::read(c)?,
             None => Default::default(),
         };
         let mut model =
@@ -316,10 +323,7 @@ pub(crate) fn read_outliving_closure(model: &mut Model) -> Result<()> {
     }
     let mut held = crate::identity::Held::of(model.ont.iter());
     for source in sources {
-        let imported = io::numbered_aside(|| match &source.path {
-            Some(path) => io::load_import(path),
-            None => io::load_import_iri(&source.iri),
-        })?;
+        let imported = io::numbered_aside(|| source.read())?;
         lend_import(model, &mut held, source, &imported);
     }
     finish_lending(model);
@@ -773,9 +777,8 @@ pub(crate) fn take_imports_back(model: &mut Model) -> bool {
 /// the document's own path (for default-local resolution). Shared by the global
 /// `--catalog` ([`CommonArgs::apply_catalog`]) and `diff --left/right-catalog`.
 pub(crate) fn merge_import_closure(model: &mut Model, catalog: &Path) -> Result<()> {
-    let map =
-        parse_catalog(catalog).with_context(|| format!("reading catalog {}", catalog.display()))?;
-    let rule = command_import_rule(&map);
+    let catalog = Catalog::read(catalog)?;
+    let rule = command_import_rule(&catalog);
     resolve_import_closure(model, &rule)
 }
 
@@ -812,22 +815,20 @@ pub(crate) fn resolve_import_closure(model: &mut Model, resolve: &ImportRule) ->
     Ok(())
 }
 
-/// Where an import IRI is read from: the file `Ok(Some(..))` names, or with
-/// `Ok(None)` the IRI itself, fetched over the network.
-pub(crate) type ImportRule<'a> = dyn Fn(&str) -> Result<Option<std::path::PathBuf>> + 'a;
+/// Where the document an import IRI names is read.
+pub(crate) type ImportRule<'a> = dyn Fn(&str) -> Result<Origin> + 'a;
 
-/// A command's rule for an import: through `map`, else the file a `file:` IRI
-/// names, else the IRI over the network. A document of its name beside the importer
-/// is not asked: the import is what its IRI gives, and that may be another version.
-pub(crate) fn command_import_rule(
-    map: &std::collections::BTreeMap<String, std::path::PathBuf>,
-) -> impl Fn(&str) -> Result<Option<std::path::PathBuf>> + '_ {
-    move |iri| Ok(catalog_resolve(map, iri).or_else(|| io::file_iri_path(iri)))
+/// A command's rule for an import: the file or the address `catalog` maps it to, else the
+/// file a `file:` IRI names, else the IRI over the network. A document of its name beside
+/// the importer is not asked: the import is what its IRI gives, and that may be another
+/// version.
+pub(crate) fn command_import_rule(catalog: &Catalog) -> impl Fn(&str) -> Result<Origin> + '_ {
+    move |iri| Ok(catalog.find(iri)?.unwrap_or_else(|| Origin::of_iri(iri)))
 }
 
 /// Read each ontology of an imports closure, starting from the imports `iris`
 /// names, each followed by those it names itself, and hand each to `each` with where
-/// it was read from (a path, or the IRI fetched). Each import is read where
+/// it was read from (a path, or the address fetched). Each import is read where
 /// `resolve` finds it.
 pub(crate) fn for_each_import(
     iris: Vec<String>,
@@ -835,6 +836,7 @@ pub(crate) fn for_each_import(
     mut each: impl FnMut(crate::model::ImportSource, Model, String) -> Result<()>,
 ) -> Result<()> {
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut read: std::collections::HashSet<Origin> = std::collections::HashSet::new();
     let direct: std::collections::HashSet<String> = iris.iter().cloned().collect();
     // Say that this ran, and with how many imports, BEFORE resolving any. The
     // per-import lines below are printed only when there is something to print,
@@ -849,34 +851,28 @@ pub(crate) fn for_each_import(
         if !seen.insert(iri.clone()) {
             continue;
         }
-        let path = resolve(&iri)?;
+        let origin = resolve(&iri)?;
         // …and dedupe on the DOCUMENT too, not only on the name that reached it.
-        // Two import IRIs a catalog maps to one file must be parsed once and
+        // Two import IRIs a catalog maps to one document must be parsed once and
         // advance the blank-node counter once. Keyed on the IRI alone, the same
         // document would be merged twice and charge its allocation total to the
         // base twice, numbering every anonymous individual downstream from too far
         // along.
-        if let Some(p) = path.as_deref() {
-            let key = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
-            if !seen.insert(format!("\u{1}path\u{1}{}", key.display())) {
-                continue;
-            }
+        if !read.insert(origin.settled().unwrap_or_else(|| origin.clone())) {
+            continue;
         }
         let source = crate::model::ImportSource {
             iri: iri.clone(),
-            path: path.clone(),
+            origin: origin.clone(),
             direct: direct.contains(&iri),
         };
-        let (imported, from) = match path {
-            Some(path) => {
+        let (imported, from) = match origin {
+            Origin::File(path) => {
                 let m = crate::io::load_import(&path)
                     .with_context(|| format!("loading import <{iri}> from {}", path.display()))?;
                 (m, path.display().to_string())
             }
-            None => {
-                // No file resolved the import, so fall back to fetching the import
-                // IRI over the network.
-                //
+            Origin::Web(address) => {
                 // A failure here is FATAL. A command is handed the whole closure
                 // precisely so that it reasons, filters and serialises over the
                 // complete axiom set; carrying on without an import means doing
@@ -885,13 +881,17 @@ pub(crate) fn for_each_import(
                 // violations, a module missing half its terms — is
                 // indistinguishable from the right one. A declared import that
                 // cannot be resolved is a broken input, and it is named as such.
-                crate::io::load_import_iri(&iri)
-                    .map(|m| (m, format!("<{iri}> (network)")))
-                    .with_context(|| {
-                        format!(
+                crate::io::load_import_iri(&address)
+                    .map(|m| (m, format!("<{address}> (network)")))
+                    .with_context(|| match address == iri {
+                        true => format!(
                             "unresolved import <{iri}>: no catalog entry, and it could not \
                              be fetched — map it in a catalog (--catalog)"
-                        )
+                        ),
+                        false => format!(
+                            "unresolved import <{iri}>: the catalog maps it to <{address}>, \
+                             which could not be fetched"
+                        ),
                     })?
             }
         };
@@ -927,10 +927,7 @@ pub(crate) fn closure_documents(model: &Model) -> Result<(Model, Vec<(crate::mod
 /// closure was read from, with what the commands before have done to it.
 pub(crate) fn imported_documents(model: &Model) -> Result<Vec<(crate::model::ImportSource, Model)>> {
     let read = |source: &crate::model::ImportSource| -> Result<_> {
-        let mut imported = match &source.path {
-            Some(path) => crate::io::load_import(path)?,
-            None => crate::io::load_iri(&source.iri, None)?,
-        };
+        let mut imported = source.read()?;
         model.imports_changed.give(source, &mut imported);
         Ok((source.clone(), imported))
     };
@@ -1236,15 +1233,15 @@ pub(crate) fn resolve_imports_auto(
 pub(crate) fn import_catalog(
     catalog: Option<&Path>,
     input: Option<&Path>,
-) -> Result<std::collections::BTreeMap<String, std::path::PathBuf>> {
+) -> Result<Catalog> {
     let auto = input
         .and_then(Path::parent)
         .map(|dir| dir.join("catalog-v001.xml"))
         .filter(|c| c.exists());
     let catalog = catalog.or(auto.as_deref());
     match catalog {
-        Some(c) => parse_catalog(c).with_context(|| format!("reading catalog {}", c.display())),
-        None => Ok(std::collections::BTreeMap::new()),
+        Some(c) => Catalog::read(c),
+        None => Ok(Catalog::default()),
     }
 }
 
@@ -1360,93 +1357,6 @@ pub(crate) fn imports_of(model: &Model) -> Vec<String> {
         true => Vec::new(),
         false => model.imports(),
     }
-}
-
-/// Parse an XML catalog file into an import-IRI → local-path map. Recognizes the
-/// `<uri name="IRI" uri="PATH"/>` entries curators and Protégé write; relative
-/// `uri` paths resolve against the catalog file's directory.
-pub(crate) fn parse_catalog(path: &Path) -> Result<std::collections::BTreeMap<String, std::path::PathBuf>> {
-    if !path.is_file() {
-        status!("catalog {} is not a file: imports are read without a catalog", path.display());
-        return Ok(Default::default());
-    }
-    let text = std::fs::read_to_string(path)?;
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    Ok(catalog_entries(&text).into_iter().map(|(iri, path)| (iri, dir.join(path))).collect())
-}
-
-/// The entries of an XML catalog's text, each the IRI it is for and the path it
-/// gives, however the text breaks its lines. A prefix rule,
-/// `<rewriteURI uriStartString="IRI-PREFIX" rewritePrefix="PATH-PREFIX"/>`, maps
-/// every IRI under the one prefix to the path under the other, which is how one
-/// entry covers a directory of import shards; it is keyed behind
-/// [`CATALOG_REWRITE_KEY`].
-pub(crate) fn catalog_entries(text: &str) -> Vec<(String, String)> {
-    // A path is URL-encoded: Protégé writes `Ontorat%20input/x.owl`.
-    let entries = |tag: &str, from: &str, to: &str, key: &str| -> Vec<(String, String)> {
-        text.split(tag)
-            .skip(1)
-            .filter_map(|rest| {
-                let entry = rest.split('>').next().unwrap_or(rest);
-                let (iri, path) = (attr(entry, from)?, attr(entry, to)?);
-                Some((format!("{key}{iri}"), crate::build::percent_decode(&path)))
-            })
-            .collect()
-    };
-    let mut all = entries("<rewriteURI", "uriStartString", "rewritePrefix", CATALOG_REWRITE_KEY);
-    all.extend(entries("<uri", "name", "uri", ""));
-    all
-}
-
-/// The text of an XML catalog of the entries of `map`, as [`catalog_entries`] reads one.
-/// Each path is given in full.
-pub(crate) fn catalog_text(map: &std::collections::BTreeMap<String, std::path::PathBuf>) -> Result<String> {
-    let mut text = String::from("<catalog prefer=\"public\" xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n");
-    for (iri, path) in map {
-        // `absolute` leaves a prefix that ends with `/` ending with it.
-        let path = std::path::absolute(path)?.display().to_string();
-        let path = path.replace('%', "%25").replace('"', "%22").replace('<', "%3C").replace('>', "%3E");
-        text.push_str(&match iri.strip_prefix(CATALOG_REWRITE_KEY) {
-            Some(start) => format!("  <rewriteURI uriStartString=\"{start}\" rewritePrefix=\"{path}\"/>\n"),
-            None => format!("  <uri name=\"{iri}\" uri=\"{path}\"/>\n"),
-        });
-    }
-    text.push_str("</catalog>\n");
-    Ok(text)
-}
-
-/// Marker prefix under which a catalog map carries its `rewriteURI` rules: the
-/// key is the marker plus the IRI prefix, the value the path prefix. Exact
-/// `<uri>` entries are plain keys, and [`catalog_resolve`] consults both.
-pub(crate) const CATALOG_REWRITE_KEY: &str = "\u{2}rewriteURI\u{2}";
-
-/// Resolve an import IRI against a catalog map: an exact `<uri>` entry first,
-/// else the longest `rewriteURI` prefix that matches, with the rest of the IRI
-/// appended to its path prefix.
-pub(crate) fn catalog_resolve(
-    map: &std::collections::BTreeMap<String, std::path::PathBuf>,
-    iri: &str,
-) -> Option<std::path::PathBuf> {
-    if let Some(p) = map.get(iri) {
-        return Some(p.clone());
-    }
-    map.iter()
-        .filter_map(|(k, v)| {
-            let start = k.strip_prefix(CATALOG_REWRITE_KEY)?;
-            let rest = iri.strip_prefix(start)?;
-            Some((start.len(), format!("{}{}", v.display(), rest)))
-        })
-        .max_by_key(|(n, _)| *n)
-        .map(|(_, p)| std::path::PathBuf::from(p))
-}
-
-/// Read the value of an XML attribute `key="..."` from a tag fragment.
-fn attr(frag: &str, key: &str) -> Option<String> {
-    let pat = format!("{key}=\"");
-    let start = frag.find(&pat)? + pat.len();
-    let rest = &frag[start..];
-    let end = rest.find('"')?;
-    Some(rest[..end].to_string())
 }
 
 pub mod annotate;
@@ -1573,28 +1483,6 @@ pub mod validate_id_ranges;
 pub mod validate_patterns;
 pub mod validate_profile;
 pub mod verify;
-
-#[cfg(test)]
-mod catalog_tests {
-    /// A catalog's escapes are bytes of UTF-8: `caf%C3%A9_import.owl` names
-    /// `café_import.owl`.
-    #[test]
-    fn a_catalog_uri_decodes_to_the_file_it_names() {
-        let dir = crate::scratch::dir().join("catalog-uri");
-        std::fs::create_dir_all(&dir).unwrap();
-        let catalog = dir.join("catalog-v001.xml");
-        std::fs::write(
-            &catalog,
-            "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n\
-             <uri name=\"http://example.org/cafe.owl\" uri=\"imports/caf%C3%A9_import.owl\"/>\n\
-             </catalog>\n",
-        )
-        .unwrap();
-        let map = super::parse_catalog(&catalog).unwrap();
-        assert_eq!(map["http://example.org/cafe.owl"], dir.join("imports/café_import.owl"));
-        std::fs::remove_dir_all(&dir).ok();
-    }
-}
 
 #[cfg(test)]
 mod switch_tests {

@@ -3266,11 +3266,20 @@ fn splice(
 /// are, and nothing of the release is among them. Where nothing makes one of the others and it
 /// is not there, `a` fails for want of that when its turn comes, with what stands before it made.
 fn waits_for_the_others(repo: &OdkRepo, plan: &Plan, a: &crate::plan::ArtefactPlan) -> bool {
+    // One a line says is on the way and that nothing makes is asked for last as well.
+    let is_missed = |need: &String| {
+        plan.listed_on_the_way.contains(need) && plan_entry(plan, need).is_none() && !repo.dir.join(need).exists()
+    };
     let is_on_the_way = |need: &String| {
-        !plan.is_phony(need) && plan_entry(plan, need).is_some_and(|a| a.intermediate || plan.transient_targets.contains(&a.target))
+        !plan.is_phony(need)
+            && (is_missed(need)
+                || plan_entry(plan, need).is_some_and(|a| a.intermediate || plan.transient_targets.contains(&a.target)))
     };
     let can_be_had = |need: &String| {
-        !matches!(classify(plan, need), Kind::Unknown) || repo.dir.join(need).exists() || is_a_name_alone(plan, need)
+        !matches!(classify(plan, need), Kind::Unknown)
+            || repo.dir.join(need).exists()
+            || is_a_name_alone(plan, need)
+            || is_missed(need)
     };
     a.needs.iter().any(is_on_the_way) && a.needs.iter().all(can_be_had) && !a.needs.iter().any(|need| is_artefact(plan, need))
 }

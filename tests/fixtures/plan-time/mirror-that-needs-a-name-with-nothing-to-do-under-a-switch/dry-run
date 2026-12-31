@@ -1,0 +1,18 @@
+exit 0
+echo old > mirror/z.owl
+make MIR=false mirror/z.owl
+make MIR=false all
+cp mirror/z.owl imports/z_import.owl
+echo cut >> runs.txt
+echo again >> runs.txt
+make MIR=false all
+cp mirror/z.owl imports/z_import.owl
+echo cut >> runs.txt
+touch -d '1 hour ago' mirror/z.owl
+touch up/z.ofn
+make all
+cat up/z.ofn > mirror/z.owl
+echo made mirror/z.owl >> runs.txt
+cp mirror/z.owl imports/z_import.owl
+echo cut >> runs.txt
+cat runs.txt imports/z_import.owl > out.txt

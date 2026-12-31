@@ -1000,12 +1000,14 @@ pub struct PatternMade {
     /// Each target a pattern target makes, with which of the plan's that is and
     /// what it gives the target to be made from.
     made: HashMap<String, (usize, Vec<String>)>,
-    /// What a target with a rule of its own needs. A name the build spells out
+    /// What a target or a mirror with a rule of its own needs. A name the build spells out
     /// is one a pattern target counts on, whether or not anything makes it: a
     /// target made from it has a rule, and fails for want of that file.
     named: HashSet<String>,
     /// What the run was asked for, each of which is named.
     goals: HashSet<String>,
+    /// Those of them that nothing else names.
+    asked_for_alone: HashSet<String>,
     /// What there is to build from besides: the targets with a rule of their own
     /// and the files their recipes write beside them, and what owlmake builds
     /// itself.
@@ -1042,8 +1044,10 @@ impl PatternMade {
     pub fn of(plan: &Plan, ruleless: HashSet<String>, goals: &[String]) -> Result<PatternMade> {
         let mut found = PatternMade {
             made: HashMap::new(),
-            named: goals.iter().cloned().collect(),
+            // A line that says a file is on the way to others spells it out too.
+            named: plan.listed_on_the_way.iter().cloned().collect(),
             goals: goals.iter().cloned().collect(),
+            asked_for_alone: HashSet::new(),
             provided: HashSet::new(),
             written: HashMap::new(),
             for_any_name: HashSet::new(),
@@ -1093,6 +1097,12 @@ impl PatternMade {
                 }
             }
         }
+        // So does the rule of a mirror's own spell out what that is made from.
+        for imp in plan.imports.iter().filter(|imp| !imp.mirror_by_pattern) {
+            found.named.extend(imp.mirror_inputs.iter().chain(&imp.mirror_order_only).cloned());
+        }
+        found.asked_for_alone = found.goals.difference(&found.named).cloned().collect();
+        found.named.extend(goals.iter().cloned());
         found.provided.extend(plan.phony.iter().chain(&plan.native_targets).chain(&plan.merged_import).cloned());
         // A module a pattern target makes is made while there is a rule for it.
         let by_a_pattern = |o: &str| target_of(plan, o).is_none() && !fits(&plan.pattern_targets, o).is_empty();
@@ -1112,6 +1122,11 @@ impl PatternMade {
     /// the run was asked for it.
     pub fn is_named(&self, name: &str) -> bool {
         self.named.contains(name)
+    }
+
+    /// Whether the build spells `name` out, whatever the run was asked for.
+    pub fn is_named_by_the_build(&self, name: &str) -> bool {
+        self.named.contains(name) && !self.asked_for_alone.contains(name)
     }
 
     /// The other targets the recipe that makes `target` makes, where a pattern target of

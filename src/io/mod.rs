@@ -97,11 +97,13 @@ pub mod manchester_write;
 pub mod genid;
 pub(crate) mod ftp;
 pub(crate) mod net;
-pub(crate) mod imports;
+pub(crate) mod catalog;
+pub mod imports;
 pub(crate) mod limits;
 pub(crate) mod spool;
 pub(crate) mod property_kinds;
 pub mod natural_order;
+pub(crate) mod text;
 pub mod obo;
 pub mod obograph;
 pub mod ofncache;
@@ -654,12 +656,25 @@ pub(crate) fn load_import_iri(iri: &str) -> Result<Model> {
     read_import(&imports::Origin::Web(iri.to_string()))
 }
 
+/// What a request for an ontology document asks for: RDF/XML before anything else. A server
+/// that has a vocabulary in several syntaxes chooses by it, and they need not say the same:
+/// of <http://www.w3.org/2006/vcard/ns> the Turtle has statements that the RDF/XML has not.
+const ONTOLOGY_TYPES: (&str, &str) =
+    ("Accept", "application/rdf+xml, application/xml; q=0.7, text/xml; q=0.6, text/plain; q=0.1, */*; q=0.09");
+
+/// The ontology document at `iri`, as the server sends it, with its content coding undone.
+pub(crate) fn http_get_ontology(iri: &str) -> Result<Vec<u8>> {
+    let mut body = Vec::new();
+    let transfer = Transfer::default();
+    http_transfer("GET", iri, Coding::Decoded, &[ONTOLOGY_TYPES], None, Netrc::Never, transfer, &mut body).map(|_| body)
+}
+
 /// Fetch the document at `iri` and parse it.
 fn fetch_document(iri: &str, format: Option<&str>) -> Result<Model> {
     let asks_for_gzip_file = iri.ends_with(".gz");
     let coding = if asks_for_gzip_file { Coding::AsSent } else { Coding::Decoded };
     let mut body = Vec::new();
-    let answer = http_transfer("GET", iri, coding, &[], None, Netrc::Never, Transfer::default(), &mut body)
+    let answer = http_transfer("GET", iri, coding, &[ONTOLOGY_TYPES], None, Netrc::Never, Transfer::default(), &mut body)
         .with_context(|| format!("fetching {iri}"))?;
     let gzip_file = asks_for_gzip_file || ends_in_gz(&answer.url);
     let bytes = if gzip_file {
@@ -1687,7 +1702,7 @@ pub fn load_from<R: BufRead>(reader: R, fmt: Format) -> Result<Model> {
 pub(crate) fn load_bytes(bytes: Vec<u8>, fmt: Format) -> Result<Model> {
     match fmt {
         Format::RdfXml => loaded(fmt, move || load_rdfxml(bytes)),
-        Format::Functional => loaded(fmt, move || load_functional(utf8(bytes)?)),
+        Format::Functional => loaded(fmt, move || load_functional(document_text(bytes))),
         _ => load_from(std::io::Cursor::new(bytes), fmt),
     }
 }
@@ -2436,12 +2451,16 @@ fn load_functional(text: String) -> Result<Model> {
     Ok(model)
 }
 
-/// A document that is text, as text.
-fn utf8(bytes: Vec<u8>) -> Result<String> {
-    // Said as `Read::read_to_string` says it, which reads any other source of a document.
-    String::from_utf8(bytes).map_err(|_| {
-        std::io::Error::new(std::io::ErrorKind::InvalidData, "stream did not contain valid UTF-8").into()
-    })
+/// The document being read, as text ([`text::of`]).
+pub(crate) fn document_text(bytes: Vec<u8>) -> String {
+    text::of(bytes, document_iri().unwrap_or_else(|| "the document".to_string()))
+}
+
+/// The document that `reader` gives, as text.
+fn text_from(mut reader: impl BufRead) -> Result<String> {
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes)?;
+    Ok(document_text(bytes))
 }
 
 /// Read an RDF/XML document.
@@ -2501,8 +2520,7 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             // Every IRI is made absolute before the document is parsed, so the
             // parser has no prefixes to expand an `IRI` value with: only an
             // `abbreviatedIRI` names its IRI by prefix.
-            let mut text = String::new();
-            reader.read_to_string(&mut text)?;
+            let text = text_from(reader)?;
             let owx::Normalised { text, prefixes: declared, base } = owx::normalise(&text)?;
             let (ont, _): (Stated, PrefixMapping) =
                 horned_owl::io::owx::reader::read(&mut text.as_bytes(), cfg)
@@ -2521,11 +2539,7 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             model.document_base = base.or_else(document_iri);
             Ok(model)
         }
-        Format::Functional => {
-            let mut text = String::new();
-            reader.read_to_string(&mut text)?;
-            load_functional(text)
-        }
+        Format::Functional => load_functional(text_from(reader)?),
         Format::Obo => obo::load(reader),
         Format::OboGraph => obograph::load(reader),
         Format::Manchester => manchester::load(reader, cfg),
@@ -2858,10 +2872,10 @@ pub(crate) fn closure_documents(model: &Model, consequence: &str) -> Result<Vec<
     documents
         .iter()
         .map(|source| {
-            let mut imported = match &source.path {
-                Some(path) => load(path)
+            let mut imported = match &source.origin {
+                imports::Origin::File(path) => load(path)
                     .with_context(|| format!("reading import <{}> from {}", source.iri, path.display()))?,
-                None => load_import_iri(&source.iri)?,
+                imports::Origin::Web(address) => load_import_iri(address)?,
             };
             model.imports_changed.give(source, &mut imported);
             Ok(imported)

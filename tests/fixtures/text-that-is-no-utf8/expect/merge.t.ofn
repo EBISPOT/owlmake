@@ -1,0 +1,29 @@
+Prefix(:=<http://x/o.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x/o.owl>
+
+Declaration(Class(<http://x/A>))
+Declaration(Class(<http://x/B>))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://x/A> (the �)
+
+AnnotationAssertion(rdfs:label <http://x/A> "the a")
+AnnotationAssertion(rdfs:label <http://x/A> "the �")
+
+# Class: <http://x/B> (<http://x/B>)
+
+SubClassOf(<http://x/B> <http://x/A>)
+
+
+)

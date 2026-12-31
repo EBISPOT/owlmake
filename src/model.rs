@@ -5,10 +5,13 @@
 //! is a simple set of [`AnnotatedComponent`]s that every other horned-owl
 //! ontology type converts to and from.
 
+use anyhow::Context as _;
 use horned_owl::curie::PrefixMapping;
 use horned_owl::model::{AnnotatedComponent, Build, RcAnnotatedComponent, RcStr};
 use horned_owl::ontology::component_mapped::ComponentMappedOntology;
 use horned_owl::ontology::set::SetOntology;
+
+use crate::io::imports::Origin;
 
 /// `xsd:boolean`. The datatype that makes `owl:deprecated` mean deprecation:
 /// a TYPED boolean marks it, while an untyped `"true"` — or one carrying a
@@ -117,41 +120,36 @@ impl DocLabel {
 }
 
 /// An import of the closure inlined into a model: its IRI, the document it was
-/// read from (a path, or the IRI itself when fetched), and whether the root
-/// imports it directly.
+/// read from, and whether the root imports it directly.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportSource {
     pub iri: String,
-    pub path: Option<std::path::PathBuf>,
+    pub origin: Origin,
     pub direct: bool,
 }
 
 impl ImportSource {
-    /// The import read from the file `path`, whatever IRI names it.
-    pub(crate) fn file(path: &std::path::Path) -> ImportSource {
-        ImportSource { iri: String::new(), path: Some(path.to_path_buf()), direct: false }
+    /// The import `iri`, read from the file `path`.
+    pub(crate) fn file(iri: String, path: std::path::PathBuf) -> ImportSource {
+        ImportSource { iri, origin: Origin::File(path), direct: false }
+    }
+
+    /// The import read from `origin`, whatever IRI names it.
+    pub(crate) fn unnamed(origin: Origin) -> ImportSource {
+        ImportSource { iri: String::new(), origin, direct: false }
     }
 
     /// The ontology the document holds.
     pub(crate) fn read(&self) -> anyhow::Result<Model> {
-        match &self.path {
-            Some(path) => crate::io::load_import(path),
-            None => crate::io::load_import_iri(&self.iri),
-        }
+        self.origin.read_import().with_context(|| match &self.origin {
+            Origin::Web(address) if *address == self.iri => format!("reading the import <{}>", self.iri),
+            origin => format!("reading the import <{}> from {origin}", self.iri),
+        })
     }
 
     /// Whether this is the document of `other`, however the two spell its path.
     pub(crate) fn is_of(&self, other: &ImportSource) -> bool {
-        self.origin().is_some_and(|origin| other.origin() == Some(origin))
-    }
-
-    /// Where the document is, the same however its path is spelled.
-    fn origin(&self) -> Option<crate::io::imports::Origin> {
-        use crate::io::imports::Origin;
-        match &self.path {
-            Some(path) => Origin::File(path.clone()).settled(),
-            None => Origin::Web(self.iri.clone()).settled(),
-        }
+        self.origin.settled().is_some_and(|origin| other.origin.settled() == Some(origin))
     }
 }
 

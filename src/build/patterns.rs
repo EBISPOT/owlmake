@@ -403,9 +403,11 @@ fn labels_for(repo: &Repo, pattern: &DosdpPattern, read: &LabelsRead) -> Result<
     if let Some(labels) = read.borrow().get(named) {
         return Ok(Rc::clone(labels));
     }
+    let catalog = load_catalog_planned(repo);
+    let _through = crate::io::imports::read_through(super::planned_places(repo, &catalog));
     let ontology = crate::io::load(&repo.dir.join(named))
         .with_context(|| format!("reading `{named}`, which the pattern modules take their labels from"))?;
-    let closure = load_closure(repo, &ontology, &load_catalog_planned(repo))?;
+    let closure = load_closure(repo, &ontology, &catalog)?;
     let sources: Vec<&Model> = std::iter::once(&ontology).chain(&closure).collect();
     let labels = Rc::new(crate::dosdp::ontology_context_from_models(&sources));
     read.borrow_mut().insert(named.clone(), Rc::clone(&labels));
@@ -452,6 +454,7 @@ fn make_definitions(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
         let steps: Vec<Step> = others.into_iter().chain(own).collect();
         let steps = steps_with_files(repo, &steps)?.unwrap_or(steps);
         let catalog = load_catalog_planned(repo);
+        let _through = crate::io::imports::read_through(super::planned_places(repo, &catalog));
         let work = repo.work_dir(&repo.dir)?;
         let output = Some(&dosdp.output);
         let mut definitions = as_the_recipe_of(None, || {

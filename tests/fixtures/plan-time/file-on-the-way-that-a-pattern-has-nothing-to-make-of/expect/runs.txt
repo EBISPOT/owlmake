@@ -1,0 +1,9 @@
+all stand
+g.b
+no f.c
+g.b
+no module
+none.b
+f.c
+mirror/z.owl
+imports/z_import.owl

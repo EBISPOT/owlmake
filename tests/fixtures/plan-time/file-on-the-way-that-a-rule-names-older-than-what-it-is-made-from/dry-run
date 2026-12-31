@@ -1,0 +1,57 @@
+exit 0
+echo old > g.b
+echo old > g.d
+echo old > f.b
+echo old > f.d
+echo old > h.e
+touch -d '4 hours ago' g.b
+touch -d '3 hours ago' g.a f.b
+touch -d '2 hours ago' g.d f.d
+touch -d '1 hour ago' h.e
+make h.e
+cp g.a g.b
+echo g.b >> runs.txt
+cp g.b g.c
+echo g.c >> runs.txt
+cp g.c g.d
+echo g.d >> runs.txt
+cp f.b f.c
+echo f.c >> runs.txt
+cp f.c f.d
+echo f.d >> runs.txt
+cat g.c g.d f.d > h.e
+echo h.e >> runs.txt
+rm f.d f.c g.c g.b
+echo again >> runs.txt
+make h.e
+cp g.a g.b
+echo g.b >> runs.txt
+cp g.b g.c
+echo g.c >> runs.txt
+cp g.c g.d
+echo g.d >> runs.txt
+cp f.b f.c
+echo f.c >> runs.txt
+cp f.c f.d
+echo f.d >> runs.txt
+cat g.c g.d f.d > h.e
+echo h.e >> runs.txt
+rm f.d f.c g.c g.b
+touch -d '1 minute ago' f.b
+touch -d '2 minutes ago' h.e
+make h.e
+cp g.a g.b
+echo g.b >> runs.txt
+cp g.b g.c
+echo g.c >> runs.txt
+cp g.c g.d
+echo g.d >> runs.txt
+cp f.b f.c
+echo f.c >> runs.txt
+cp f.c f.d
+echo f.d >> runs.txt
+cat g.c g.d f.d > h.e
+echo h.e >> runs.txt
+rm f.d f.c g.c g.b
+ls *.a *.b *.c *.d *.e >> runs.txt || true
+cat runs.txt h.e > out.txt
