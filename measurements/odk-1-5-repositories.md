@@ -298,5 +298,5 @@ not built each by itself: there are 307, and the ODK could not have done them al
 - Lines that publish something: `public_release`, `update_docs`, and the parts of the workflows that
   push or upload.
 - COB's targets for ChEBI, since the file could not be downloaded.
-- The binary measured holds dev as it was at `c1ccaf68`. Later changes of dev are merged into this
-  branch and pass its tests, but these repositories were not built again with them.
+- The binary measured holds dev as it was at `c1ccaf68`. The branch holds dev at `db3e03f7`. With that
+  code the ten `owlmake.yaml` files come out with the same bytes, but nothing was built again.
