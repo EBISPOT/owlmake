@@ -14,6 +14,7 @@ use crate::moment;
 use crate::number::{self, Decimal, Integer};
 use oxsdatatypes::{DateTime, Double, Float};
 use rand::random;
+use rustc_hash::FxHasher;
 use regex::{Regex, RegexBuilder};
 use sha1::Sha1;
 use sha2::{Sha256, Sha384, Sha512};
@@ -22,6 +23,7 @@ use sparopt::algebra::{Expression, GraphPattern};
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::ops::RangeInclusive;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -1572,6 +1574,20 @@ fn text_position(term: &ExpressionTerm) -> Option<f64> {
 }
 
 /// Equality operator (=)
+/// A number that two terms have in common where they are equal, by [`equals`] or as terms.
+/// Terms that are equal and differ in how they are written, as numbers are, all have one.
+pub fn hash_of_equals(term: &ExpressionTerm) -> u64 {
+    let mut hasher = FxHasher::default();
+    match term {
+        ExpressionTerm::NamedNode(node) => (1, node.as_str()).hash(&mut hasher),
+        ExpressionTerm::BlankNode(node) => (2, node.as_str()).hash(&mut hasher),
+        ExpressionTerm::StringLiteral(value) => (3, value.as_str()).hash(&mut hasher),
+        ExpressionTerm::LangStringLiteral { value, .. } => (4, value.as_str()).hash(&mut hasher),
+        _ => {}
+    }
+    hasher.finish()
+}
+
 fn equals(a: &ExpressionTerm, b: &ExpressionTerm) -> Option<bool> {
     match a {
         ExpressionTerm::NamedNode(_)

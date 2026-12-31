@@ -4,6 +4,7 @@
 //! in-memory store, then queries are evaluated against it. This powers `query`,
 //! `verify` and `report`.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use anyhow::{anyhow, bail, Result};
@@ -22,11 +23,14 @@ mod order;
 mod patterns;
 mod scope;
 mod dataset;
+mod solutions;
 mod sorted;
 mod tables;
 pub(crate) use groups::groups;
 pub(crate) use order::{rows as rows_in_order, solutions as solutions_in_order};
-use order::{by_value, Ordered};
+use order::by_value;
+pub(crate) use solutions::Solutions;
+use solutions::UNBOUND;
 
 /// The Jena node hash of a literal: `label.hashCode() * 31`, where the label
 /// hashes its PARSED value, not its lexical form.
@@ -457,12 +461,14 @@ impl Updated {
         let mut graph = JenaGraph::default();
         for (_, quad) in quads {
             let subject = match quad.subject {
-                NamedOrBlankNode::NamedNode(n) => JNode::Iri(n.into_string()),
-                NamedOrBlankNode::BlankNode(b) => JNode::Bnode(b.into_string()),
+                NamedOrBlankNode::NamedNode(n) => JNode::Iri(n.into_string().into()),
+                NamedOrBlankNode::BlankNode(b) => JNode::Bnode(b.into_string().into()),
             };
             let Some(object) = jena_node(&quad.object) else { continue };
+            let predicate = JNode::Iri(quad.predicate.as_str().into());
+            let [subject, predicate, object] = [subject, predicate, object].map(|node| graph.number(node));
             // A store holds each statement once.
-            graph.add_new(subject, quad.predicate.as_str(), object);
+            graph.add_new(subject, predicate, object);
         }
         Ok(write_pretty(&graph, &[], Dialect::Query))
     }
@@ -471,20 +477,20 @@ impl Updated {
 /// A term as a graph holds it. A blank node among solutions in the graph's own
 /// order is an IRI whose name starts `_:`.
 pub(crate) fn jena_node(term: &Term) -> Option<crate::io::jena_ttl::JNode> {
-    use crate::io::jena_ttl::JNode;
+    use crate::io::jena_ttl::{JLiteral, JNode};
     const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
     Some(match term {
         Term::NamedNode(n) => match n.as_str().strip_prefix("_:") {
-            Some(label) => JNode::Bnode(label.to_string()),
-            None => JNode::Iri(n.as_str().to_string()),
+            Some(label) => JNode::Bnode(label.into()),
+            None => JNode::Iri(n.as_str().into()),
         },
-        Term::BlankNode(b) => JNode::Bnode(b.as_str().to_string()),
-        Term::Literal(l) => JNode::Lit {
+        Term::BlankNode(b) => JNode::Bnode(b.as_str().into()),
+        Term::Literal(l) => JNode::Lit(Box::new(JLiteral {
             lex: l.value().to_string(),
             lang: l.language().map(|s| s.to_string()),
             dt: (l.language().is_none() && l.datatype().as_str() != XSD_STRING)
                 .then(|| l.datatype().as_str().to_string()),
-        },
+        })),
         #[allow(unreachable_patterns)]
         _ => return None,
     })
@@ -771,12 +777,12 @@ impl Queryable {
 
     /// A term of a solution as the graph has it. The early `om arq` leaves the language tag
     /// that `STRLANG` gives as it is written.
-    fn as_held(&self, term: Term) -> Term {
+    fn as_held<'t>(&self, term: &'t Term) -> Cow<'t, Term> {
         match term {
             Term::Literal(literal) if self.tables.as_ref().is_some_and(|tables| !tables.early) => {
-                self.literal_as_held(&literal).into()
+                Cow::Owned(self.literal_as_held(literal).into())
             }
-            term => term,
+            term => Cow::Borrowed(term),
         }
     }
 
@@ -867,22 +873,17 @@ impl Queryable {
     /// returns the triples as N-Triples.
     pub fn query_table(&self, sparql: &str) -> Result<QueryTable> {
         Ok(match self.answer(sparql, |pattern| pattern)? {
-            Answer::Holds(holds) => QueryTable {
-                columns: vec!["result".to_string()],
-                rows: vec![vec![holds.to_string()]],
-                tsv_rows: Vec::new(),
-                select: false,
-            },
+            Answer::Holds(holds) => {
+                QueryTable::of_texts(vec!["result".to_string()], vec![vec![holds.to_string()]])
+            }
             Answer::Solutions(solutions) => solutions.table(),
-            Answer::Graph(triples) => QueryTable {
-                columns: vec!["subject".into(), "predicate".into(), "object".into()],
-                rows: triples
+            Answer::Graph(triples) => QueryTable::of_texts(
+                vec!["subject".into(), "predicate".into(), "object".into()],
+                triples
                     .iter()
                     .map(|t| vec![term_to_string(&t.subject.clone().into()), t.predicate.to_string(), term_to_string(&t.object)])
                     .collect(),
-                tsv_rows: Vec::new(),
-                select: false,
-            },
+            ),
         })
     }
 
@@ -907,13 +908,14 @@ impl Queryable {
                 QueryResults::Boolean(holds) => Answer::Holds(holds),
                 QueryResults::Solutions(solutions) => {
                     let columns: Vec<String> = solutions.variables().iter().map(|v| v.as_str().to_string()).collect();
-                    let mut rows = Vec::new();
+                    let mut found = Solutions::of(columns);
                     for solution in solutions {
                         let solution = solution.map_err(|e| anyhow!("solution error: {e}"))?;
-                        let term = |i: usize| solution.get(i).cloned().map(|term| self.as_held(term));
-                        rows.push((0..columns.len()).map(term).collect());
+                        let row: Vec<_> =
+                            solution.values().iter().map(|term| term.as_ref().map(|t| self.as_held(t))).collect();
+                        found.push_terms(row.iter().map(|term| term.as_deref()));
                     }
-                    Answer::Solutions(Ordered { columns, rows })
+                    Answer::Solutions(found)
                 }
                 QueryResults::Graph(triples) => {
                     Answer::Graph(triples.collect::<Result<_, _>>().map_err(|e| anyhow!("triple error: {e}"))?)
@@ -931,7 +933,7 @@ impl Queryable {
 
     /// Number of solution rows a query returns (for `verify`-style checks).
     pub fn count(&self, sparql: &str) -> Result<usize> {
-        Ok(self.query_table(sparql)?.rows.len())
+        Ok(self.query_table(sparql)?.len())
     }
 
     /// The statements that share a node, in the order the graph reads them back
@@ -1012,9 +1014,10 @@ impl Queryable {
             };
         }
         let select = Query::Select { dataset, pattern, base_iri }.to_string();
-        let (_, rows) = self.raw_solutions(&select)?;
+        let solutions = self.raw_solutions(&select)?;
         let mut seen: std::collections::HashSet<Term> = Default::default();
-        Ok(rows.into_iter().flatten().flatten().chain(named).filter(|term| seen.insert(term.clone())).collect())
+        let found = solutions.rows().flatten().filter_map(|&cell| solutions.terms.get(cell).cloned());
+        Ok(found.chain(named).filter(|term| seen.insert(term.clone())).collect())
     }
 
     /// Every statement, in the order the graph reads itself back; those of one graph
@@ -1075,15 +1078,10 @@ impl Queryable {
         }
     }
 
-    /// Run a SELECT and return the raw solutions: the variable names in
-    /// projection order, and one `Option<Term>` per variable per row (`None`
-    /// where a row leaves a variable unbound).
-    pub fn raw_solutions(
-        &self,
-        sparql: &str,
-    ) -> Result<(Vec<String>, Vec<Vec<Option<Term>>>)> {
+    /// The solutions of a SELECT.
+    pub(crate) fn raw_solutions(&self, sparql: &str) -> Result<Solutions> {
         match self.answer(sparql, |pattern| pattern)? {
-            Answer::Solutions(solutions) => Ok((solutions.columns, solutions.rows)),
+            Answer::Solutions(solutions) => Ok(solutions),
             _ => bail!("SELECT query expected (the query does not produce solutions)"),
         }
     }
@@ -1204,7 +1202,9 @@ pub(crate) fn tsv_escape(v: &str) -> String {
 
 /// A table of `rows`, a term for each of `columns` a row binds.
 pub(crate) fn table_of(columns: Vec<String>, rows: Vec<Vec<Option<Term>>>) -> QueryTable {
-    Ordered { columns, rows }.table()
+    let mut solutions = Solutions::of(columns);
+    rows.iter().for_each(|row| solutions.push_terms(row.iter().map(Option::as_ref)));
+    solutions.table()
 }
 
 /// A term as a SPARQL-TSV cell writes it.
@@ -1521,7 +1521,7 @@ pub mod jena_order {
 enum Answer {
     /// Of an `ASK`: whether there is a solution.
     Holds(bool),
-    Solutions(Ordered),
+    Solutions(Solutions),
     Graph(Vec<oxigraph::model::Triple>),
 }
 
@@ -2280,37 +2280,91 @@ fn shows_all(sparql: &str) -> Vec<bool> {
         .collect()
 }
 
-/// A simple tabular query result.
+/// The answer to a query as a table of texts, each distinct one held once.
 pub struct QueryTable {
     pub columns: Vec<String>,
-    pub rows: Vec<Vec<String>>,
-    /// The same cells in SPARQL-TSV form (see [`term_to_tsv`]). Empty when the
-    /// result did not come from a SELECT — and also when a SELECT matched
-    /// nothing, which is why [`QueryTable::select`] exists separately.
-    pub tsv_rows: Vec<Vec<String>>,
-    /// Whether the result is a SELECT solution sequence. `render` needs this
-    /// independently of `tsv_rows`: a SELECT that matched NOTHING still gets the
-    /// SPARQL-TSV header (`?var`), whereas an ASK/CONSTRUCT table never does.
-    /// Keying off `tsv_rows.is_empty()` alone would silently degrade every
-    /// zero-row report to the CSV-style header.
+    /// What the cells hold: each text as it is, and in SPARQL-TSV form (see
+    /// [`term_to_tsv`]), which is empty where the answer is not that of a SELECT.
+    texts: Vec<(String, String)>,
+    /// Row by row, the text of each column by its place in `texts`; [`UNBOUND`] for none.
+    cells: Vec<u32>,
+    len: usize,
+    /// Whether the result is a SELECT solution sequence. A SELECT that matched nothing
+    /// still gets the SPARQL-TSV header (`?var`), which the answer of an ASK never does.
     pub select: bool,
 }
 
 impl QueryTable {
+    /// The table of a SELECT.
+    fn of(columns: Vec<String>, texts: Vec<(String, String)>, cells: Vec<u32>, len: usize) -> QueryTable {
+        QueryTable { columns, texts, cells, len, select: true }
+    }
+
+    /// The table of a query of another form.
+    fn of_texts(columns: Vec<String>, rows: Vec<Vec<String>>) -> QueryTable {
+        let len = rows.len();
+        let texts: Vec<_> = rows.into_iter().flatten().map(|text| (text, String::new())).collect();
+        QueryTable { columns, cells: (0..texts.len() as u32).collect(), texts, len, select: false }
+    }
+
+    /// How many rows there are.
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// The cells of a row, each as it is and in SPARQL-TSV form. Both are empty for a
+    /// variable the row leaves unbound.
+    pub fn row(&self, at: usize) -> impl Iterator<Item = (&str, &str)> {
+        let width = self.columns.len();
+        self.cells[at * width..(at + 1) * width].iter().map(|&cell| {
+            self.texts.get(cell as usize).map_or(("", ""), |(plain, tsv)| (plain.as_str(), tsv.as_str()))
+        })
+    }
+
+    /// The rows, each cell as it is.
+    pub fn rows(&self) -> Vec<Vec<&str>> {
+        (0..self.len).map(|at| self.row(at).map(|(plain, _)| plain).collect()).collect()
+    }
+
+    /// The rows of a SELECT, each cell in SPARQL-TSV form. None for a query of another form.
+    pub fn tsv_rows(&self) -> Vec<Vec<&str>> {
+        let rows = if self.select { self.len } else { 0 };
+        (0..rows).map(|at| self.row(at).map(|(_, tsv)| tsv).collect()).collect()
+    }
+
     /// The rows as `{column: value}` maps — the record form the language
     /// bindings turn into DataFrames. Empty cells are omitted from a row's map.
     pub fn records(&self) -> Vec<std::collections::BTreeMap<String, String>> {
-        self.rows
-            .iter()
-            .map(|row| {
-                self.columns
-                    .iter()
-                    .zip(row)
-                    .filter(|(_, v)| !v.is_empty())
-                    .map(|(c, v)| (c.clone(), v.clone()))
-                    .collect()
+        (0..self.len)
+            .map(|at| {
+                let cells = self.columns.iter().zip(self.row(at)).filter(|(_, (v, _))| !v.is_empty());
+                cells.map(|(c, (v, _))| (c.clone(), v.to_string())).collect()
             })
             .collect()
+    }
+
+    /// Name every blank node for the position it first appears at.
+    ///
+    /// A blank node has no name of its own — the one the store holds is an artefact of
+    /// how the document was read. What reaches the file is the order the rows mention
+    /// it in, so a result that returns a blank node says the same thing every time it
+    /// is run, whatever the store called it.
+    pub(crate) fn renumber_blank_nodes(&mut self) {
+        // A cell's solution-table form tells a node from a text that reads as one.
+        let mut unnamed: Vec<bool> = self.texts.iter().map(|(_, tsv)| tsv.starts_with("_:")).collect();
+        let mut named = 0;
+        for &cell in &self.cells {
+            let Some(unnamed) = unnamed.get_mut(cell as usize) else { continue };
+            if std::mem::take(unnamed) {
+                let name = format!("_:b{named}");
+                self.texts[cell as usize] = (name.clone(), name);
+                named += 1;
+            }
+        }
     }
 
     /// Render as TSV (default) or CSV.
@@ -2332,34 +2386,31 @@ impl QueryTable {
             out.push_str(&hdr.join(sep));
         }
         out.push_str(nl);
-        let rows = if csv || !self.select { &self.rows } else { &self.tsv_rows };
-        for (at, row) in rows.iter().enumerate() {
-            let cells: Vec<String> = if csv {
-                // An empty text is written as one, where an unbound variable leaves
-                // its cell empty.
-                let is_text = |column: usize| {
-                    self.tsv_rows.get(at).and_then(|cells| cells.get(column)).is_some_and(|cell| !cell.is_empty())
-                };
-                row.iter()
-                    .enumerate()
-                    .map(|(column, c)| if c.is_empty() && is_text(column) { "\"\"".into() } else { escape_csv(c) })
-                    .collect()
-            } else {
-                row.clone()
-            };
-            out.push_str(&cells.join(sep));
+        for at in 0..self.len {
+            for (column, (plain, tsv)) in self.row(at).enumerate() {
+                if column > 0 {
+                    out.push_str(sep);
+                }
+                match csv {
+                    // An empty text is written as one, where an unbound variable leaves
+                    // its cell empty.
+                    true if plain.is_empty() && !tsv.is_empty() => out.push_str("\"\""),
+                    true => out.push_str(&escape_csv(plain)),
+                    false => out.push_str(if self.select { tsv } else { plain }),
+                }
+            }
             out.push_str(nl);
         }
         out
     }
 }
 
-fn escape_csv(s: &str) -> String {
+fn escape_csv(s: &str) -> Cow<'_, str> {
     // CSV quoting: quote on `"`, `,`, CR or LF, doubling any `"`.
-    if s.contains(',') || s.contains('"') || s.contains('\n') || s.contains('\r') {
-        format!("\"{}\"", s.replace('"', "\"\""))
+    if s.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", s.replace('"', "\"\"")).into()
     } else {
-        s.to_string()
+        s.into()
     }
 }
 
@@ -2543,12 +2594,7 @@ mod tsv_literal_tests {
     /// header is a property of the query form, not of the row count.
     #[test]
     fn zero_row_select_keeps_the_sparql_tsv_header() {
-        let empty = QueryTable {
-            columns: vec!["cls".into(), "n".into()],
-            rows: Vec::new(),
-            tsv_rows: Vec::new(),
-            select: true,
-        };
+        let empty = Solutions::of(vec!["cls".into(), "n".into()]).table();
         assert_eq!(empty.render(false), "?cls\t?n\n");
         assert_eq!(empty.render(true), "cls,n\r\n");
     }

@@ -28,7 +28,7 @@ use std::rc::Rc;
 
 use anyhow::{anyhow, Result};
 use oxigraph::model::{Literal, NamedNode, Term, Variable};
-use oxigraph::sparql::{QueryResults, QuerySolution};
+use oxigraph::sparql::QueryResults;
 use rustc_hash::{FxHashMap, FxHashSet};
 use spargebra::algebra::{
     AggregateExpression, Expression, Function, GraphPattern, OrderExpression, PropertyPathExpression,
@@ -37,9 +37,10 @@ use spargebra::term::{GroundTerm, NamedNodePattern, TermPattern, TriplePattern};
 
 use super::jena_order as jo;
 use crate::emulation::Behaviour;
+use super::solutions::{Seen, Solutions, Terms, UNBOUND};
 use super::{
     any_part, groups, modifiers_of, own_group, scope, selects_all, sorted::Repeats, subqueries_select_all, tables,
-    term_to_string, term_to_tsv, Bound, OrderObject, PreparedQuery, QueryTable, Queryable, SolutionModifiers, BLANK,
+    term_to_tsv, Bound, OrderObject, PreparedQuery, QueryTable, Queryable, SolutionModifiers, BLANK,
 };
 
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
@@ -83,75 +84,61 @@ impl<'a> Asked<'a> {
     }
 }
 
-/// The solutions a query shows, in order: its columns, and a term for each column
-/// a solution binds.
-pub(crate) struct Ordered {
-    pub columns: Vec<String>,
-    pub rows: Vec<Vec<Option<Term>>>,
-}
-
 /// The rows of a `SELECT` in the order the graph gives them, `OFFSET` and `LIMIT`
 /// counted in that order. `None` for a query whose order is decided otherwise —
 /// by an `ORDER BY` or a `GROUP BY` of its own.
 pub(crate) fn rows(q: &Queryable, sparql: &str) -> Result<Option<QueryTable>> {
-    Ok(solutions(q, sparql)?.map(Ordered::table))
-}
-
-impl Ordered {
-    /// The solutions with each term written as a table writes it.
-    pub(super) fn table(self) -> QueryTable {
-        let cells = |cell: fn(&Term) -> String| -> Vec<Vec<String>> {
-            self.rows.iter().map(|row| row.iter().map(|t| t.as_ref().map(cell).unwrap_or_default()).collect()).collect()
-        };
-        let (rows, tsv_rows) = (cells(term_to_string), cells(term_to_tsv));
-        QueryTable { columns: self.columns, rows, tsv_rows, select: true }
-    }
+    Ok(solutions(q, sparql)?.map(|solutions| solutions.table()))
 }
 
 /// [`rows`], as terms.
-pub(crate) fn solutions(q: &Queryable, sparql: &str) -> Result<Option<Ordered>> {
-    Asked::of(q, sparql)?.map_or(Ok(None), |asked| ordered(&asked, asked.pattern.clone()))
+pub(crate) fn solutions(q: &Queryable, sparql: &str) -> Result<Option<Solutions>> {
+    Asked::of(q, sparql)?.map_or(Ok(None), |asked| in_order(&asked, asked.pattern.clone()))
 }
 
 /// The solutions of `pattern`, that of a query read as `sparql`, in the order the graph
 /// finds them in. `None` where that is not known.
-pub(super) fn found(q: &Queryable, sparql: &str, pattern: GraphPattern) -> Option<Ordered> {
+pub(super) fn found(q: &Queryable, sparql: &str, pattern: GraphPattern) -> Option<Solutions> {
     let asked = Asked { q, sparql, pattern, shown: Vec::new(), whole: false };
-    ordered(&asked, asked.pattern.clone()).ok().flatten()
+    in_order(&asked, asked.pattern.clone()).ok().flatten()
 }
 
-/// The solutions of a pattern in order, as [`Ordered`] has them. A term that many of them
-/// bind is held once.
-struct Solutions {
-    columns: Vec<String>,
-    rows: Vec<Vec<Option<Rc<Term>>>>,
+/// A solution as it is found: the numbers of its terms, by the variables of the query.
+struct Found<'a> {
+    columns: &'a FxHashMap<String, usize>,
+    row: &'a [u32],
+    terms: &'a Terms,
 }
 
-impl Solutions {
-    fn terms(self) -> Ordered {
-        let term = |held: Rc<Term>| Rc::try_unwrap(held).unwrap_or_else(|held| (*held).clone());
-        let rows = self.rows.into_iter().map(|row| row.into_iter().map(|t| t.map(term)).collect()).collect();
-        Ordered { columns: self.columns, rows }
+impl Found<'_> {
+    /// The number of the term it has for a variable.
+    fn number(&self, variable: &str) -> Option<u32> {
+        self.columns.get(variable).map(|&at| self.row[at]).filter(|&number| number != UNBOUND)
+    }
+
+    fn get(&self, variable: &str) -> Option<&Term> {
+        self.terms.get(self.number(variable)?)
     }
 }
 
-/// The terms of a table of solutions, each of them once.
-#[derive(Default)]
-struct Terms(FxHashSet<Rc<Term>>);
-
-impl Terms {
-    /// `term`, which the solution before this one may bind to the same variable.
-    fn held(&mut self, term: Term, before: Option<&Rc<Term>>) -> Rc<Term> {
-        if let Some(before) = before.filter(|before| ***before == term) {
-            return before.clone();
+/// Hand `take` each solution of `query`, in the order the engine finds them.
+fn each_found(q: &Queryable, query: PreparedQuery, mut take: impl FnMut(&Found)) -> Result<Terms> {
+    let mut terms = Terms::default();
+    let store = q.store_for(&query)?;
+    query.evaluate(store, |results| {
+        let QueryResults::Solutions(solutions) = results else { return Ok(()) };
+        let names = solutions.variables().iter().enumerate();
+        let columns: FxHashMap<String, usize> = names.map(|(at, v)| (v.as_str().to_string(), at)).collect();
+        let mut row = Vec::with_capacity(columns.len());
+        for solution in solutions {
+            let solution = solution.map_err(|e| anyhow!("solution error: {e}"))?;
+            row.clear();
+            row.extend(solution.values().iter().map(|term| term.as_ref().map_or(UNBOUND, |term| terms.number(term))));
+            take(&Found { columns: &columns, row: &row, terms: &terms });
         }
-        if let Some(held) = self.0.get(&term) {
-            return held.clone();
-        }
-        let held = Rc::new(term);
-        self.0.insert(held.clone());
-        held
-    }
+        Ok(())
+    })?;
+    Ok(terms)
 }
 
 /// A query that groups, with the solutions it groups in order.
@@ -175,19 +162,22 @@ const VALUES_AT_ONCE: usize = 200_000;
 impl Grouped {
     /// The query over all of its solutions.
     pub fn whole(&self) -> GraphPattern {
-        self.over(&(0..self.solutions.rows.len()).collect::<Vec<_>>())
+        self.over(&(0..self.solutions.len()).collect::<Vec<_>>())
     }
 
     /// The query over the solutions at `places`.
     pub fn over(&self, places: &[usize]) -> GraphPattern {
-        let value = |term: &Rc<Term>| match &**term {
+        let value = |term: &Term| match term {
             Term::NamedNode(n) => Some(GroundTerm::NamedNode(n.clone())),
             Term::BlankNode(b) => Some(GroundTerm::NamedNode(NamedNode::new_unchecked(format!("_:{}", b.as_str())))),
             Term::Literal(l) => Some(GroundTerm::Literal(l.clone())),
             #[allow(unreachable_patterns)]
             _ => None,
         };
-        let row = |&at: &usize| self.solutions.rows[at].iter().map(|t| value(t.as_ref()?)).collect();
+        let row = |&at: &usize| {
+            let row = self.solutions.row(at).iter();
+            row.map(|&number| self.solutions.terms.get(number).and_then(value)).collect()
+        };
         let bindings = places.iter().map(row).collect();
         let variables = self.solutions.columns.iter().map(Variable::new_unchecked).collect();
         let mut pattern = self.pattern.clone();
@@ -205,9 +195,9 @@ impl Grouped {
     }
 
     fn lots_of(&self, rows: usize) -> Vec<Vec<usize>> {
-        let mut groups: FxHashMap<&[Option<Rc<Term>>], usize> = FxHashMap::default();
+        let mut groups: FxHashMap<&[u32], usize> = FxHashMap::default();
         let mut places: Vec<Vec<usize>> = Vec::new();
-        for (at, row) in self.solutions.rows.iter().enumerate() {
+        for (at, row) in self.solutions.rows().enumerate() {
             let group = *groups.entry(&row[..self.keys]).or_insert(places.len());
             match places.get_mut(group) {
                 Some(places) => places.push(at),
@@ -248,25 +238,23 @@ pub(super) fn grouped(asked: &Asked) -> Result<Option<Grouped>> {
     let keys = keys.len();
     let solutions = GraphPattern::Project { inner: Box::new(solutions.clone()), variables };
     let Some(solutions) = in_order(asked, solutions)? else { return Ok(None) };
-    let Solutions { columns, rows } = &solutions;
     // Without a `GROUP BY` a query has a group where nothing is found too, and a table of
     // no rows gives none.
-    if rows.is_empty() {
+    if solutions.is_empty() {
         return Ok(None);
     }
     let mut first_reached = HashMap::new();
-    for (at, row) in rows.iter().enumerate() {
-        let key = row[..keys].iter().map(|t| t.as_deref().map(term_to_tsv).unwrap_or_default()).collect();
+    let mut groups = Seen::default();
+    for (at, row) in solutions.rows().enumerate().filter(|(_, row)| groups.is_new(&row[..keys])) {
+        let key = row[..keys].iter().map(|&n| solutions.terms.get(n).map(term_to_tsv).unwrap_or_default()).collect();
         first_reached.entry(key).or_insert(at);
     }
     // A table holds no blank nodes: one is an IRI of its name, which an
     // expression must not find a text in.
-    let blank: Vars = columns
-        .iter()
-        .enumerate()
-        .filter(|(at, _)| rows.iter().any(|row| matches!(row[*at].as_deref(), Some(Term::BlankNode(_)))))
-        .map(|(_, c)| c.clone())
-        .collect();
+    let is_blank: Vec<bool> = solutions.terms.iter().map(|term| matches!(term, Term::BlankNode(_))).collect();
+    let has_blank = |column: usize| solutions.rows().any(|row| is_blank.get(row[column] as usize) == Some(&true));
+    let columns = solutions.columns.iter().enumerate();
+    let blank: Vars = columns.filter(|(at, _)| has_blank(*at)).map(|(_, c)| c.clone()).collect();
     if !blank.is_empty() && !keep_blank_nodes_blank(&mut pattern, &blank) {
         return Ok(None);
     }
@@ -364,101 +352,91 @@ fn no_text(e: &mut Expression, blank: &Vars, whole: bool) -> bool {
 }
 
 /// The solutions of `pattern`, a part of the query `asked`, in order.
-fn ordered(asked: &Asked, pattern: GraphPattern) -> Result<Option<Ordered>> {
-    Ok(in_order(asked, pattern)?.map(Solutions::terms))
-}
-
-/// [`ordered`], each term held once.
 fn in_order(asked: &Asked, pattern: GraphPattern) -> Result<Option<Solutions>> {
     let Some((select, every_variable)) = Select::read(asked, pattern) else { return Ok(None) };
     let q = asked.q;
     let query = PreparedQuery::parse_as(q, asked.sparql, |_| every_variable)?;
     let mut places = Places::new(q, None);
-    let mut found: Vec<(Vec<u32>, Vec<Option<Rc<Term>>>)> = Vec::new();
-    let mut terms = Terms::default();
-    let mut before: Vec<Option<Rc<Term>>> = Vec::new();
+    let columns: Vec<String> = select.columns.iter().chain(&select.others).cloned().collect();
+    let mut found = Solutions::of(columns);
+    // The place of each solution, one after another, and where each ends.
+    let (mut placed, mut ends): (Vec<u32>, Vec<usize>) = Default::default();
     // Of the solutions a `DISTINCT` shows alike the first one stays, and it alone is held,
     // with its place and how many came before it.
     let by_columns = matches!(select.reduced, Some(LeftOut::ByColumns(_)));
     let distinct = select.repeats == Repeats::Dropped && select.told_by.is_empty() && !by_columns;
-    let mut first: FxHashMap<Vec<Option<Rc<Term>>>, (Vec<u32>, usize)> = FxHashMap::default();
-    let store = q.store_for(&query)?;
-    query.evaluate(store, |results| {
-        let QueryResults::Solutions(solutions) = results else { return Ok(()) };
-        for (at, solution) in solutions.enumerate() {
-            let solution = solution.map_err(|e| anyhow!("solution error: {e}"))?;
-            let mut place = Vec::new();
-            places.start = None;
-            places.of(&select.plan, &solution, &mut place);
-            if select.reduced.as_ref().is_some_and(|left_out| left_out.is_at(&place, places.start)) {
-                continue;
-            }
-            let columns = select.columns.iter().chain(&select.others).enumerate();
-            let row: Vec<Option<Rc<Term>>> = columns
-                .map(|(at, c)| {
-                    let term = q.as_held(solution.get(c.as_str())?.clone());
-                    Some(terms.held(term, before.get(at).and_then(Option::as_ref)))
-                })
-                .collect();
-            before.clone_from(&row);
-            if !distinct {
-                found.push((place, row));
-                continue;
-            }
-            match first.entry(row) {
-                Entry::Vacant(new) => {
-                    new.insert((place, at));
-                }
-                Entry::Occupied(mut held) if place < held.get().0 => {
-                    held.insert((place, at));
-                }
-                Entry::Occupied(_) => {}
-            }
+    let mut first: FxHashMap<Box<[u32]>, (Box<[u32]>, usize)> = FxHashMap::default();
+    // The terms the solutions show, by the numbers of those they are found with.
+    let mut shown: Vec<u32> = Vec::new();
+    let mut place = Vec::new();
+    let mut row = Vec::new();
+    let mut at = 0;
+    each_found(q, query, |solution| {
+        at += 1;
+        place.clear();
+        places.start = None;
+        places.of(&select.plan, solution, &mut place);
+        if select.reduced.as_ref().is_some_and(|left_out| left_out.is_at(&place, places.start)) {
+            return;
         }
-        Ok(())
+        shown.extend(solution.terms.since(shown.len()).map(|term| found.terms.number(&q.as_held(term))));
+        row.clear();
+        row.extend(found.columns.iter().map(|c| solution.number(c).map_or(UNBOUND, |number| shown[number as usize])));
+        if !distinct {
+            found.push(&row);
+            placed.extend_from_slice(&place);
+            ends.push(placed.len());
+            return;
+        }
+        match first.get_mut(row.as_slice()) {
+            None => {
+                first.insert(row.as_slice().into(), (place.as_slice().into(), at));
+            }
+            Some(held) if *place < *held.0 => *held = (place.as_slice().into(), at),
+            Some(_) => {}
+        }
     })?;
+    let mut order: Vec<usize>;
     if distinct {
         let mut kept: Vec<_> = first.into_iter().collect();
         kept.sort_unstable_by(|(_, a), (_, b)| a.cmp(b));
-        found.extend(kept.into_iter().map(|(row, (place, _))| (place, row)));
+        kept.iter().for_each(|(row, _)| found.push(row));
+        order = (0..found.len()).collect();
     } else {
-        found.sort_by(|a, b| a.0.cmp(&b.0));
+        let place = |at: usize| &placed[at.checked_sub(1).map_or(0, |before| ends[before])..ends[at]];
+        order = (0..found.len()).collect();
+        order.sort_by(|&a, &b| place(a).cmp(place(b)));
     }
+    drop((placed, ends));
     // A `DISTINCT` subquery gives one solution for all that differ in what it hides
     // alone.
     if select.by_value && !select.told_by.is_empty() {
         // A pattern that finds `2.5` and `2.50` gives a solution twice, and one in the
         // subquery reads as one after it. The engine drops the first alone.
-        let mut seen = FxHashSet::default();
-        if !found.iter().all(|(_, row)| seen.insert(row)) {
+        let mut seen = Seen::default();
+        if !found.rows().all(|row| seen.is_new(row)) {
             return Ok(None);
         }
     }
     for told_by in &select.told_by {
-        let mut seen: std::collections::HashSet<Vec<Option<Rc<Term>>>> = Default::default();
-        found.retain(|(_, row)| seen.insert(told_by.iter().map(|&at| row[at].clone()).collect()));
+        let mut seen = Seen::default();
+        order.retain(|&at| seen.is_new(&told_by.iter().map(|&column| found.row(at)[column]).collect::<Vec<_>>()));
     }
     if let Some(LeftOut::ByColumns(told_by)) = &select.reduced {
-        found.dedup_by(|(_, row), (_, before)| told_by.iter().all(|&at| row[at] == before[at]));
+        order.dedup_by(|at, before| told_by.iter().all(|&c| found.row(*at)[c] == found.row(*before)[c]));
     }
     let own = select.columns.len();
-    found.iter_mut().for_each(|(_, row)| row.truncate(own));
     match select.repeats {
         Repeats::Kept => {}
         Repeats::Dropped if distinct => {}
         Repeats::Dropped => {
-            let mut seen: std::collections::HashSet<Vec<Option<Rc<Term>>>> = Default::default();
-            found.retain(|(_, row)| seen.insert(row.clone()));
+            let mut seen = Seen::default();
+            order.retain(|&at| seen.is_new(&found.row(at)[..own]));
         }
-        Repeats::Reduced => found.dedup_by(|(_, row), (_, before)| row == before),
+        Repeats::Reduced => order.dedup_by(|at, before| found.row(*at)[..own] == found.row(*before)[..own]),
     }
-    let rows = found
-        .into_iter()
-        .skip(select.offset)
-        .take(select.limit.unwrap_or(usize::MAX))
-        .map(|(_, row)| row)
-        .collect();
-    Ok(Some(Solutions { columns: select.columns, rows }))
+    let kept = order.into_iter().skip(select.offset).take(select.limit.unwrap_or(usize::MAX));
+    Ok(Some(found.picked(select.columns, kept)))
 }
 
 /// A query [`rows`] can order.
@@ -695,10 +673,10 @@ fn made_last(pattern: &GraphPattern) -> bool {
 }
 
 /// A term as a table of values holds it, which has no blank nodes.
-fn ground(term: Term) -> Option<GroundTerm> {
+fn ground(term: &Term) -> Option<GroundTerm> {
     match term {
-        Term::NamedNode(n) if !n.as_str().starts_with("_:") => Some(GroundTerm::NamedNode(n)),
-        Term::Literal(l) => Some(GroundTerm::Literal(l)),
+        Term::NamedNode(n) if !n.as_str().starts_with("_:") => Some(GroundTerm::NamedNode(n.clone())),
+        Term::Literal(l) => Some(GroundTerm::Literal(l.clone())),
         _ => None,
     }
 }
@@ -1011,26 +989,26 @@ impl Reader<'_> {
             shown.extend(self.shown.iter().cloned());
         }
         let asked = Asked { q: self.asked.q, sparql: self.asked.sparql, pattern, shown, whole: false };
-        let Ordered { columns, rows } = if modifiers.groups {
+        let found = if modifiers.groups {
             let (rows, in_order) = groups::answer(&asked, modifiers).ok()?;
             in_order.then_some(rows)?
         } else if modifiers.sorts {
             groups::answered(&asked, asked.pattern.clone()).ok()?
         } else {
-            ordered(&asked, asked.pattern.clone()).ok()??
+            in_order(&asked, asked.pattern.clone()).ok()??
         };
-        let rows_given = rows.len();
-        let bindings = rows
-            .into_iter()
+        let rows_given = found.len();
+        let bindings = found
+            .rows()
             .enumerate()
             .map(|(number, row)| {
-                let number = Term::Literal(Literal::from(number as i64));
-                row.into_iter().chain([Some(number)]).map(|term| ground(term?).map(Some)).collect()
+                let number = Some(GroundTerm::Literal(Literal::from(number as i64)));
+                row.iter().map(|&cell| ground(found.terms.get(cell)?).map(Some)).chain([Some(number)]).collect()
             })
             .collect::<Option<Vec<Vec<_>>>>()?;
         vars.iter().for_each(|v| self.show(v));
         let mark = self.mark();
-        let variables: Vec<Variable> = columns.iter().chain([&mark]).map(Variable::new_unchecked).collect();
+        let variables: Vec<Variable> = found.columns.iter().chain([&mark]).map(Variable::new_unchecked).collect();
         // What it is joined with is compared with its rows, and is not looked up by them, as
         // it would be for a table the query itself gives. A cut table is compared.
         let mut table = GraphPattern::Values { variables: variables.clone(), bindings };
@@ -2101,12 +2079,13 @@ fn marked_as(
 }
 
 /// Hand `take` each solution of `parts`, which stand one after another with nothing before
-/// them, with its place. Returns their variables, or `None` where their order is not known.
+/// them, with its place. Returns their variables, and the terms by the numbers the solutions
+/// had them under, or `None` where their order is not known.
 fn each_solution(
     parts: Vec<Op>,
     bound: &Bindings,
-    mut take: impl FnMut(Vec<u32>, &QuerySolution, &Plan),
-) -> Option<Vars> {
+    mut take: impl FnMut(&[u32], &Found, &Plan),
+) -> Option<(Vars, Terms)> {
     let op = Op::Sequence(parts);
     let plan = plan(&op, &mut bound.none())?;
     let mut pattern = pattern_of(&op, &bound.told)?;
@@ -2125,19 +2104,13 @@ fn each_solution(
     let q = bound.asked.q;
     let query = PreparedQuery::parse_as(q, bound.asked.sparql, |_| pattern).ok()?;
     let mut places = Places::new(q, None);
-    let store = q.store_for(&query).ok()?;
-    let evaluated = query.evaluate(store, |results| {
-        let QueryResults::Solutions(solutions) = results else { return Ok(()) };
-        for solution in solutions {
-            let solution = solution.map_err(|e| anyhow!("solution error: {e}"))?;
-            let mut place = Vec::new();
-            places.of(&plan, &solution, &mut place);
-            take(place, &solution, &plan);
-        }
-        Ok(())
+    let mut place = Vec::new();
+    let terms = each_found(q, query, |solution| {
+        place.clear();
+        places.of(&plan, solution, &mut place);
+        take(&place, solution, &plan);
     });
-    evaluated.ok()?;
-    Some(every)
+    Some((every, terms.ok()?))
 }
 
 /// How many of `parts`, which stand one after another, may give `v` a value where it has none.
@@ -2233,11 +2206,12 @@ fn tells_repeats(v: &str, hides: &Vars) -> bool {
 /// The places of the solutions of `parts` that are as the one before them but for what a
 /// subquery `hides`.
 fn repeated(parts: Vec<Op>, hides: &Vars, bound: &Bindings) -> Option<FxHashSet<Vec<u32>>> {
-    let mut found: Vec<(Vec<u32>, Vec<Option<Term>>)> = Vec::new();
+    let mut found: Vec<(Vec<u32>, Vec<u32>)> = Vec::new();
+    let mut shown: Option<Vec<usize>> = None;
     each_solution(parts, bound, |place, solution, _| {
-        let shows = |v: &str| tells_repeats(v, hides);
-        let shown = solution.variables().iter().zip(solution.values()).filter(|(v, _)| shows(v.as_str()));
-        found.push((place, shown.map(|(_, value)| value.clone()).collect()));
+        let shows = |(v, &at): (&String, &usize)| tells_repeats(v, hides).then_some(at);
+        let shown = shown.get_or_insert_with(|| solution.columns.iter().filter_map(shows).collect());
+        found.push((place.to_vec(), shown.iter().map(|&at| solution.row[at]).collect()));
     })?;
     found.sort_by(|a, b| a.0.cmp(&b.0));
     let again = found.windows(2).filter(|pair| pair[0].1 == pair[1].1);
@@ -2249,13 +2223,13 @@ fn repeated(parts: Vec<Op>, hides: &Vars, bound: &Bindings) -> Option<FxHashSet<
 /// since nothing is then asked of what follows.
 fn first_solution(parts: Vec<Op>, bound: &Bindings) -> Option<(Vars, Option<Vec<String>>)> {
     let mut first: Option<(Vec<u32>, Vars, Option<Vec<String>>)> = None;
-    let every = each_solution(parts, bound, |place, solution, plan| {
-        if first.as_ref().is_none_or(|(least, ..)| place < *least) {
+    let (every, _) = each_solution(parts, bound, |place, solution, plan| {
+        if first.as_ref().is_none_or(|(least, ..)| place < least) {
             let mut order = Vec::new();
             let known = bind_in_order(plan, solution, &mut order);
-            order.retain(|v| solution.get(v.as_str()).is_some());
-            let binds = solution.iter().map(|(v, _)| v.as_str().to_string()).collect();
-            first = Some((place, binds, known.then_some(order)));
+            order.retain(|v| solution.number(v).is_some());
+            let binds = solution.columns.keys().filter(|v| solution.number(v).is_some()).cloned().collect();
+            first = Some((place.to_vec(), binds, known.then_some(order)));
         }
     })?;
     Some(first.map_or((every, None), |(_, binds, order)| (binds, order)))
@@ -2263,7 +2237,7 @@ fn first_solution(parts: Vec<Op>, bound: &Bindings) -> Option<(Vars, Option<Vec<
 
 /// Add to `order` the variables that finding `solution` by `plan` binds, as each pattern
 /// binds its own. Whether they are all known.
-fn bind_in_order(plan: &Plan, solution: &QuerySolution, order: &mut Vec<String>) -> bool {
+fn bind_in_order(plan: &Plan, solution: &Found, order: &mut Vec<String>) -> bool {
     /// The size of the map a pattern puts what it binds in.
     const SLOTS: usize = 16;
     let mut bind = |nodes: &[&Node]| {
@@ -2343,27 +2317,28 @@ fn join_key(a: &Op, b: &Op, bound: &Bindings, before: &Before) -> Option<Key> {
         }
         // One that has no such value is matched with every solution of `a`: by the slots of
         // the values, then as they came.
-        let mut held: FxHashMap<Term, Vec<u32>> = FxHashMap::default();
-        each_solution(left, bound, |place, solution, _| {
-            let Some(value) = solution.get(v.as_str()) else { return };
-            match held.entry(value.clone()) {
+        let mut held: FxHashMap<u32, Vec<u32>> = FxHashMap::default();
+        let (_, terms) = each_solution(left, bound, |place, solution, _| {
+            let Some(value) = solution.number(&v) else { return };
+            match held.entry(value) {
                 Entry::Vacant(new) => {
-                    new.insert(place);
+                    new.insert(place.to_vec());
                 }
-                Entry::Occupied(mut held) if place < *held.get() => {
-                    held.insert(place);
+                Entry::Occupied(mut held) if place < held.get().as_slice() => {
+                    held.insert(place.to_vec());
                 }
                 Entry::Occupied(_) => {}
             }
         })?;
-        let mut values: Vec<(Vec<u32>, Term)> = held.into_iter().map(|(value, place)| (place, value)).collect();
+        let mut values: Vec<(Vec<u32>, u32)> = held.into_iter().map(|(value, place)| (place, value)).collect();
         values.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        let values: Vec<&Term> = values.into_iter().filter_map(|(_, value)| terms.get(value)).collect();
         let slots = crate::owlapi_hash::java_hashset_capacity(values.len()).max(if tables { 16 } else { 32 });
         let of_the_name = bound.asked.q.hash_of_name(scope::as_written(&v));
         let mut slotted: Vec<(usize, Term)> = Vec::with_capacity(values.len());
-        for (_, value) in values {
-            let hash = 31 ^ 17 ^ of_the_name ^ bound.asked.q.hash_of(&value)?;
-            slotted.push((jo::group_slot(if hash < 0 { !hash } else { hash }, slots), value));
+        for value in values {
+            let hash = 31 ^ 17 ^ of_the_name ^ bound.asked.q.hash_of(value)?;
+            slotted.push((jo::group_slot(if hash < 0 { !hash } else { hash }, slots), value.clone()));
         }
         slotted.sort_by_key(|(slot, _)| *slot);
         order.extend(slotted.into_iter().zip(0..).map(|((_, value), at)| (value, at)));
@@ -2570,12 +2545,12 @@ impl Placed {
 }
 
 /// Whether the mark says that a solution binds the variable it is of ([`Reader::told`]).
-fn tells(solution: &QuerySolution, mark: &str) -> bool {
+fn tells(solution: &Found, mark: &str) -> bool {
     matches!(solution.get(mark), Some(Term::Literal(l)) if l.value() == "true")
 }
 
 /// Which of the plans of a [`Plan::Told`] is that of a solution.
-fn told_choice(solution: &QuerySolution, marks: &[String]) -> usize {
+fn told_choice(solution: &Found, marks: &[String]) -> usize {
     marks.iter().enumerate().filter(|(_, mark)| tells(solution, mark)).map(|(at, _)| 1 << at).sum()
 }
 
@@ -2595,6 +2570,8 @@ struct Places<'a> {
     /// path is walked forwards.
     paths: FxHashMap<(*const PropertyPathExpression, OrderObject, bool), FxHashMap<OrderObject, u32>>,
     nodes: Option<FxHashMap<OrderObject, u32>>,
+    /// What each term of the solutions is in the graph, by its number.
+    objects: Vec<Option<OrderObject>>,
     /// Where [`Plan::Start`] stands in the place found last.
     start: Option<usize>,
 }
@@ -2644,20 +2621,21 @@ impl<'a> Places<'a> {
             bunches: Default::default(),
             paths: Default::default(),
             nodes: None,
+            objects: Vec::new(),
             start: None,
         }
     }
 
     /// Add the place of `solution` to `place`. What a part binds that this
     /// solution leaves unbound — an `OPTIONAL` with no match — adds nothing.
-    fn of(&mut self, plan: &Plan, solution: &QuerySolution, place: &mut Vec<u32>) {
+    fn of(&mut self, plan: &Plan, solution: &Found, place: &mut Vec<u32>) {
         match plan {
             Plan::Statements(lookups) => {
                 for (nodes, by) in lookups {
                     // Where a statement stands in a table is told by its nodes.
                     if let (Some(tables), None) = (&self.q.tables, self.graph) {
                         let place_of = |node: &Node| match node {
-                            Node::Var(v) => solution.get(v.as_str()).map(|node| tables.place(node)),
+                            Node::Var(v) => solution.get(v).map(|node| tables.place(node)),
                             Node::Named(_) | Node::Type(_) => Some(0),
                         };
                         if let [Some(s), Some(p), Some(o)] = nodes.each_ref().map(place_of) {
@@ -2665,7 +2643,7 @@ impl<'a> Places<'a> {
                         }
                         continue;
                     }
-                    let [Some(s), Some(p), Some(o)] = [0, 1, 2].map(|i| self.value(&nodes[i], solution)) else {
+                    let [Some(s), Some(p), Some(o)] = nodes.each_ref().map(|node| self.value(node, solution)) else {
                         continue;
                     };
                     let (OrderObject::Node(s_id), OrderObject::Node(p_id)) = (s, p) else { continue };
@@ -2728,7 +2706,7 @@ impl<'a> Places<'a> {
                 let q = self.q;
                 let at = match name {
                     Name::Iri(iri) => q.graph_names().position(|graph| graph == iri),
-                    Name::Var(v) => match solution.get(v.as_str()) {
+                    Name::Var(v) => match solution.get(v) {
                         Some(Term::NamedNode(n)) => q.graph_names().position(|graph| graph == n.as_str()),
                         _ => None,
                     },
@@ -2740,14 +2718,19 @@ impl<'a> Places<'a> {
         }
     }
 
-    fn value(&self, node: &Node, solution: &QuerySolution) -> Option<OrderObject> {
+    fn value(&mut self, node: &Node, solution: &Found) -> Option<OrderObject> {
         match node {
             Node::Named(node) | Node::Type(node) => *node,
-            Node::Var(v) => object_of(self.q, solution.get(v.as_str())?),
+            Node::Var(v) => {
+                let number = solution.number(v)? as usize;
+                let new = solution.terms.since(self.objects.len());
+                self.objects.extend(new.map(|term| object_of(self.q, term)));
+                self.objects.get(number).copied().flatten()
+            }
         }
     }
 
-    fn path(&mut self, plan: &PathPlan, solution: &QuerySolution, place: &mut Vec<u32>) {
+    fn path(&mut self, plan: &PathPlan, solution: &Found, place: &mut Vec<u32>) {
         let (Some(from), Some(to)) = (self.value(&plan.from.0, solution), self.value(&plan.to.0, solution)) else {
             return;
         };
@@ -2933,7 +2916,7 @@ fn walk(
 }
 
 /// The number `mark` holds in a solution.
-fn number(solution: &QuerySolution, mark: &str) -> Option<u32> {
+fn number(solution: &Found, mark: &str) -> Option<u32> {
     match solution.get(mark)? {
         Term::Literal(l) => l.value().parse().ok(),
         _ => None,
@@ -2948,13 +2931,15 @@ mod tests {
     /// two of them. A variable that a solution leaves unbound is part of its group's key.
     #[test]
     fn a_lot_of_solutions_is_of_whole_groups() {
-        let mut terms = Terms::default();
-        let mut term = |text: &str| (!text.is_empty()).then(|| terms.held(Literal::from(text).into(), None));
+        let term = |text: &str| (!text.is_empty()).then(|| Term::from(Literal::from(text)));
         let keys = ["a", "b", "a", "", "b", "a", "c", ""];
-        let rows = keys.iter().enumerate().map(|(at, key)| vec![term(key), term(&at.to_string())]).collect();
+        let mut solutions = Solutions::of(vec!["key".to_string(), "value".to_string()]);
+        for (at, key) in keys.iter().enumerate() {
+            solutions.push_terms([term(key).as_ref(), term(&at.to_string()).as_ref()]);
+        }
         let grouped = Grouped {
             pattern: GraphPattern::default(),
-            solutions: Solutions { columns: vec!["key".to_string(), "value".to_string()], rows },
+            solutions,
             keys: 1,
             first_reached: HashMap::new(),
         };

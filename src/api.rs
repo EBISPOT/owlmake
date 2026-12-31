@@ -383,7 +383,7 @@ pub fn query(model: &Model, sparql: &str) -> Result<String> {
 pub fn query_table(model: &Model, sparql: &str) -> Result<QueryTable> {
     let q = crate::sparql::Queryable::from_model(model)?;
     let mut table = crate::cmd::query::ordered_table(&q, sparql)?;
-    crate::cmd::query::renumber_blank_nodes(&mut table);
+    table.renumber_blank_nodes();
     Ok(table)
 }
 

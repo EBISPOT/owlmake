@@ -11155,12 +11155,10 @@ fn build_seed(repo: &Repo, seed_rel: &str, work: &Path) -> Result<PathBuf> {
     for qf in &query_files {
         let sparql = std::fs::read_to_string(qf).with_context(|| format!("reading {}", qf.display()))?;
         let table = q.query_table(&sparql).with_context(|| format!("running {}", qf.display()))?;
-        for row in &table.rows {
-            for cell in row {
-                let t = cell.trim().trim_start_matches('<').trim_end_matches('>').trim();
-                if t.starts_with("http") {
-                    terms.insert(t.to_string());
-                }
+        for (cell, _) in (0..table.len()).flat_map(|at| table.row(at)) {
+            let t = cell.trim().trim_start_matches('<').trim_end_matches('>').trim();
+            if t.starts_with("http") {
+                terms.insert(t.to_string());
             }
         }
     }

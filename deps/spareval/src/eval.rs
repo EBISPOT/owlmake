@@ -4,7 +4,7 @@ use crate::dataset::{ExpressionTerm, InternalQuad, QueryableDataset};
 use crate::error::QueryEvaluationError;
 use crate::expression::{
     CustomFunctionRegistry, ExpressionEvaluator, ExpressionEvaluatorContext, NumericBinaryOperands,
-    build_expression_evaluator, build_term_evaluator, partial_cmp_literals,
+    build_expression_evaluator, build_term_evaluator, hash_of_equals, partial_cmp_literals,
     try_build_internal_expression_evaluator,
 };
 use crate::model::{QuerySolutionIter, QueryTripleIter};
@@ -376,6 +376,20 @@ impl<T: Clone> InternalTuple<T> {
 }
 
 impl<T: Clone> InternalTuple<T> {
+    /// This tuple with each term of the other in the place it has there.
+    fn with_all_of(&self, other: &Self) -> Self {
+        let mut inner = self.inner.clone();
+        if inner.len() < other.inner.len() {
+            inner.resize(other.inner.len(), None);
+        }
+        for (own, other) in inner.iter_mut().zip(&other.inner) {
+            if other.is_some() {
+                own.clone_from(other);
+            }
+        }
+        Self { inner }
+    }
+
     /// Both tuples in one, unless a variable has a term in each that is not `same`. The
     /// term it has in this one is kept.
     pub fn combine_with(&self, other: &Self, same: impl Fn(&T, &T) -> bool) -> Option<Self> {
@@ -1300,12 +1314,42 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             } => {
                 let (left, left_stats) = self.graph_pattern_evaluator(left, encoded_variables);
                 stat_children.push(left_stats);
+                let outer = self.exact.borrow().clone();
+                if let JoinAlgorithm::MatchByValue { exact, .. } = algorithm {
+                    self.exact.borrow_mut().extend(exact.iter().cloned());
+                }
                 let (right, right_stats) = self.graph_pattern_evaluator(right, encoded_variables);
+                self.exact.replace(outer);
                 stat_children.push(right_stats);
                 let left = left?;
                 let right = right?;
 
                 match algorithm {
+                    JoinAlgorithm::MatchByValue {
+                        shared,
+                        left: of_left,
+                        right: of_right,
+                        ..
+                    } => {
+                        let shared: Rc<[usize]> = shared
+                            .iter()
+                            .map(|v| encode_variable(encoded_variables, v))
+                            .collect();
+                        let of_left =
+                            self.expression_evaluator(of_left, encoded_variables, stat_children)?;
+                        let of_right =
+                            self.expression_evaluator(of_right, encoded_variables, stat_children)?;
+                        Rc::new(move |from| {
+                            Box::new(MatchByValueIterator::new(
+                                left(from.clone()),
+                                Rc::clone(&right),
+                                from,
+                                &shared,
+                                &of_left,
+                                Rc::clone(&of_right),
+                            ))
+                        })
+                    }
                     JoinAlgorithm::HashBuildLeftProbeRight { keys, exact } => {
                         let joined = match exact.is_empty() {
                             true => self.dataset.joined(),
@@ -4144,6 +4188,115 @@ impl<T: Clone + Eq + Hash> Iterator for HashJoinIterator<'_, T> {
     }
 }
 
+/// The solutions of the left side of a [`JoinAlgorithm::MatchByValue`] that have the same
+/// terms for the variables the right side reads.
+struct AskedAlike<T> {
+    /// What the right side is asked with.
+    with: InternalTuple<T>,
+    solutions: Vec<InternalTuple<T>>,
+    /// The solutions by the value they are to have in common with one of the right side.
+    by_value: FxHashMap<u64, Vec<usize>>,
+}
+
+struct MatchByValueIterator<'a, T> {
+    right: InternalTupleEvaluator<'a, T>,
+    of_right: ExpressionEvaluator<'a, InternalTuple<T>, ExpressionTerm>,
+    /// What is still to be asked, the next one last.
+    asked: Vec<AskedAlike<T>>,
+    found: InternalTuplesIterator<'a, T>,
+    buffered_results: Vec<Result<InternalTuple<T>, QueryEvaluationError>>,
+}
+
+impl<'a, T: Clone + Eq + Hash + 'a> MatchByValueIterator<'a, T> {
+    fn new(
+        left: InternalTuplesIterator<'a, T>,
+        right: InternalTupleEvaluator<'a, T>,
+        from: InternalTuple<T>,
+        shared: &[usize],
+        of_left: &ExpressionEvaluator<'a, InternalTuple<T>, ExpressionTerm>,
+        of_right: ExpressionEvaluator<'a, InternalTuple<T>, ExpressionTerm>,
+    ) -> Self {
+        let mut buffered_results = Vec::new();
+        let mut asked: Vec<AskedAlike<T>> = Vec::new();
+        let mut places: FxHashMap<Vec<Option<T>>, usize> = FxHashMap::default();
+        for solution in left {
+            let solution = match solution {
+                Ok(solution) => solution,
+                Err(error) => {
+                    buffered_results.push(Err(error));
+                    continue;
+                }
+            };
+            // A filter does not let through a solution that it has no value for.
+            let Some(value) = of_left(&solution).map(|value| hash_of_equals(&value)) else {
+                continue;
+            };
+            let key: Vec<Option<T>> = shared.iter().map(|&v| solution.get(v).cloned()).collect();
+            let place = *places.entry(key).or_insert_with_key(|key| {
+                let mut with = from.clone();
+                for (&v, term) in shared.iter().zip(key) {
+                    if let Some(term) = term {
+                        with.set(v, term.clone());
+                    }
+                }
+                asked.push(AskedAlike {
+                    with,
+                    solutions: Vec::new(),
+                    by_value: FxHashMap::default(),
+                });
+                asked.len() - 1
+            });
+            let alike = &mut asked[place];
+            alike.by_value.entry(value).or_default().push(alike.solutions.len());
+            alike.solutions.push(solution);
+        }
+        asked.reverse();
+        let mut this = Self {
+            right,
+            of_right,
+            asked,
+            found: Box::new(empty()),
+            buffered_results,
+        };
+        this.ask();
+        this
+    }
+
+    /// Ask the right side with the terms of the next solutions.
+    fn ask(&mut self) {
+        if let Some(next) = self.asked.last() {
+            self.found = (self.right)(next.with.clone());
+        }
+    }
+}
+
+impl<'a, T: Clone + Eq + Hash + 'a> Iterator for MatchByValueIterator<'a, T> {
+    type Item = Result<InternalTuple<T>, QueryEvaluationError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if let Some(result) = self.buffered_results.pop() {
+                return Some(result);
+            }
+            let alike = self.asked.last()?;
+            let found = match self.found.next() {
+                Some(Ok(found)) => found,
+                Some(Err(error)) => return Some(Err(error)),
+                None => {
+                    self.asked.pop();
+                    self.ask();
+                    continue;
+                }
+            };
+            let Some(value) = (self.of_right)(&found) else { continue };
+            let matching = alike.by_value.get(&hash_of_equals(&value));
+            for &at in matching.into_iter().flatten().rev() {
+                self.buffered_results.push(Ok(alike.solutions[at].with_all_of(&found)));
+            }
+        }
+    }
+}
+
 struct HashLeftJoinIterator<'a, T> {
     left_iter: InternalTuplesIterator<'a, T>,
     right: InternalTupleSet<'a, T>,
@@ -4871,6 +5024,12 @@ fn eval_node_label(node: &GraphPattern) -> String {
             JoinAlgorithm::HashBuildLeftProbeRight { keys, .. } => format!(
                 "LeftJoin(HashBuildLeftProbeRight, keys = {})",
                 format_list(keys)
+            ),
+            JoinAlgorithm::MatchByValue { shared, left, right, .. } => format!(
+                "Join(MatchByValue, shared = {}, {} = {})",
+                format_list(shared),
+                spargebra::algebra::Expression::from(&**left),
+                spargebra::algebra::Expression::from(&**right)
             ),
         },
         #[cfg(feature = "sep-0006")]

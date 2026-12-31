@@ -1,6 +1,7 @@
 use crate::algebra::{
     Expression, GraphPattern, JoinAlgorithm, LeftJoinAlgorithm, MinusAlgorithm, OrderExpression,
 };
+use crate::equal_values::match_by_value;
 use crate::type_inference::{
     VariableType, VariableTypes, infer_expression_type, infer_graph_pattern_types,
 };
@@ -833,7 +834,7 @@ impl Optimizer {
                 let inner = Self::reorder_joins(*inner, input_types);
                 let inner_types = infer_graph_pattern_types(&inner, input_types.clone());
                 let expression = Self::reorder_expression(expression, &inner_types);
-                GraphPattern::filter(inner, expression)
+                GraphPattern::filter(match_by_value(inner, &expression, input_types), expression)
             }
             GraphPattern::Union { inner } => GraphPattern::union_all(
                 inner
@@ -1106,7 +1107,10 @@ fn lookup_variables(
     if keys.is_empty() { shared(|_, _| true) } else { keys }
 }
 
-fn estimate_graph_pattern_size(pattern: &GraphPattern, input_types: &VariableTypes) -> usize {
+pub(crate) fn estimate_graph_pattern_size(
+    pattern: &GraphPattern,
+    input_types: &VariableTypes,
+) -> usize {
     match pattern {
         GraphPattern::Values { bindings, .. } => bindings.len(),
         GraphPattern::QuadPattern {
@@ -1205,8 +1209,16 @@ fn estimate_join_cost(
                 .saturating_mul(estimate_graph_pattern_size(right, input_types))
                 .saturating_div(1_000_usize.saturating_pow(keys.len().try_into().unwrap()))
         }
+        JoinAlgorithm::MatchByValue { .. } => max(
+            estimate_graph_pattern_size(left, input_types),
+            estimate_graph_pattern_size(
+                right,
+                &infer_graph_pattern_types(left, input_types.clone()),
+            ),
+        ),
     }
 }
+
 fn estimate_lateral_cost(
     left: &GraphPattern,
     left_types: &VariableTypes,
