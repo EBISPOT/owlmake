@@ -124,3 +124,4 @@
 1.6 1.6.1 1.7|read-vocabulary.ofn|owltools read-vocabulary.obo -o -f ofn read-vocabulary.ofn
 1.6 1.6.1 1.7|obo-bare.obo|owltools obo-bare.ofn -o -f obo obo-bare.obo
 -|obo-metadata-tag.obo|robot convert -i obo-metadata-tag.ofn -o obo-metadata-tag.obo
+1.6 1.6.1 1.7|read-idspace.ofn|owltools read-idspace.obo -o -f ofn read-idspace.ofn

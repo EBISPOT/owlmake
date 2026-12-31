@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Record the rows ROBOT gives the queries of four folders of tests/fixtures: for each line
+# Record the rows ROBOT gives the queries of five folders of tests/fixtures: for each line
 # of queries.txt, after a line `==> N <==` in answers.out, the table as it is written.
 #
 #   scripts/gen_query_answers_fixture.sh
@@ -15,6 +15,8 @@
 # - query-dataset, over document.owl, with `--tdb true`: the order a dataset on disk reads
 #   its indexes in, and how it holds numbers and dates. construct.robot.ttl is what
 #   construct.sparql makes.
+# - query-ways, over terms.ttl: paths that lead from one term to another in several ways, as
+#   `:label|:name` does where both properties have the value.
 #
 # Needs docker. tests/cli.rs holds owlmake to the rows and to their order. Each query is
 # asked three times, and the script fails where the answers differ.
@@ -52,6 +54,7 @@ record query-parts classes.ttl
 record query-optionals classes.ttl
 record query-sorts labels.ttl
 record query-dataset document.owl on-disk
+record query-ways terms.ttl
 cd query-dataset
 robot query -i document.owl --tdb true --tdb-directory "$made/construct" --query construct.sparql construct.robot.ttl
 IN_IMAGE

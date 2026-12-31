@@ -79,7 +79,7 @@ behaviours! {
         "Writes such a definition in `owl-axioms`, as the two subclass statements it consists of: a reader takes any definition for one by that relation. owlmake reads the two as the definition.";
     OboIdsNameOtherAddresses("Short names in an OBO file"): Fault(Changes), Robot, EVERY;
         "Shortens an address by its last part alone, so that a file has one name for two classes, or a name that reads back as another address.";
-        "Writes a short name only where it reads back as the address, and any other address in full.";
+        "Writes a short name only where it reads back as the address, and any other address in full. The header has an `idspace:` line for each other namespace the ontology has terms in, so that their names are short too.";
     OboRunsIntoComments("An exclamation mark in a text, in an OBO file"): Fault(Loses), Robot, EVERY;
         "Writes it as it is, and a reader takes what follows it for a comment.";
         "Writes it as `\\!`.";
@@ -288,6 +288,9 @@ behaviours! {
     VocabularyIdsLoseTheAddress("An `owl:`, `rdf:`, `rdfs:` or `xsd:` id in an OBO file that `owltools` or `ontology-release-runner` reads"): Fault(Changes), Owltools, EVERY;
         "Reads `rdfs:seeAlso` as `http://purl.obolibrary.org/obo/rdfs_seeAlso`, a property of its own, and `owl:Thing` as a class.";
         "Reads the property and the class these are.";
+    IdspacesNameNothing("The `idspace:` lines of an OBO file that `owltools` or `ontology-release-runner` reads"): Fault(Changes), Owltools, EVERY;
+        "Reads `EFO:1` as `http://purl.obolibrary.org/obo/EFO_1`, whatever the file says that `EFO` stands for.";
+        "Reads it as the address the file says.";
     DifferencesLoseTheirAnnotations("What annotates a statement that individuals are different, in RDF/XML and Turtle of `owltools`"): Fault(Loses), Owltools, EVERY;
         "Leaves the annotations out.";
         "Writes them.";

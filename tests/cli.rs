@@ -3914,7 +3914,15 @@ fn validate_tsv_fails_for_a_finding_under_odk_1_5() {
         );
         std::fs::write(dir.join("owlmake.yaml"), plan).unwrap();
         let out = bin().args(["make", "validate-tsv"]).current_dir(&dir).output().unwrap();
-        (out.status.success(), std::fs::read_to_string(dir.join("said.txt")).unwrap())
+        let said = std::fs::read_to_string(dir.join("said.txt")).unwrap_or_else(|e| {
+            panic!(
+                "said.txt of {table} under {release}: {e}\nom make validate-tsv: {}\n--- standard output\n{}\n--- standard error\n{}",
+                out.status,
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            )
+        });
+        (out.status.success(), said)
     };
     let found = "crlf.tsv:1:0: E1: Invalid line break in line 1.\ncrlf.tsv:2:0: E1: Invalid line break in line 2.\n";
     assert_eq!(check("1.5.4", "crlf.tsv"), (false, found.to_string()));
@@ -9012,6 +9020,59 @@ fn a_class_disjoint_with_itself_is_unsatisfiable_in_every_document() {
         assert!(run.status.success(), "{ext}: {}", String::from_utf8_lossy(&run.stderr));
         unsatisfiable(&out);
     }
+}
+
+/// `om reason --allow-incoherent` leaves a class that can have no members the superclasses it is
+/// stated to have, whichever reasoner finds it out: `:X`, which is below two disjoint classes,
+/// and `:Y`, whose one superclass is `:X`. The file read again says that both have no members.
+/// `:X` is no child of `owl:Thing` beside them, and the class `:Z`, which has only a condition
+/// that nothing meets, is one. Of a class that has members, a superclass that another implies
+/// goes, and so do an axiom that says a class is below itself and, with every superclass asked
+/// for, those the reasoner adds to the stated ones.
+#[test]
+fn reason_keeps_the_stated_superclasses_of_a_class_that_can_have_no_members() {
+    let source = tmp("no-members.ofn");
+    std::fs::write(
+        &source,
+        "Prefix(:=<http://e.org/>)\nPrefix(owl:=<http://www.w3.org/2002/07/owl#>)\nOntology(<http://e.org/o>\n\
+         Declaration(Class(:A)) Declaration(Class(:B)) Declaration(Class(:C)) Declaration(Class(:D))\n\
+         Declaration(Class(:M)) Declaration(Class(:X)) Declaration(Class(:Y)) Declaration(Class(:Z))\n\
+         Declaration(ObjectProperty(:r))\nDisjointClasses(:A :B)\nSubClassOf(:A :D)\n\
+         SubClassOf(:X :A) SubClassOf(:X :B) SubClassOf(:X :C) SubClassOf(:X :X) SubClassOf(:Y :X)\n\
+         SubClassOf(:Z ObjectSomeValuesFrom(:r :X))\nSubClassOf(:M :A) SubClassOf(:M :D)\n)\n",
+    )
+    .unwrap();
+    let stated = ["A D", "B Thing", "C Thing", "D Thing", "M A", "X A", "X B", "X C", "Y X", "Z Thing"];
+    let logged = ["X", "Y", "Z"].map(|c| format!("    unsatisfiable: http://e.org/{c}"));
+    let reason = |reasoner: &str, options: &[&str], input: &std::path::Path, name: &str| {
+        let out = tmp(&format!("no-members.{reasoner}.{name}.ofn"));
+        let mut om = bin();
+        let run = om.args(["reason", "--allow-incoherent", "-r", reasoner]).args(options);
+        let run = run.arg("-i").arg(input).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{reasoner}: {}", String::from_utf8_lossy(&run.stderr));
+        let said = String::from_utf8_lossy(&run.stdout).into_owned();
+        assert!(logged.iter().all(|c| said.contains(c)), "{reasoner} of {}: {said}", input.display());
+        let text = std::fs::read_to_string(&out).unwrap();
+        let mut edges: Vec<String> = text
+            .lines()
+            .filter_map(|line| line.strip_prefix("SubClassOf(")?.strip_suffix(')'))
+            .filter(|edge| !edge.contains("ObjectSomeValuesFrom"))
+            .map(|edge| edge.replace("<http://e.org/", "").replace("owl:", "").replace('>', ""))
+            .collect();
+        edges.sort();
+        (out, edges)
+    };
+    for reasoner in ["elk", "owlmake", "whelk", "hermit", "jfact"] {
+        let (out, edges) = reason(reasoner, &[], &source, "once");
+        assert_eq!(edges, stated, "{reasoner}");
+        assert_eq!(reason(reasoner, &[], &out, "twice").1, stated, "{reasoner}, a second time");
+        let (_, edges) = reason(reasoner, &["--include-indirect", "true"], &source, "indirect");
+        assert_eq!(edges, stated, "{reasoner}, with every superclass");
+    }
+    // `emr` takes no superclass for one that another implies.
+    let edges = reason("emr", &[], &source, "once").1;
+    let kept: Vec<&str> = edges.iter().map(String::as_str).filter(|e| *e != "M D" && *e != "X X").collect();
+    assert_eq!(kept, stated, "emr");
 }
 
 /// Several axioms that give a data property one expression as its range, and differ only in
@@ -16639,6 +16700,56 @@ fn a_query_joins_a_number_as_it_is_written_and_by_its_value_where_it_emulates_a_
 #[test]
 fn a_part_of_a_query_is_looked_up_by_what_each_row_binds_and_reduced_drops_neighbours() {
     assert_answers("query-parts", "classes.ttl", "answers.out", &ODK_1_7, false, false);
+}
+
+/// A path `a|b` gives a row for each side that finds one, two where both properties have the
+/// value, and a count counts both, whichever ends of the path are bound; so do a path with
+/// more around it, `(a|b)/c`, and one that leads to its end by two nodes. Each row has its own
+/// place in the order, which a `LIMIT`, a `REDUCED` and a `GROUP_CONCAT` go by. A path with
+/// `*`, `+` or `?` gives each end once. scripts/gen_query_answers_fixture.sh records the rows.
+/// In a `GRAPH` it is so in each graph.
+#[test]
+fn a_choice_of_two_properties_gives_a_row_for_each_that_has_the_value() {
+    assert_answers("query-ways", "terms.ttl", "answers.out", &[], false, false);
+    assert_answers("query-ways", "terms.ttl", "answers.out", &ODK_1_7, false, false);
+    let folder = tmp("ways-in-graphs");
+    std::fs::create_dir_all(&folder).unwrap();
+    let ontology = |name: &str, says: &str| {
+        let text = format!("Prefix(:=<http://e.org/>)\nOntology(<http://e.org/{name}>\n{says})\n");
+        std::fs::write(folder.join(name).with_extension("ofn"), text).unwrap();
+    };
+    let said = |said: &[&str]| said.iter().map(|s| format!("AnnotationAssertion({s})\n")).collect::<String>();
+    let own = said(&[":p :A :B", ":q :A :B", ":p :A :D", ":p :B :C", ":p :D :C"]);
+    ontology("own", &format!("Import(<http://e.org/imported>)\n{own}"));
+    ontology("imported", &said(&[":p :A :B", ":p :B :C", ":q :B :C"]));
+    std::fs::write(
+        folder.join("catalog-v001.xml"),
+        "<catalog prefer=\"public\" xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\
+         <uri name=\"http://e.org/imported\" uri=\"imported.ofn\"/></catalog>\n",
+    )
+    .unwrap();
+    for (pattern, rows) in [
+        (":A :p|:q :B", 3),
+        (":A :p|:q ?o", 4),
+        ("?s :p|:q :C", 4),
+        ("?s :p|:q ?o", 8),
+        (":A (:p|:q)/(:p|:q) :C", 5),
+        (":A ((:p/:p)|:q) :C", 3),
+        // By `:B` and by `:D` in one graph, and once in each.
+        (":A :p+ :C", 2),
+        (":A (:p|:q)+ :C", 2),
+        (":A (:p|:q)* :B", 2),
+        (":A (:p|:q)? :B", 2),
+    ] {
+        let (asked, written) = (folder.join("asked.rq"), folder.join("written.tsv"));
+        let query = format!("PREFIX : <http://e.org/>\nSELECT (COUNT(*) AS ?n) {{ GRAPH ?g {{ {pattern} }} }}\n");
+        std::fs::write(&asked, query).unwrap();
+        let mut om = bin();
+        om.args(["query", "--use-graphs", "true", "--catalog"]).arg(folder.join("catalog-v001.xml"));
+        let out = om.arg("-i").arg(folder.join("own.ofn")).arg("--query").args([&asked, &written]).output().unwrap();
+        assert!(out.status.success(), "{pattern}: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(std::fs::read_to_string(&written).unwrap(), format!("?n\n{rows}\n"), "{pattern}");
+    }
 }
 
 /// The first row that reaches several patterns decides the order they are asked in, by what
