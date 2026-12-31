@@ -1,0 +1,3 @@
+exit 0
+echo out > out.txt
+echo 1.txt > 1.txt

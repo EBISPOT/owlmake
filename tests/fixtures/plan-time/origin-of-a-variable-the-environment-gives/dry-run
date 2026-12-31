@@ -1,0 +1,6 @@
+exit 0
+echo "environment, file, override, environment, environment" > out.txt
+echo "automatic, default" >> out.txt
+echo "environment environment" >> out.txt
+echo "run is given by the run, and UNSET is run" >> out.txt
+echo "NOWHERE is given" >> out.txt

@@ -1,0 +1,4 @@
+exit 0
+make release DAY=2024-01-02
+echo "a release of 2024-01-02" > out.txt
+cp out.txt release.txt
