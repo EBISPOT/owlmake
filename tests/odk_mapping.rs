@@ -191,7 +191,8 @@ fn run(line: &str, dir: &Path) -> Output {
 }
 
 /// What is alike of a file whenever it is made: not a database, how a file is packed, the
-/// order of the statements of a graph, the ids `kgx` draws for its edges, or the time.
+/// order of the statements of a graph, the ids `kgx` draws for its edges, the time, or the day
+/// a release is named by.
 fn alike(name: &str, bytes: &[u8]) -> String {
     let mut text = String::new();
     match name.rsplit('.').next() {
@@ -203,12 +204,19 @@ fn alike(name: &str, bytes: &[u8]) -> String {
         lines.sort_unstable();
         lines.join("\n")
     };
+    let any_day = |text: String| {
+        let mut parts = text.split("releases/");
+        let first = parts.next().unwrap_or_default().to_string();
+        let day = |part: &str| part.bytes().take_while(|b| b.is_ascii_digit() || *b == b'-').count();
+        parts.fold(first, |text, part| text + "releases/DAY" + &part[day(part)..])
+    };
     let of_a_date = |line: &str| line.starts_with("AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> ");
     match name {
         "x-relation-graph.tsv.gz" => sorted(text.lines().collect()),
         "out.ttl" => sorted(text.split("\n\n").collect()),
         "out.ofn" => text.lines().map(|line| if of_a_date(line) { &line[line.find("^^").unwrap()..] } else { line }).collect::<Vec<_>>().join("\n"),
         "out_edges.tsv" => sorted(text.lines().map(|line| line.split_once('\t').unwrap().1).collect()),
+        "x.json" | "x.obo" | "x.owl" | "x.owx" => any_day(text),
         _ => text,
     }
 }

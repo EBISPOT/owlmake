@@ -5,13 +5,5 @@ owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(rdf:=<http://w
 
 [Term]
 id: X:1
-name: x1
-
-[Term]
-id: X:2
-name: x2
-
-[Typedef]
-id: R:1
-name: r1
+is_a: X:2
 

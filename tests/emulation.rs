@@ -91,8 +91,8 @@ fn an_emulated_release_has_the_faults_of_its_tools() {
 
 /// Without emulation each command writes the correct result, which is none of the tools'.
 /// The two files with a character XML has not are refused, by the character, a mapping set
-/// whose header states a key twice, by the key, an OBO file of a class with two names, by the
-/// class, and one with a date there is not, by the date.
+/// whose header states a key twice, by the key, and an OBO file with a date there is not, by
+/// the date.
 #[test]
 fn nothing_emulated_has_none_of_the_faults() {
     let mut wrong = Vec::new();
@@ -102,7 +102,6 @@ fn nothing_emulated_has_none_of_the_faults() {
             let named = [
                 "no XML document can hold the character U+0001",
                 "duplicate entry with key \"A\"",
-                "multiple name tags not allowed. in frame: http://purl.obolibrary.org/obo/X_1",
                 "the header date is no date of the form dd:MM:yyyy HH:mm: 32:13:2020 10:11",
             ];
             assert!(named.iter().any(|named| said.contains(named)), "`{}`: {said}", case.command);
@@ -170,16 +169,21 @@ fn differences(from: &Path, obo: &Path) -> Vec<String> {
 #[test]
 fn an_obo_file_reads_back_as_what_it_was_written_from() {
     let mut wrong = Vec::new();
-    for case in cases().iter().filter(|case| case.file.starts_with("obo-")) {
+    for case in cases().iter().filter(|case| case.file.starts_with("obo-") && case.file.ends_with(".obo")) {
         if written(case, "back", "").is_err() {
             continue;
         }
         let dir = scratch::dir().join("emulation-back").join(&case.file);
         let from = fixture().join("inputs").join(case.file.replace(".obo", ".ofn"));
         let expected: &[&str] = match case.file.as_str() {
-            "obo-only.obo" => &[
+            "obo-only-in-an-and.obo" => &[
                 "- SubClassOf(<X_2> ObjectIntersectionOf(ObjectSomeValuesFrom(<R_1> <X_1>) ObjectAllValuesFrom(<R_1> <X_3>)))",
                 "+ SubClassOf(<X_2> ObjectAllValuesFrom(<R_1> <X_3>))",
+                "+ SubClassOf(<X_2> ObjectSomeValuesFrom(<R_1> <X_1>))",
+            ],
+            "obo-only-and-some.obo" => &[
+                "- SubClassOf(<X_2> ObjectIntersectionOf(ObjectSomeValuesFrom(<R_1> <X_1>) ObjectAllValuesFrom(<R_1> <X_1>)))",
+                "+ SubClassOf(<X_2> ObjectAllValuesFrom(<R_1> <X_1>))",
                 "+ SubClassOf(<X_2> ObjectSomeValuesFrom(<R_1> <X_1>))",
             ],
             "obo-parts.obo" => &[
@@ -225,18 +229,26 @@ fn an_obo_file_keeps_its_lines() {
     }
 }
 
-/// An ontology that OBO refuses leaves no file, and the empty one its tool leaves where the
-/// run emulates that.
+/// An ontology that has no OBO file, as one with two labels of a class has none, leaves
+/// none. The tools leave an empty one.
 #[test]
 fn a_refused_obo_file_is_not_there() {
-    let dir = scratch::dir().join("emulation-refused");
+    let om = env!("CARGO_BIN_EXE_om");
+    let dir = scratch::dir().join("obo-refused");
     std::fs::create_dir_all(&dir).unwrap();
-    let input = fixture().join("inputs/obo-refused.ofn");
-    let releases = RELEASES.iter().map(|(_, emulated)| (*emulated, Some(0)));
-    for (emulated, left) in std::iter::once(("", None)).chain(releases) {
-        let ran = om(&format!("{emulated} convert -i {} -o refused.obo", input.display()), &dir);
-        assert!(!ran.status.success());
-        assert_eq!(std::fs::metadata(dir.join("refused.obo")).ok().map(|file| file.len()), left, "{emulated}");
+    let written = dir.join("two-labels.obo");
+    for (emulated, left) in std::iter::once(("", None)).chain(RELEASES.iter().map(|(_, args)| (*args, Some(0)))) {
+        std::fs::write(&written, "format-version: 1.2\n").unwrap();
+        let ran = Command::new(om)
+            .args(emulated.split_whitespace())
+            .args(["convert", "-i"])
+            .arg(fixture().join("inputs/obo-two-labels.ofn"))
+            .arg("-o")
+            .arg(&written)
+            .output()
+            .unwrap();
+        assert!(!ran.status.success() && String::from_utf8_lossy(&ran.stderr).contains("multiple name tags"));
+        assert_eq!(std::fs::metadata(&written).ok().map(|file| file.len()), left, "{emulated:?}");
     }
 }
 

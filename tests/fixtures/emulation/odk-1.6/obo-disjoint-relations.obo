@@ -4,14 +4,5 @@ ontology: x
 
 [Typedef]
 id: R:1
-name: r1
-disjoint_from: R:3 ! r3
-
-[Typedef]
-id: R:2
-name: r2
-
-[Typedef]
-id: R:3
-name: r3
+disjoint_from: R:3
 

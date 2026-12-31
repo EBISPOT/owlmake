@@ -12,5 +12,4 @@ subset: http://other.org/y#slim
 [Term]
 id: X:2
 name: x2
-subset: slim
 

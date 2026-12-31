@@ -1,9 +1,0 @@
-format-version: 1.2
-idspace: oio http://www.geneontology.org/formats/oboInOwl# 
-ontology: x
-
-[Term]
-id: X:1
-name: http://example.org/label
-synonym: "http://example.org/synonym" EXACT []
-

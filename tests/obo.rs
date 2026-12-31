@@ -172,6 +172,34 @@ fn an_empty_subsetdef_description_round_trips_as_itself() {
     assert!(written.contains("subsetdef: described \"a subset\"\n"), "{written}");
 }
 
+/// A document that says everything in its lines is written with none in `owl-axioms:`: the
+/// labels a reader gives the properties of the tags, that of a synonym type's scope among
+/// them, are those reading the lines gives.
+#[test]
+fn a_document_of_lines_is_written_without_axioms() {
+    let document = "format-version: 1.2\n\
+        subsetdef: slim \"a slim\"\n\
+        synonymtypedef: abbreviation \"an abbreviation\" EXACT\n\
+        ontology: test\n\
+        \n\
+        [Term]\n\
+        id: X:1\n\
+        name: alpha\n\
+        subset: slim\n\
+        synonym: \"a\" EXACT abbreviation [Y:1]\n\
+        is_a: X:2 {source=\"Y:2\"} ! beta\n\
+        \n\
+        [Term]\n\
+        id: X:2\n\
+        name: beta\n\
+        \n";
+    let mut written = Vec::new();
+    io::write_to_ref(&load_obo(document), &mut written, Format::Obo).unwrap();
+    let written = String::from_utf8(written).unwrap();
+    let lines: Vec<&str> = written.lines().filter(|line| !line.starts_with("idspace: ")).collect();
+    assert_eq!(lines, document.lines().collect::<Vec<_>>());
+}
+
 fn to_obo(ofn: &str) -> String {
     let m = io::load_from(std::io::Cursor::new(ofn.as_bytes().to_vec()), Format::Functional).unwrap();
     let mut out = Vec::new();
@@ -299,19 +327,13 @@ SubClassOf(obo:TST_0000001 obo:TST_0000002)
 }
 
 #[test]
-fn obo_writer_shortens_iris_the_way_oboformat_does() {
-    let _turn = INSTANCE_SWITCH.lock().unwrap_or_else(|e| e.into_inner());
-    let _odk = EmulatingOdk::start();
-    // `subset:` values are OBO short forms, not full IRIs (`obo/cl#cellxgene_subset`
-    // → `cellxgene_subset`, `obo/ubprop#_upper_level` → `ubprop:upper_level`).
-    //
-    // Only a prefix the DOCUMENT declares may shorten anything, and it shortens
-    // under the name the document gave it — the `oboInOwl` namespace is bound to
-    // `oio` here, so that is the `idspace:` line. A namespace nothing declared gets
-    // no CURIE and no `idspace:`: `foaf:depiction` and `terms:date` stay full IRIs,
-    // and the sssom qualifier key falls to the mechanical id rule, which takes the
-    // last path segment and splits it on `_` — `mapping_justification` becomes
-    // `mapping:justification`.
+fn an_id_is_short_only_where_it_reads_back_as_the_address() {
+    // Only a prefix the document declares may shorten anything, and it shortens under the
+    // name the document gave it: the `oboInOwl` namespace is bound to `oio` here, so that is
+    // the `idspace:` line. An address no declared prefix covers is written in full, a subset's
+    // and a qualifier's included, since `cellxgene_subset` is another address in this
+    // ontology, `ubprop:upper_level` is `obo/ubprop_upper_level`, and `mapping:justification`
+    // is `obo/mapping_justification`.
     let obo = to_obo(&format!(
         "{PREAMBLE}Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
 Ontology(<http://purl.obolibrary.org/obo/test.owl>
@@ -326,9 +348,9 @@ AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> \"
     assert_eq!(
         stanza(&obo, "TST:0000001"),
         "id: TST:0000001\n\
-         subset: cellxgene_subset\n\
-         subset: ubprop:upper_level\n\
-         xref: FBbt:00005106 {mapping:justification=\"semapv:ManualMappingCuration\"}\n\
+         subset: http://purl.obolibrary.org/obo/cl#cellxgene_subset\n\
+         subset: http://purl.obolibrary.org/obo/ubprop#_upper_level\n\
+         xref: FBbt:00005106 {https://w3id.org/sssom/mapping_justification=\"semapv:ManualMappingCuration\"}\n\
          property_value: http://purl.org/dc/terms/date \"2020-01-01\" xsd:string\n\
          property_value: http://xmlns.com/foaf/0.1/depiction \"http://img\" xsd:anyURI"
     );
@@ -644,8 +666,7 @@ AnnotationAssertion(rdfs:comment obo:X_0000002 \"zzz\")
 }
 
 /// Whether OBO `[Instance]` frames are written and read is process-wide, so the
-/// tests that write or read individuals take turns: two of them switch it off. So do the ones
-/// that hold owlmake to what a release writes of an input its tool spoils.
+/// tests that write or read individuals take turns: two of them switch it off.
 static INSTANCE_SWITCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// The OBO writer and reader as a build emulating ODK runs them, for as long as

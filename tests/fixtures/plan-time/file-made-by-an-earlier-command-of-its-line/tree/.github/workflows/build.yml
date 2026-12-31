@@ -1,5 +1,0 @@
-jobs:
-  build:
-    container: obolibrary/odkfull:v1.6
-    steps:
-      - run: make

@@ -1,12 +1,15 @@
 format-version: 1.2
 idspace: oio http://www.geneontology.org/formats/oboInOwl# 
 ontology: x
-property_value: seeAlso "http://example.org/h" xsd:string
-property_value: seeAlso http://example.org/i
+property_value: seeAlso "h" xsd:string
+property_value: seeAlso http://e.org/a
 
 [Term]
 id: X:1
-name: x1
-synonym: "ex" EXACT [] {seeAlso="http://example.org/s"}
-property_value: seeAlso "http://example.org/f" xsd:string
+name: one {seeAlso="q"}
+property_value: seeAlso "s" xsd:string
+
+[Term]
+id: X:2
+property_value: seeAlso http://e.org/a
 

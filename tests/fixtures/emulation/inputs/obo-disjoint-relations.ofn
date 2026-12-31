@@ -1,15 +1,12 @@
 Prefix(:=<http://purl.obolibrary.org/obo/>)
 Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
-Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
 Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
 Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
-
 Ontology(<http://purl.obolibrary.org/obo/x.owl>
 Declaration(ObjectProperty(:R_1))
-AnnotationAssertion(rdfs:label :R_1 "r1")
 Declaration(ObjectProperty(:R_2))
-AnnotationAssertion(rdfs:label :R_2 "r2")
 Declaration(ObjectProperty(:R_3))
-AnnotationAssertion(rdfs:label :R_3 "r3")
 DisjointObjectProperties(:R_1 :R_2 :R_3)
 )

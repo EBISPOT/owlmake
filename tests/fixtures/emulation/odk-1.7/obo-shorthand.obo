@@ -4,14 +4,18 @@ ontology: x
 
 [Term]
 id: X:1
-name: x1
-relationship: part_of X:2 ! x2
+relationship: has_part X:2
+relationship: in_taxon X:2
+relationship: part_of X:2
 
-[Term]
-id: X:2
-name: x2
+[Typedef]
+id: has_part
+xref: R:2
+
+[Typedef]
+id: in_taxon
+xref: RO:3
 
 [Typedef]
 id: part_of
-name: part of
 
