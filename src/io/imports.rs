@@ -158,13 +158,27 @@ pub(crate) struct Held {
 pub(crate) type Stamp = (u64, std::time::SystemTime);
 
 /// Where an import is read from: a file, or the IRI it is fetched from.
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Origin {
     File(PathBuf),
     Web(String),
 }
 
 impl Origin {
+    /// The origin a catalog gives as `place`: an address of the web, which is fetched, or
+    /// the path of a file.
+    pub(crate) fn of(place: PathBuf) -> Origin {
+        match place.to_str().filter(|text| Origin::is_address(text)) {
+            Some(address) => Origin::Web(address.to_string()),
+            None => Origin::File(place),
+        }
+    }
+
+    /// Whether `text` is an address of the web, and no path.
+    pub(crate) fn is_address(text: &str) -> bool {
+        text.starts_with("http://") || text.starts_with("https://")
+    }
+
     /// The origin every way to name the document comes to; none for a file that
     /// is not there.
     pub(crate) fn settled(&self) -> Option<Origin> {
@@ -210,16 +224,17 @@ pub(crate) struct Places {
     pub(crate) web: Web,
 }
 
-/// What becomes of an import the catalog does not map, whose IRI names no file.
+/// What becomes of an import that no file holds: one the catalog maps to an address of
+/// the web, or does not map and whose IRI names no file.
 #[derive(Default)]
 pub(crate) enum Web {
     /// It is found nowhere.
     #[default]
     Never,
-    /// It is fetched from its IRI where a document names it. Every import of the
+    /// It is fetched from its address where a document names it. Every import of the
     /// document is to be read after it.
     Fetched,
-    /// It is the file this gives for its IRI, if it can be had.
+    /// It is the file this gives for its address, if it can be had.
     Kept(Box<dyn Fn(&str) -> Option<PathBuf>>),
 }
 
@@ -461,8 +476,9 @@ fn number(iri: &str, first: u64) -> Option<Named> {
     Some(Named { taken: count, kinds })
 }
 
-/// Where the import `iri` is read from: the file the catalog maps it to, else
-/// the file a `file:` IRI names, else the IRI itself where imports are fetched.
+/// Where the import `iri` is read from: the file or the address of the web the catalog
+/// maps it to, else the file a `file:` IRI names, else the IRI itself. What is on the
+/// web is read where imports are fetched.
 fn origin_of(iri: &str) -> Option<Origin> {
     let places = STATE.with(|s| {
         let mut s = s.borrow_mut();
@@ -481,14 +497,12 @@ fn origin_of(iri: &str) -> Option<Origin> {
         }
         s.beside.clone()
     })?;
-    let path = crate::cmd::catalog_resolve(&places.catalog, iri)
-        .or_else(|| super::file_iri_path(iri));
-    match path {
-        Some(path) => path.is_file().then_some(Origin::File(path)),
-        None => match &places.web {
+    match crate::cmd::import_origin(&places.catalog, iri) {
+        Origin::File(path) => path.is_file().then_some(Origin::File(path)),
+        Origin::Web(address) => match &places.web {
             Web::Never => None,
-            Web::Fetched => Some(Origin::Web(iri.to_string())),
-            Web::Kept(file) => file(iri).map(Origin::File),
+            Web::Fetched => Some(Origin::Web(address)),
+            Web::Kept(file) => file(&address).map(Origin::File),
         },
     }
 }

@@ -117,26 +117,35 @@ impl DocLabel {
 }
 
 /// An import of the closure inlined into a model: its IRI, the document it was
-/// read from (a path, or the IRI itself when fetched), and whether the root
+/// read from (a file, or the address it was fetched from), and whether the root
 /// imports it directly.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportSource {
     pub iri: String,
-    pub path: Option<std::path::PathBuf>,
+    pub(crate) from: crate::io::imports::Origin,
     pub direct: bool,
 }
 
 impl ImportSource {
     /// The import read from the file `path`, whatever IRI names it.
     pub(crate) fn file(path: &std::path::Path) -> ImportSource {
-        ImportSource { iri: String::new(), path: Some(path.to_path_buf()), direct: false }
+        ImportSource { iri: String::new(), from: crate::io::imports::Origin::File(path.to_path_buf()), direct: false }
+    }
+
+    /// The file the document is, where it is one.
+    pub(crate) fn path(&self) -> Option<&std::path::Path> {
+        match &self.from {
+            crate::io::imports::Origin::File(path) => Some(path),
+            crate::io::imports::Origin::Web(_) => None,
+        }
     }
 
     /// The ontology the document holds.
     pub(crate) fn read(&self) -> anyhow::Result<Model> {
-        match &self.path {
-            Some(path) => crate::io::load_import(path),
-            None => crate::io::load_import_iri(&self.iri),
+        use crate::io::imports::Origin;
+        match &self.from {
+            Origin::File(path) => crate::io::load_import(path),
+            Origin::Web(address) => crate::io::load_import_iri(address),
         }
     }
 
@@ -147,11 +156,7 @@ impl ImportSource {
 
     /// Where the document is, the same however its path is spelled.
     fn origin(&self) -> Option<crate::io::imports::Origin> {
-        use crate::io::imports::Origin;
-        match &self.path {
-            Some(path) => Origin::File(path.clone()).settled(),
-            None => Origin::Web(self.iri.clone()).settled(),
-        }
+        self.from.settled()
     }
 }
 

@@ -13,6 +13,7 @@ use anyhow::{bail, Context, Result};
 
 use crate::cmd;
 use crate::identity::Held;
+use crate::io::imports::Origin;
 use crate::io::spool::Spool;
 
 mod claims;
@@ -6269,10 +6270,7 @@ impl ChangedImports {
         };
         let mut documents = Vec::new();
         for source in sources {
-            let mut import = match &source.path {
-                Some(path) => crate::io::load_import(path)?,
-                None => crate::io::load_import_iri(&source.iri)?,
-            };
+            let mut import = source.read()?;
             model.imports_changed.give(source, &mut import);
             let file = StepFile::new(work, "import.ofn");
             crate::io::save_as(&mut import, &file, crate::io::Format::Functional)?;
@@ -6298,7 +6296,7 @@ impl ChangedImports {
         let named = closure.documents.clone();
         for document in &mut closure.documents {
             if let Some((_, file)) = self.documents.iter().find(|(source, _)| source.is_of(document)) {
-                document.path = Some(file.to_path_buf());
+                document.from = Origin::File(file.to_path_buf());
             }
         }
         Some(named)
@@ -9315,7 +9313,7 @@ pub(crate) fn load_closure(
         let mut imported = crate::io::load_import(&f)?;
         // Where each document was read from, for a writer that renders each
         // ontology of the closure on its own.
-        let source = crate::model::ImportSource { iri, path: Some(f), direct: false };
+        let source = crate::model::ImportSource { iri, from: Origin::File(f), direct: false };
         model.imports_changed.give(&source, &mut imported);
         let labels = crate::cmd::banner_doc_of_import(&imported, &source.iri);
         closure.import_sources.push(source.clone());
@@ -9339,7 +9337,7 @@ fn lend_closure(repo: &Repo, model: &mut crate::model::Model, catalog: &BTreeMap
     let mut held = Held::of(model.ont.iter());
     for (iri, file) in import_closure_of_model(model, &repo.dir, catalog, &mut std::collections::HashSet::new())? {
         let mut imported = crate::io::load_import(&file)?;
-        let source = crate::model::ImportSource { iri, path: Some(file), direct: false };
+        let source = crate::model::ImportSource { iri, from: Origin::File(file), direct: false };
         model.imports_changed.give(&source, &mut imported);
         cmd::lend_import(model, &mut held, source, &imported);
     }
@@ -9358,7 +9356,7 @@ fn over_closure(
     let mut model = root;
     let outlives_imports = model.outlives_imports();
     if !model.closure_lent {
-        let whole = crate::model::ImportSource { iri: String::new(), path: None, direct: false };
+        let whole = crate::model::ImportSource { iri: String::new(), from: Origin::Web(String::new()), direct: false };
         let mut held = Held::of(model.ont.iter());
         cmd::lend_import(&mut model, &mut held, whole, closure);
         model.import_sources = closure.import_sources.clone();
@@ -9836,7 +9834,7 @@ fn run_op(
                         }
                         let mut import = crate::io::load_import(&f)?;
                         read.push(named(&import));
-                        let source = crate::model::ImportSource { iri, path: Some(f.clone()), direct: false };
+                        let source = crate::model::ImportSource { iri, from: Origin::File(f.clone()), direct: false };
                         changed.give(&source, &mut import);
                         // An import of the model is opened with it, and is one more the
                         // banners draw from. Another input is opened on its own.
@@ -9883,7 +9881,7 @@ fn run_op(
                         .into_iter()
                         .map(|(iri, f)| {
                             let mut m = crate::io::load_import(&f)?;
-                            let source = crate::model::ImportSource { iri, path: Some(f), direct: false };
+                            let source = crate::model::ImportSource { iri, from: Origin::File(f), direct: false };
                             doc.imports_changed.give(&source, &mut m);
                             Ok((source, m))
                         })
@@ -10513,7 +10511,7 @@ fn run_op(
             // of its own.
             if *use_graphs {
                 crate::cmd::resolve_import_closure(&mut m, &|iri: &str| {
-                    resolve_import(iri, &repo.dir, catalog).map(Some)
+                    resolve_import(iri, &repo.dir, catalog).map(Origin::File)
                 })?;
             }
             // Under `--tdb` the queries are of the document the pipeline read, and not of
@@ -10657,7 +10655,7 @@ fn fetch_import_iri(iri: &str, dir: &Path) -> Result<PathBuf> {
         })
         .collect();
     shared_file(dir, &name, |file| {
-        status!("import: owl:imports <{iri}> (network — not in the catalog)");
+        status!("import: <{iri}> (network — no file in the catalog)");
         let bytes = crate::io::http_get(iri, crate::io::Coding::Decoded)?;
         Ok(std::fs::write(file, &bytes)?)
     })
@@ -10837,7 +10835,10 @@ fn import_closure_of_model(
 ) -> Result<Vec<(String, PathBuf)>> {
     // Its import declarations no longer say what the closure is of.
     if let Some(closure) = model.imports_closure.as_ref().filter(|closure| closure.outlives_imports) {
-        let files = closure.documents.iter().filter_map(|source| Some((source.iri.clone(), source.path.clone()?)));
+        let files = closure.documents.iter().filter_map(|source| match &source.from {
+            Origin::File(file) => Some((source.iri.clone(), file.clone())),
+            Origin::Web(_) => None,
+        });
         return Ok(files.filter(|(_, file)| seen.insert(file.clone())).collect());
     }
     let mut out = Vec::new();
@@ -10854,7 +10855,8 @@ fn import_closure_of_model(
 /// Where the build reads the ontology an `owl:imports` IRI names, at any depth
 /// of a closure.
 ///
-/// The plan's catalog map is the answer. A catalog entry whose file is missing fails.
+/// The plan's catalog map is the answer. A catalog entry whose file is missing fails,
+/// and one that gives an address of the web has the ontology fetched from there.
 ///
 /// Not in the catalog, the next move is the IRI itself: the file a `file:` IRI
 /// names, else the IRI fetched. A fetch is not hypothetical: `mirror/mfomd.owl`
@@ -10869,11 +10871,14 @@ fn import_closure_of_model(
 /// fetch that fails is fatal.
 fn resolve_import(iri: &str, dir: &Path, catalog: &BTreeMap<String, PathBuf>) -> Result<PathBuf> {
     match crate::cmd::catalog_resolve(catalog, iri) {
-        Some(p) if p.exists() => Ok(p),
-        Some(p) => bail!(
+        Some(Origin::File(p)) if p.exists() => Ok(p),
+        Some(Origin::File(p)) => bail!(
             "`owl:imports <{iri}>` maps to {} in the catalog, which does not exist",
             p.display()
         ),
+        Some(Origin::Web(address)) => fetch_import_iri(&address, dir).with_context(|| {
+            format!("`owl:imports <{iri}>` maps to {address} in the catalog, which could not be fetched")
+        }),
         None => match crate::io::file_iri_path(iri) {
             Some(p) if p.exists() => Ok(p),
             Some(p) => bail!("`owl:imports <{iri}>` names {}, which does not exist", p.display()),
@@ -11292,12 +11297,14 @@ pub(crate) fn load_catalog(dir: &Path) -> BTreeMap<String, PathBuf> {
 fn read_catalog(dir: &Path, path: &Path) -> BTreeMap<String, PathBuf> {
     let mut map: BTreeMap<String, PathBuf> = BTreeMap::new();
     let Ok(text) = std::fs::read_to_string(path) else { return map };
-    for (iri, path) in crate::cmd::catalog_entries(&text) {
-        let path = dir.join(path);
+    // An address of the web is there as far as the catalog tells.
+    let there = |place: &PathBuf| matches!(Origin::of(place.clone()), Origin::Web(_)) || place.exists();
+    for (iri, place) in crate::cmd::catalog_entries(&text) {
+        let place = crate::cmd::catalog_place(dir, &place);
         // A messy catalog (Protégé's "Imports Wizard") can map the same IRI to
         // several files; prefer one that actually exists on disk.
-        if path.exists() || !map.get(&iri).is_some_and(|p| p.exists()) {
-            map.insert(iri, path);
+        if there(&place) || !map.get(&iri).is_some_and(there) {
+            map.insert(iri, place);
         }
     }
     map

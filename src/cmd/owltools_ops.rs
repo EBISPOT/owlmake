@@ -50,6 +50,7 @@ use crate::cmd::owltools_subset::{
     remove_dangling, remove_tbox, remove_unlabelled_types,
     AnnotationsKept, AxiomKind, ByProperties, Dangling, Gaps, Subset, DEFINITION, SYNONYMS,
 };
+use crate::io::imports::Origin;
 use crate::model::{Model, Str};
 
 /// `owltools --extract-ontology-subset [--fill-gaps] --subset NAME`.
@@ -332,10 +333,10 @@ struct Support {
     /// What it is called ([`ontology_names`]).
     name: String,
     /// Where it was read from.
-    from: Option<PathBuf>,
+    from: Option<Origin>,
 }
 
-/// The file each IRI stands for.
+/// The file or the address of the web each IRI stands for.
 type Catalog = std::collections::BTreeMap<String, PathBuf>;
 
 /// Add what `read` maps to `catalog`, but for what it maps already.
@@ -373,12 +374,12 @@ impl Input {
         .with_context(|| format!("owltools: loading {}", self.name))
     }
 
-    /// The file it is read from, where it is one.
-    fn file(&self) -> Option<PathBuf> {
-        if ["http:", "https:"].iter().any(|scheme| self.name.starts_with(scheme)) {
-            return crate::cmd::catalog_resolve(&self.catalog, &self.name);
+    /// Where it is read from.
+    fn origin(&self) -> Origin {
+        if Origin::is_address(&self.name) {
+            return crate::cmd::import_origin(&self.catalog, &self.name);
         }
-        Some(crate::io::file_iri_path(&self.name).unwrap_or_else(|| PathBuf::from(&self.name)))
+        Origin::File(crate::io::file_iri_path(&self.name).unwrap_or_else(|| PathBuf::from(&self.name)))
     }
 
     /// Lend `model`, read from here, what it imports.
@@ -1213,13 +1214,13 @@ fn owltools_run(args: &[String]) -> Result<i32> {
     // What the input imports is loaded too: a reasoner and a module are of the whole
     // closure, while a save still writes the ontology's own components alone.
     first.read_imports(&mut model)?;
-    let mut named: std::collections::VecDeque<(Model, Option<PathBuf>)> = Default::default();
+    let mut named: std::collections::VecDeque<(Model, Origin)> = Default::default();
     for other in rest {
         let mut read = other.open()?;
         // What it imports is read with it, and is not part of it.
         other.read_imports(&mut read)?;
         crate::cmd::set_imports_apart(&mut read);
-        named.push_back((read, other.file()));
+        named.push_back((read, other.origin()));
     }
     let names = if named.is_empty() { Vec::new() } else { ontology_names(std::iter::once(&model).chain(named.iter().map(|(read, _)| read))) };
     let mut names = names.into_iter().skip(1);
@@ -1231,7 +1232,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
     let mut join = |model: &mut Model, support: &mut Vec<Support>| {
         let (Some((read, from)), Some(name)) = (named.pop_front(), names.next()) else { return };
         note_opened(model, &[&read]);
-        support.push(Support { model: read, name, from });
+        support.push(Support { model: read, name, from: Some(from) });
     };
     let later = acts.iter().filter(|act| matches!(act, OwltoolsAct::Support | OwltoolsAct::Merge)).count();
     for _ in later..rest.len() {
@@ -1500,7 +1501,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                     crate::cmd::set_imports_apart(&mut imported);
                     let (iri, version) = crate::build::model_ontology_id(&imported);
                     let name = ontology_name(iri.as_deref().unwrap_or(&source.iri), version.as_deref());
-                    support.push(Support { model: imported, name, from: source.path });
+                    support.push(Support { model: imported, name, from: Some(source.from) });
                 }
                 model
             }
@@ -1833,20 +1834,16 @@ fn with_its_imports(mut model: Model, catalog: &Catalog, opened: &[Support]) -> 
             continue;
         }
         let known = opened.iter().find(|other| crate::build::model_ontology_id(&other.model).0.as_ref() == Some(&iri));
-        let path = match known {
-            Some(other) => other.from.clone(),
-            None => crate::cmd::command_import_rule(catalog)(&iri)?,
+        let from = match known {
+            Some(other) => other.from.clone().unwrap_or_else(|| Origin::Web(iri.clone())),
+            None => crate::cmd::import_origin(catalog, &iri),
         };
-        let source = crate::model::ImportSource { iri: iri.clone(), path, direct: direct.contains(&iri) };
+        let source = crate::model::ImportSource { iri: iri.clone(), from, direct: direct.contains(&iri) };
         let read;
-        let imported = match (known, &source.path) {
-            (Some(other), _) => &other.model,
-            (None, path) => {
-                read = match path {
-                    Some(path) => crate::io::load_import(path),
-                    None => crate::io::load_import_iri(&iri),
-                }
-                .with_context(|| format!("owltools: reading the import <{iri}>"))?;
+        let imported = match known {
+            Some(other) => &other.model,
+            None => {
+                read = source.read().with_context(|| format!("owltools: reading the import <{iri}>"))?;
                 &read
             }
         };
@@ -1869,10 +1866,7 @@ fn merge_imports_closure(mut model: Model) -> Result<Model> {
     }
     let mut comments: Vec<String> = Vec::new();
     for source in std::mem::take(&mut model.import_sources) {
-        let mut imported = match &source.path {
-            Some(path) => crate::io::load_import(path)?,
-            None => crate::io::load_import_iri(&source.iri)?,
-        };
+        let mut imported = source.read()?;
         model.imports_changed.give(&source, &mut imported);
         let (iri, version) = crate::cmd::annotate::ontology_iris(&imported);
         let iri = iri.with_context(|| {
@@ -2938,10 +2932,9 @@ fn property_view(
 /// The ontology read from `source`, or the one of `opened` that it is.
 fn read_import(source: &crate::model::ImportSource, opened: &[Support]) -> Result<Model> {
     let known = opened.iter().find(|other| crate::build::model_ontology_id(&other.model).0.as_ref() == Some(&source.iri));
-    match (known, &source.path) {
-        (Some(other), _) => Ok(other.model.clone()),
-        (None, Some(path)) => crate::io::load_import(path),
-        (None, None) => crate::io::load_import_iri(&source.iri),
+    match known {
+        Some(other) => Ok(other.model.clone()),
+        None => source.read(),
     }
 }
 

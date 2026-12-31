@@ -355,10 +355,7 @@ impl Input {
             doc.banner_docs.truncate(1);
             let mut read = Vec::new();
             for source in sources {
-                let mut m = match &source.path {
-                    Some(p) => io::load_import(p)?,
-                    None => io::load_import_iri(&source.iri)?,
-                };
+                let mut m = source.read()?;
                 gained.give(&source, &mut m);
                 read.push((source, m));
             }

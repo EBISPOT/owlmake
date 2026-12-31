@@ -236,3 +236,40 @@ fn every_command_of_a_parallel_build_starts() {
     }
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// A build reads an import from the address of the web the catalog maps it to, once however
+/// many targets need it, and hands what it holds on from one step to the next.
+#[test]
+fn an_import_is_fetched_from_the_address_the_catalog_gives() {
+    let base = scratch("mapped");
+    let (port, asked) = serve();
+    let rules: String = (0..EACH)
+        .map(|i| format!("merged{i}.ofn: in{i}.ofn catalog-v001.xml\n\trobot merge --catalog catalog-v001.xml -i $< annotate --annotation rdfs:comment c{i} -o $@\n\n"))
+        .collect();
+    let targets: Vec<String> = (0..EACH).map(|i| format!("merged{i}.ofn")).collect();
+    let names: Vec<String> = (0..EACH).map(|i| format!("in{i}.ofn")).collect();
+    let mut given = vec![
+        ("Makefile", format!("all: every.txt\n\nevery.txt: {}\n\tls $^ > $@\n\n{rules}", targets.join(" "))),
+        (
+            "catalog-v001.xml",
+            format!(
+                "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n\
+                 <uri name=\"http://purl.example.org/terms/\" uri=\"http://127.0.0.1:{port}/a/b.ofn\"/>\n</catalog>\n"
+            ),
+        ),
+    ];
+    given.extend(names.iter().enumerate().map(|(i, name)| {
+        (name.as_str(), format!("Ontology(<http://example.org/in{i}.owl>\nImport(<http://purl.example.org/terms/>)\n)\n"))
+    }));
+    let given = planned(&base.join("source"), &given);
+    assert_eq!(*asked.lock().unwrap(), Vec::<String>::new(), "writing a plan fetches nothing");
+    for jobs in ["-j1", "-j8"] {
+        let written = built(&base.join(jobs), &given, &[jobs, "every.txt"]);
+        assert_eq!(std::mem::take(&mut *asked.lock().unwrap()), ["/a/b.ofn"], "{jobs}: what the build fetched");
+        for target in &targets {
+            let text = String::from_utf8_lossy(&written[target]).into_owned();
+            assert!(text.contains("a-slash-b.ofn#C") && !text.contains("Import("), "{jobs}: {target}:\n{text}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}

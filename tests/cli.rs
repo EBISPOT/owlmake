@@ -7051,6 +7051,74 @@ fn an_import_with_no_catalog_entry_is_fetched_though_a_file_has_its_name() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A catalog may map an import to another address of the web. The import is then what that
+/// address gives, by every command that reads what an ontology imports, and so is what the
+/// document there imports itself. This is what ROBOT 1.9.7 does.
+#[test]
+fn a_catalog_entry_may_name_an_address_of_the_web() {
+    use std::io::{BufRead as _, Write as _};
+    let dir = tmp("import-web-entry");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    let deeper = format!("{base}/deeper.ofn");
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut request = std::io::BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok);
+            let path = request.next().unwrap_or_default().split_whitespace().nth(1).unwrap_or("/").to_string();
+            request.take_while(|header| !header.is_empty()).for_each(drop);
+            let (status, body) = match path.as_str() {
+                "/a%20b/terms.ofn" => ("200 OK", labelled("http://x.org/terms", "mapped", &format!("Import(<{deeper}>)\n"))),
+                "/deeper.ofn" => ("200 OK", labelled("http://x.org/deeper", "deeper", "")),
+                _ => ("404 Not Found", String::new()),
+            };
+            let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    fn labelled(iri: &str, label: &str, imports: &str) -> String {
+        format!(
+            "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\nOntology(<{iri}>\n{imports}\
+             Declaration(Class(<http://x.org/{label}>))\n\
+             AnnotationAssertion(rdfs:label <http://x.org/{label}> \"{label}\"))\n"
+        )
+    }
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    write("edit.ofn", &labelled("http://x.org/edit", "own", "Import(<http://x.org/terms>)\n"));
+    write("labels.rq", "SELECT ?l { ?c <http://www.w3.org/2000/01/rdf-schema#label> ?l } ORDER BY ?l");
+    write(
+        "catalog-v001.xml",
+        &format!(
+            "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n\
+             <uri name=\"http://x.org/terms\" uri=\"{base}/a%20b/terms.ofn\"/>\n</catalog>\n"
+        ),
+    );
+    for chain in [
+        "merge -i edit.ofn query",
+        "merge --catalog catalog-v001.xml -i edit.ofn query",
+        "merge -i edit.ofn -o merged.owl query",
+        "query -i edit.ofn --use-graphs true",
+    ] {
+        let mut args: Vec<&str> = chain.split(' ').collect();
+        args.extend(["--query", "labels.rq", "labels.csv"]);
+        let run = bin().args(args).current_dir(&dir).output().unwrap();
+        assert!(run.status.success(), "{chain}: {}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(dir.join("labels.csv")).unwrap();
+        assert_eq!(written.lines().collect::<Vec<_>>(), ["l", "deeper", "mapped", "own"], "{chain}");
+    }
+    let merged = bin()
+        .args(["owltools", "edit.ofn", "--use-catalog", "--merge-imports-closure", "-o", "-f", "ofn", "owltools.ofn"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(merged.status.success(), "owltools: {}", String::from_utf8_lossy(&merged.stderr));
+    let written = std::fs::read_to_string(dir.join("owltools.ofn")).unwrap();
+    for label in ["own", "mapped", "deeper"] {
+        assert!(written.contains(&format!("\"{label}\"")), "owltools left out {label}:\n{written}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A bare name in an OBO document is one property: the one a `[Typedef]`'s
 /// `xref:` names, whatever the xref is; else the document's own when the name is
 /// used first as an id, and an oboInOwl one when it is first a qualifier or a tag.

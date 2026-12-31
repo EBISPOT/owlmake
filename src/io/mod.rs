@@ -2833,10 +2833,10 @@ pub(crate) fn closure_documents(model: &Model, consequence: &str) -> Result<Vec<
     documents
         .iter()
         .map(|source| {
-            let mut imported = match &source.path {
-                Some(path) => load(path)
+            let mut imported = match &source.from {
+                imports::Origin::File(path) => load(path)
                     .with_context(|| format!("reading import <{}> from {}", source.iri, path.display()))?,
-                None => load_import_iri(&source.iri)?,
+                imports::Origin::Web(address) => load_import_iri(address)?,
             };
             model.imports_changed.give(source, &mut imported);
             Ok(imported)
