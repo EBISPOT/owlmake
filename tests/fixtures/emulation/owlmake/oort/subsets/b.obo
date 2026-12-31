@@ -1,26 +1,27 @@
 format-version: 1.2
-subsetdef: http://purl.obolibrary.org/obo/x#a "a"
-subsetdef: http://purl.obolibrary.org/obo/x#b "b"
+subsetdef: x:a "a"
+subsetdef: x:b "b"
+idspace: x http://purl.obolibrary.org/obo/x# 
 ontology: x/subsets/b
 owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)\nPrefix(xml:=<http://www.w3.org/XML/1998/namespace>)\nPrefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\n\nOntology(\nDeclaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#id>))\n\n\nAnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/x#R> \"R\"^^xsd:string)\n)
 
 [Term]
 id: X:5
 name: five
-subset: http://purl.obolibrary.org/obo/x#b
-relationship: http://purl.obolibrary.org/obo/x#R X:7 {all_only="true"} ! seven
+subset: x:b
+relationship: x:R X:7 {all_only="true"} ! seven
 
 [Term]
 id: X:7
 name: seven
-subset: http://purl.obolibrary.org/obo/x#b
+subset: x:b
 
 [Term]
 id: X:8
 name: eight
-subset: http://purl.obolibrary.org/obo/x#b
+subset: x:b
 
 [Typedef]
-id: http://purl.obolibrary.org/obo/x#R
+id: x:R
 name: r
 

@@ -1,0 +1,20 @@
+format-version: 1.2
+idspace: EFO http://www.ebi.ac.uk/efo/EFO_
+idspace: core http://purl.obolibrary.org/obo/uberon/core#
+subsetdef: core:upper_level "upper level"
+ontology: x
+
+[Term]
+id: EFO:0000001
+name: experimental factor
+
+[Term]
+id: X:1
+name: x one
+subset: core:upper_level
+is_a: EFO:0000001
+relationship: EFO:0000784 EFO:0000001
+
+[Typedef]
+id: EFO:0000784
+name: has disease location
