@@ -12428,7 +12428,7 @@ impl MakeModel {
 
     /// Whether the variable `name` has a default and nothing else, in whichever half of a
     /// conditional, and that is text whoever reads it.
-    pub(super) fn has_text_by_default(&self, name: &str) -> bool {
+    pub(crate) fn has_text_by_default(&self, name: &str) -> bool {
         let is_text = |var: &Variable| !var.value.contains('$') && !holds_command(&var.value) && !runs_between_backticks(&var.value);
         self.defaulted.contains(name)
             && !self.in_conditionals.contains(name)

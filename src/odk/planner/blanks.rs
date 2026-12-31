@@ -89,15 +89,17 @@ pub(super) fn state_whose_each_is(repo: &OdkRepo, only: &[String], plan: Plan) -
     // conditional tells by the blank.
     let Plan { assigned_cases, recipe_assignments, parameters, .. } = &mut plan;
     let is_described = |name: &String, value: &str| recipe_assignments.contains(&[(name.clone(), value.trim_end().to_string())].into());
-    for case in assigned_cases {
+    for case in assigned_cases.iter_mut() {
         let told_by = &case.told_by;
         let is_told_apart = |name: &String, value: &str| told_by.get(name).is_some_and(|words| !words.alike(value, value.trim_end()));
         let is_the_same = |name: &String, value: &str| !is_described(name, value) && !is_told_apart(name, value);
         let of_these = case.fixed.iter_mut().filter(|(name, value)| said.contains(name) && is_the_same(name, value));
         of_these.for_each(|(_, value)| without_its_blank(value));
     }
-    // Nor is one that decides something the value of a run whose environment gives the text alone.
-    for (name, parameter) in parameters.iter_mut().filter(|(name, parameter)| parameter.fixed && decide.contains(name)) {
+    // Nor is one that decides something the value of a run whose environment gives the text alone,
+    // where no case says so of the runs in which it does.
+    let is_in_a_case = |name: &String| assigned_cases.iter().any(|case| case.fixed.contains_key(name));
+    for (name, parameter) in parameters.iter_mut().filter(|(name, parameter)| parameter.fixed && decide.contains(name) && !is_in_a_case(name)) {
         parameter.computed |= parameter.default.ends_with([' ', '\t']) && !is_described(name, &parameter.default);
     }
     Ok(plan)

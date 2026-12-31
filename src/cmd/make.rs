@@ -2117,9 +2117,11 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
         if plan.selects_the_other_half(name, value) || (plan.assigned_cases.iter().any(is_turned) && is_a_half(plan, name, value)) {
             continue;
         }
-        // One a conditional tests, where a recipe of the build gives it another value.
+        // One a conditional tests, where a recipe of the build gives it another value. The default
+        // it has in this run is none.
         let of_a_conditional = || {
-            let given = plan.recipe_assignments.iter().any(|entry| entry.contains_key(name));
+            let is_the_default = |p: &crate::plan::Parameter| !p.computed && crate::plan::same_value(&p.default, value);
+            let given = !plan.parameters.get(name).is_some_and(is_the_default) && plan.recipe_assignments.iter().any(|entry| entry.contains_key(name));
             let tested = plan.tested_as_no_switch().find(|(tested, _)| given && *tested == name);
             tested.map(|(_, value)| Some(value.to_string()))
         };
