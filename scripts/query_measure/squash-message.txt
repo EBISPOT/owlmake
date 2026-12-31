@@ -1,0 +1,39 @@
+Hold each term of a query once, look up pairs that a filter has equal, and match ROBOT on typed strings, row order and odd calls
+
+`om query` held each solution as a row of terms with their texts, and each
+triple a CONSTRUCT made twice. MONDO's `construct-indirect-subclass-of.sparql`
+makes 7.5 million triples from 1,499,279 solutions, and needed 9 GB (#1215).
+`om report` tried each text that stands on several entities with every synonym
+there was, 120 million pairs in VBO (#1259). Two axioms of one document that
+differed only in which strings were typed were read as one, the inverse of a
+node with no name was left out without a message, and three shapes of query
+gave their rows in another order than ROBOT (#1259, #1216). Functions refused
+strings of a derived type and numbers with blanks around them, a relative IRI
+kept its dot segments, and a build that follows ODK 1.6 printed doubles as a
+later Java does (#1261).
+
+Terms were numbered, and solutions, their places and the triples of a graph
+were held as numbers. Two patterns that a filter ties by equal values were
+joined by a table of the values. A typed string was told from an untyped one
+until the axioms of the document were told apart. `_:a owl:inverseOf _:b` was
+refused by name. The second side of an OPTIONAL was placed by the variable its
+join goes by, a DISTINCT subquery was no longer taken to have no order, and
+each mark that says whether a variable is bound was named by the part that
+reads it. Java 11's digits were added to `src/emulation/list.rs` as a
+convention of ODK 1.6 and 1.6.1 (`DigitsOfJava11`).
+
+Evidence, optimised builds of dev (99c82c13) and of the branch:
+
+- MONDO's query took 46.0 s and 9.1 GB before, and 19.2 s and 2.8 GB after,
+  with the same 465,296,383 bytes. @@ALL@@
+- `om report` with the default profile over 25 released ontologies took 165 s
+  before and 80 s after, VBO's 83.1 s and 7.1 s, with the same bytes of every
+  report.
+- Against ROBOT 1.9.11 (odkfull:v1.7): of 400 generated documents with typed
+  strings 246 were read alike before and 375 after; of 300 with inverses 130
+  and 297; of 870 generated queries 721 gave their rows in ROBOT's order
+  before and 844 after, and none lost it.
+- Of 2,528 generated calls, ROBOT 1.9.11 gave the same answer to 1,394 before
+  and 1,856 after, arq 6.2.0 to 2,000 and 2,336, and arq 4.9.0
+  (odkfull:v1.6.1) to 1,796 and 2,328. Of 799,323 numbers none was printed
+  otherwise than by Java 11.0.30.

@@ -1,0 +1,3 @@
+O=$1; T=$2
+for d in ${D:-d1 d2 d3 d4 d5}; do (cd $d; $O query -i d.ttl $(for f in q*.rq; do echo "--query-pair $f $f.$T.tsv"; done) > $T.log 2>&1 || tail -2 $T.log); done
+for s in A B C D E F G H I J; do st=0; same=0; rows=0; n=0; for f in d?/q*.$s.rq; do n=$((n+1)); for r in r1 r2; do [ "$(wc -l < $f.$r)" = 1 ] && : > $f.$r; done; if cmp -s $f.r1 $f.r2; then st=$((st+1)); if cmp -s $f.r1 $f.$T.tsv; then same=$((same+1)); else echo "$f" >> diff.$T; fi; fi; sort $f.r1 | cmp -s - <(sort $f.$T.tsv) && rows=$((rows+1)); done; echo "$s: $n queries, the rows $rows, steady in ROBOT $st, of those the order $same"; done

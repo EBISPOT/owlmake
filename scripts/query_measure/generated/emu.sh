@@ -1,0 +1,3 @@
+# emu.sh BIN TAG DIRS...: under the emulation of ODK 1.7
+B=$1; T=$2; shift 2
+for d in "$@"; do cd $d; f0=$(ls ../$d.ttl 2>/dev/null || ls d.ttl); $B __emulate-robot-version=1.9.11 __emulate-odk-version=1.7.0 query -i d.ttl $(for f in q*.rq p*.rq; do [ -f $f ] && echo "--query-pair $f $f.$T.tsv"; done) > $T.log 2>&1 || tail -1 $T.log; n=0;r=0;o=0; : > $T.bad; for f in q*.rq p*.rq; do [ -f $f ] || continue; [ -f $f.r1 ] || continue; [ "$(wc -l < $f.r1)" = 1 ] && : > $f.r1; n=$((n+1)); sort $f.r1 | cmp -s - <(sort $f.$T.tsv) && r=$((r+1)); if cmp -s $f.r1 $f.$T.tsv; then o=$((o+1)); else echo $f >> $T.bad; fi; done; echo "$d: $n queries, rows $r, order $o"; cd ..; done
