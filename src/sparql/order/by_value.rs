@@ -262,14 +262,14 @@ fn asked_with(op: &Op, input: GraphPattern, bound: &mut Bindings, marks: &Marks)
             let left = marks.make(left, |left, told| marked_for(marked(left, a, told), a, b, told));
             let mut own = bound.none();
             let right = asked_with(b, nothing(), &mut own, marks);
-            let right = marks.make(right, |right, told| marked_as(right, b, told, of_the_second));
+            let right = marks.make(right, |right, told| marked_as(right, b, told, |v| of_the_second(v, b)));
             bound.maybe.extend(own.maybe);
             bound.fixed.extend(own.fixed);
             GraphPattern::Join { left: Box::new(left), right: on_its_own(right) }
         }
         Op::Conditional(a, b) => {
             let left = asked_with(a, input, bound, marks);
-            let left = marks.make(left, |left, told| marked(left, a, told));
+            let left = marks.make(left, |left, told| marked_for(marked(left, a, told), a, b, told));
             let mut own = bound.for_each();
             if !matches!(**a, Op::Unit) {
                 own.before = Before::One;
@@ -280,12 +280,13 @@ fn asked_with(op: &Op, input: GraphPattern, bound: &mut Bindings, marks: &Marks)
         }
         Op::LeftJoin(a, b, tests) => {
             let left = asked_with(a, input, bound, marks);
-            let left = Box::new(marks.make(left, |left, told| marked(left, a, told)));
+            let left = marks.make(left, |left, told| marked_for(marked(left, a, told), a, b, told));
             let mut own = bound.none();
-            let right = on_its_own(asked_with(b, nothing(), &mut own, marks));
+            let right = asked_with(b, nothing(), &mut own, marks);
+            let right = marks.make(right, |right, told| marked_as(right, b, told, |v| of_the_second(v, b)));
             bound.maybe.extend(own.fixed.into_iter().chain(own.maybe));
             let expression = says(tests, bound);
-            GraphPattern::LeftJoin { left, right, expression }
+            GraphPattern::LeftJoin { left: Box::new(left), right: on_its_own(right), expression }
         }
         Op::Union(a, b, mark) => {
             let mut sides = [bound.for_each(), bound.for_each()];
@@ -357,7 +358,8 @@ fn asked_with(op: &Op, input: GraphPattern, bound: &mut Bindings, marks: &Marks)
 /// before them, it is that of one without the variables that only some of them bind, which is
 /// the one whose numbers the patterns give.
 fn order(patterns: &[Triple], bound: &Bindings) -> Vec<usize> {
-    let orders = bound.told(vars_of(patterns)).and_then(|(_, choices)| orders_asked(patterns, &choices, bound));
+    let told = bound.told(&Op::Block(patterns.to_vec()), vars_of(patterns));
+    let orders = told.and_then(|(_, choices)| orders_asked(patterns, &choices, bound));
     orders
         .map(|mut orders| orders.swap_remove(0))
         .or_else(|| in_order_asked(patterns, &Bindings { maybe: Vars::new(), ..bound.clone() }))

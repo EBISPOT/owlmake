@@ -9,7 +9,8 @@
 #   numbers, and with aggregates of nothing.
 # - query-optionals, over classes.ttl: queries with several patterns that read what one or
 #   more OPTIONAL parts leave unbound in some rows, beside those parts, in a UNION and in
-#   another OPTIONAL, and a REDUCED subquery that does.
+#   another OPTIONAL, and a REDUCED subquery that does; and with a subquery, or a UNION with
+#   a pattern after it, in an OPTIONAL after another that may bind the same variable.
 # - query-sorts, over labels.ttl: an ORDER BY, a MIN and a MAX over values that compare in a
 #   circle: texts with no language and in several, and numbers beside texts.
 # - query-dataset, over document.owl, with `--tdb true`: the order a dataset on disk reads

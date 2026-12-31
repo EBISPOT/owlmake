@@ -30,7 +30,6 @@ pub(crate) use groups::groups;
 pub(crate) use order::{rows as rows_in_order, solutions as solutions_in_order};
 use order::by_value;
 pub(crate) use solutions::Solutions;
-use solutions::UNBOUND;
 
 /// The Jena node hash of a literal: `label.hashCode() * 31`, where the label
 /// hashes its PARSED value, not its lexical form.
@@ -2286,7 +2285,7 @@ pub struct QueryTable {
     /// What the cells hold: each text as it is, and in SPARQL-TSV form (see
     /// [`term_to_tsv`]), which is empty where the answer is not that of a SELECT.
     texts: Vec<(String, String)>,
-    /// Row by row, the text of each column by its place in `texts`; [`UNBOUND`] for none.
+    /// Row by row, the text of each column by its place in `texts`; [`solutions::UNBOUND`] for none.
     cells: Vec<u32>,
     len: usize,
     /// Whether the result is a SELECT solution sequence. A SELECT that matched nothing

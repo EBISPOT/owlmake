@@ -16665,7 +16665,9 @@ fn a_part_of_a_query_is_looked_up_by_what_each_row_binds_and_reduced_drops_neigh
 /// it binds of the variables of the `OPTIONAL` parts before them, and each row is looked up
 /// by what it binds itself. Patterns in an `OPTIONAL` are put in order for each row. The rows
 /// that a `UNION` is joined with come by the variable the first of each side share, and those
-/// without it last. scripts/gen_query_answers_fixture.sh records the rows.
+/// without it last. So do those of a subquery in an `OPTIONAL`, and a row with no value for the
+/// variable has them by the slots of their values. scripts/gen_query_answers_fixture.sh records
+/// the rows.
 #[test]
 fn patterns_after_several_optional_parts_are_asked_as_the_first_row_has_them() {
     assert_queries_answered("query-optionals", "classes.ttl", false, false);
