@@ -5,8 +5,16 @@ Measured on 31 December 2026 for issue #1256: can a repository that ODK 1.5, 1.5
 
 Of the ten repositories that were built both ways, seven can switch as they are: COB, OHD, AfPO,
 COLAO, PPO, and, if their owners accept other bytes in some release files once, gallont and XPO. SLSO
-can with the two fixes of this branch. RBO cannot yet, and HsapDv and MmusDv, which are one
-repository, cannot. HANCESTRO is no longer on ODK 1.5.
+cannot until pull request #1286 is merged, RBO not until #1307 is dealt with, and HsapDv and MmusDv,
+which are one repository, not until #1128 is. HANCESTRO is no longer on ODK 1.5.
+
+**The owlmake that was measured held two fixes that dev does not have:** an import is read from the
+web address a catalog gives (`8d17c89d`, #1266), and files that are not UTF-8 are read (`122f2fa2`).
+Both are in the draft pull request #1286, in code of its own, which was not measured here. Only SLSO
+needs them: no other of these repositories has a catalog that gives a web address, or a file that is
+not UTF-8 on any line that was run. Without the first fix every line of SLSO stops. Without the second
+its targets stop that make a file from `slso_classes.tsv` or `slso_environments.tsv`. So SLSO waits for
+#1286, and the results of the other nine hold without the fixes.
 
 The counts are those of a release, `prepare_release`, compared file by file with what the ODK
 writes.
@@ -14,14 +22,14 @@ writes.
 | Repository | ODK | Can it switch today? | Same | Different | Carried | One side |
 |---|---|---|---|---|---|---|
 | COB | 1.5.2 | Yes | 18 | 2, both by chance | 192 | 0 |
-| OHD | 1.5.2 | Yes | 17 | 6: 3 by chance, 3 for owlmake's order of the notes on three lines | 461 | 0 |
+| OHD | 1.5.2 | Yes | 17 | 6: 3 by chance, 3 for owlmake's order of the notes on three lines (#1309) | 461 | 0 |
 | AfPO | 1.5.1 | Yes | 22 | 6, all by chance | 64 | 0 |
 | COLAO | 1.5.1 | Yes | 12 | 3, all by chance | 122 | 0 |
-| gallont | 1.5 | Yes, if other bytes in the `.obo`, `.json` and base files are accepted once | 6 | 13: 4 by chance, 9 since owlmake writes as ROBOT 1.9.6 | 61 | 0 |
+| gallont | 1.5 | Yes, if other bytes in the `.obo`, `.json` and base files are accepted once | 6 | 13: 4 by chance, 9 since owlmake writes as ROBOT 1.9.6 (#1308) | 61 | 0 |
 | PPO | 1.5.4 | Yes | 17 | 4, all by chance | 107 | 0 |
-| RBO | 1.5.4 | Not yet: owlmake refuses its table of classes as soon as somebody edits it | 10 | 8: 6 by chance, 2 reports with other warnings | 152 | 0 |
-| SLSO | 1.5.4 | With the two fixes of this branch; it stopped before | 21 | 7: 6 by chance, 1 report with other warnings | 137 | 0 |
-| XPO | 1.5 | Yes, if other bytes in the release files are accepted once | 9 | 20: 7 by chance, 13 since owlmake writes as ROBOT 1.9.6 | 353 | 0 |
+| RBO | 1.5.4 | Not yet: owlmake refuses its table of classes as soon as somebody edits it (#1307) | 10 | 8: 6 by chance, 2 reports with other warnings | 152 | 0 |
+| SLSO | 1.5.4 | Not yet: it waits for the draft pull request #1286. The counts are with its two fixes | 21 | 7: 6 by chance, 1 report with other warnings | 137 | 0 |
+| XPO | 1.5 | Yes, if other bytes in the release files are accepted once | 9 | 20: 7 by chance, 13 since owlmake writes as ROBOT 1.9.6 (#1308) | 353 | 0 |
 | HsapDv, MmusDv | 1.5.4 | No: one line of `life-stages.Makefile` stops it (#1128). The counts are of a copy without that line | 66 | 3: 1 by chance, 2 reports with other warnings | 106 | 2, ROBOT's plugins |
 | HANCESTRO | now 1.6.1 | Measured in `small-odk.md` | | | | |
 
@@ -51,14 +59,13 @@ writes.
   only one side wrote; "plugins" are ROBOT's `kgcl.jar` and `sssom.jar`, whose commands owlmake has
   itself. `prepare_release` leaves a file alone that has the right bytes already, so where owlmake
   wrote such a file again, with the same bytes, it is counted as same.
-- owlmake is the code of `122f2fa2`: dev at `c1ccaf68` with the two fixes this measurement led to,
-  an import read from the web address a catalog gives (#1266) and tables that are not UTF-8. It was
-  built with `--profile ci` (SHA-256 `be32a9107e08…`). That the binary holds that code was seen in
-  what it does: it reads the two inputs of the fixes, and the binaries of the commits before them
-  refuse them. Every line of owlmake's side was run with this one binary, but for the targets by
-  themselves of OHD and PPO and the release with imports of OHD. Those are of `8d17c89d`, which has
-  not yet the second fix; none of their tables needs it. Each `owlmake.yaml` has the same bytes as
-  `95d3739c` wrote a day before.
+- owlmake is the code of `122f2fa2`: dev at `c1ccaf68` with the two fixes named above. It was built
+  with `--profile ci` (SHA-256 `be32a9107e08…`). That the binary holds that code was seen in what it
+  does: it reads the two inputs of the fixes, and the binaries of the commits before them refuse them.
+  Every line of owlmake's side was run with this one binary, but for three: the targets by themselves
+  of OHD and PPO are of `8d17c89d`, which has the first fix alone, and the release with imports of OHD
+  is of dev at `95d3739c`, which has neither. Each `owlmake.yaml` has the same bytes as `95d3739c`
+  wrote a day before.
 - Machine: 4 CPUs, 16 GB of memory, no swap. Several builds ran beside each other, so the times
   are rough.
 
@@ -155,8 +162,8 @@ The letters are those of the table.
   4 results, 2 with owlmake's bytes.
 - **d. `is_obsolete:` lines in OBO files.** owlmake writes the notes on such a line in
   alphabetical order, and ROBOT in another that is the same on every run (18 of 18). This is
-  owlmake's fault. Nothing is lost.
-- **e. ROBOT 1.9.5.** In a build that follows ODK 1.5.0, owlmake writes as ROBOT 1.9.6 does:
+  owlmake's fault (#1309). Nothing is lost.
+- **e. ROBOT 1.9.5** (#1308). In a build that follows ODK 1.5.0, owlmake writes as ROBOT 1.9.6 does:
   other prefixes in OBO files, other contents of the JSON files, and the statements that ROBOT 1.9.5
   loses: 7 in the base file of gallont, and 10 in `xpo.owl` and `xpo-full.owl` each. Those 10 are
   parents of two classes that are said to be equal: ROBOT 1.9.5 makes each of the two a parent of
@@ -171,11 +178,10 @@ The letters are those of the table.
   property is the same as another one read backwards. ROBOT 1.9.6 writes nothing of that (three runs,
   the same bytes), and owlmake writes it. Seen only among the targets by themselves; the pull request
   #1286 deals with it.
-- **i. What stops RBO,** as its part below says. The files made from its templates are not made again
+- **i. What stops RBO** (#1307), as its part below says. The files made from its templates are not made again
   there, so what is made of those has other contents.
 
-d, e and what stops RBO are written up as issue drafts on this branch. The pull request #1286, which
-is not merged, deals with g.
+The pull request #1286, which is not merged, deals with g as well.
 
 ## Repository by repository
 
@@ -234,10 +240,9 @@ ROBOT builds that table by mistake. The two terms, "radon dosimeter" and "mass n
 in their rows, and line 283 is a class without a label. ROBOT takes the empty label for a name, so
 the empty type of the two rows means that class to it, and it writes that a radon dosimeter and a
 mass number are of the class "planned irradiation". The release of RBO says so today. This is the
-fault of a tool that owlmake is to copy in a build that follows its release, and it is written up as
-an issue draft.
+fault of a tool that owlmake is to copy in a build that follows its release (#1307).
 
-Nothing else stops it. An owlmake that differs only in that one line of code, and is not on this
+Nothing else stops it. An owlmake that differs only in that one line of code, and is not on any
 branch, was run over the same 121 targets: 117 succeed as with the ODK, 3 fail as with the ODK, none
 fails with owlmake alone, and the file of `RBO_classes.tsv` has the bytes ROBOT writes. Without that
 line, 24 of the 121 fail with owlmake alone. The 18 files that only `make` wrote there are what is
@@ -245,21 +250,22 @@ made behind that stop, the two plugins, and an error page that was saved as `tmp
 
 ### SLSO (`nasa/LSDAO` at `830c437c`, ODK 1.5.4)
 
-It can switch with this branch, and could not before it. Two things stopped it:
+It cannot switch with dev as it is, and it can with the two fixes that were measured. Two things stop it:
 
 - Its catalog says that the Dublin Core terms are to be read from another address of the web, and
-  owlmake took that address for a file and stopped every build (#1266). It now reads the address, as
-  ROBOT does.
+  owlmake takes that address for a file and stops every build (#1266). With the fix it reads the
+  address, as ROBOT does.
 - Two of its templates, `slso_classes.tsv` and `slso_environments.tsv`, have a letter that is not
-  UTF-8, such as the "á" of "Kármán" in line 51 of the first. owlmake refused such a file. A release
-  passed all the same, since it takes the files made from the templates as they are committed; the
-  next edit of a template would have stopped it. owlmake now reads the letter as `�`, as ROBOT does,
-  and says which line it is in.
+  UTF-8, such as the "á" of "Kármán" in line 51 of the first. owlmake refuses such a file. A release
+  passes all the same, since it takes the files made from the templates as they are committed; the
+  next edit of a template stops it. With the fix owlmake reads the letter as `�`, as ROBOT does, and
+  says which line it is in.
 
-The pull request #1286, which is not merged, was made at the same time and deals with both as well, in
-more places. Its own measurement of this repository finds the same.
+The draft pull request #1286 has both, in more places, and a measurement of this repository of its own.
+By that measurement SLSO can switch once it is merged.
 
-In `slso.obo` and `slso-full.obo` the comments at the end of some lines show another of the two labels of `BFO:0000054` (b).
+In `slso.obo` and `slso-full.obo` the comments at the end of some lines show another of the two labels
+of `BFO:0000054` (b).
 
 ### HsapDv and MmusDv (`obophenotype/developmental-stage-ontologies` at `833c68f8`, ODK 1.5.4)
 
@@ -298,5 +304,5 @@ not built each by itself: there are 307, and the ODK could not have done them al
 - Lines that publish something: `public_release`, `update_docs`, and the parts of the workflows that
   push or upload.
 - COB's targets for ChEBI, since the file could not be downloaded.
-- The binary measured holds dev as it was at `c1ccaf68`. The branch holds dev at `db3e03f7`. With that
-  code the ten `owlmake.yaml` files come out with the same bytes, but nothing was built again.
+- The binary measured holds dev as it was at `c1ccaf68`. With dev at `db3e03f7` and the two fixes the
+  ten `owlmake.yaml` files come out with the same bytes, but nothing was built again.

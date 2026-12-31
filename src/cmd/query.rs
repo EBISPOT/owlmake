@@ -502,7 +502,7 @@ pub fn step(
     if !args.update.is_empty() {
         let updated = crate::sparql::Updated::of(&mut model)?;
         for upath in &args.update {
-            let sparql = crate::table::text_of(upath)
+            let sparql = std::fs::read_to_string(upath)
                 .with_context(|| format!("reading update {}", upath.display()))?;
             updated
                 .apply(&sparql)
@@ -638,7 +638,7 @@ fn asks_a_query(args: &Args) -> bool {
 fn run_queries(q: &Queryable, args: &Args) -> anyhow::Result<()> {
     let result = |path: &std::path::Path, out: Option<&std::path::Path>| -> anyhow::Result<(String, Vec<u8>)> {
         let sparql =
-            crate::table::text_of(path).with_context(|| format!("reading query {}", path.display()))?;
+            std::fs::read_to_string(path).with_context(|| format!("reading query {}", path.display()))?;
         let name = format_name(&args.format, out, &sparql);
         let written = answer(q, &sparql, &name)
             .with_context(|| format!("running query {}", path.display()))?;
@@ -675,7 +675,7 @@ fn run_queries(q: &Queryable, args: &Args) -> anyhow::Result<()> {
 
     // Single query (a lone `--query <FILE>`, or an inline string) → --output/stdout.
     let single = match (args.query.as_slice(), &args.query_string) {
-        ([path], _) => Some(crate::table::text_of(path)?),
+        ([path], _) => Some(std::fs::read_to_string(path)?),
         (_, Some(s)) => Some(s.clone()),
         _ => None,
     };

@@ -336,7 +336,8 @@ fn read(options: &Options) -> Result<(Model, Vec<Model>)> {
             crate::io::load(&path)
         }
     })?;
-    let rule = crate::cmd::command_import_rule(&catalog);
+    let rule =
+        |iri: &str| Ok(crate::cmd::catalog_resolve(&catalog, iri).or_else(|| crate::io::file_iri_path(iri)));
     let mut imports = Vec::new();
     crate::cmd::for_each_import(crate::cmd::imports_of(&root), &rule, |source, imported, _| {
         root.imports_closure.get_or_insert_with(Default::default).add(source, &imported);

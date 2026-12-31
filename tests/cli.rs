@@ -7084,74 +7084,6 @@ fn an_import_with_no_catalog_entry_is_fetched_though_a_file_has_its_name() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A catalog may map an import to another address of the web. The import is then what that
-/// address gives, by every command that reads what an ontology imports, and so is what the
-/// document there imports itself. This is what ROBOT 1.9.7 does.
-#[test]
-fn a_catalog_entry_may_name_an_address_of_the_web() {
-    use std::io::{BufRead as _, Write as _};
-    let dir = tmp("import-web-entry");
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
-    let deeper = format!("{base}/deeper.ofn");
-    std::thread::spawn(move || {
-        for mut stream in listener.incoming().flatten() {
-            let mut request = std::io::BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok);
-            let path = request.next().unwrap_or_default().split_whitespace().nth(1).unwrap_or("/").to_string();
-            request.take_while(|header| !header.is_empty()).for_each(drop);
-            let (status, body) = match path.as_str() {
-                "/a%20b/terms.ofn" => ("200 OK", labelled("http://x.org/terms", "mapped", &format!("Import(<{deeper}>)\n"))),
-                "/deeper.ofn" => ("200 OK", labelled("http://x.org/deeper", "deeper", "")),
-                _ => ("404 Not Found", String::new()),
-            };
-            let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
-        }
-    });
-    fn labelled(iri: &str, label: &str, imports: &str) -> String {
-        format!(
-            "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\nOntology(<{iri}>\n{imports}\
-             Declaration(Class(<http://x.org/{label}>))\n\
-             AnnotationAssertion(rdfs:label <http://x.org/{label}> \"{label}\"))\n"
-        )
-    }
-    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
-    write("edit.ofn", &labelled("http://x.org/edit", "own", "Import(<http://x.org/terms>)\n"));
-    write("labels.rq", "SELECT ?l { ?c <http://www.w3.org/2000/01/rdf-schema#label> ?l } ORDER BY ?l");
-    write(
-        "catalog-v001.xml",
-        &format!(
-            "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n\
-             <uri name=\"http://x.org/terms\" uri=\"{base}/a%20b/terms.ofn\"/>\n</catalog>\n"
-        ),
-    );
-    for chain in [
-        "merge -i edit.ofn query",
-        "merge --catalog catalog-v001.xml -i edit.ofn query",
-        "merge -i edit.ofn -o merged.owl query",
-        "query -i edit.ofn --use-graphs true",
-    ] {
-        let mut args: Vec<&str> = chain.split(' ').collect();
-        args.extend(["--query", "labels.rq", "labels.csv"]);
-        let run = bin().args(args).current_dir(&dir).output().unwrap();
-        assert!(run.status.success(), "{chain}: {}", String::from_utf8_lossy(&run.stderr));
-        let written = std::fs::read_to_string(dir.join("labels.csv")).unwrap();
-        assert_eq!(written.lines().collect::<Vec<_>>(), ["l", "deeper", "mapped", "own"], "{chain}");
-    }
-    let merged = bin()
-        .args(["owltools", "--use-catalog", "edit.ofn", "--merge-imports-closure", "-o", "-f", "ofn", "owltools.ofn"])
-        .current_dir(&dir)
-        .output()
-        .unwrap();
-    assert!(merged.status.success(), "owltools: {}", String::from_utf8_lossy(&merged.stderr));
-    let written = std::fs::read_to_string(dir.join("owltools.ofn")).unwrap();
-    for label in ["own", "mapped", "deeper"] {
-        assert!(written.contains(&format!("\"{label}\"")), "owltools left out {label}:\n{written}");
-    }
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
 /// A bare name in an OBO document is one property: the one a `[Typedef]`'s
 /// `xref:` names, whatever the xref is; else the document's own when the name is
 /// used first as an id, and an oboInOwl one when it is first a qualifier or a tag.
@@ -7376,41 +7308,6 @@ fn a_template_is_a_table_by_the_ending_of_its_name() {
     }
     let said = template("none.csv").unwrap_err();
     assert!(said.contains("does not exist") && said.contains("none.csv"), "{said}");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// A byte that is no UTF-8 in a template, a mapping table, a list of terms or a query is
-/// read as U+FFFD, as ROBOT 1.9.5 to 1.9.7 read it, and the run names the file and the line.
-#[test]
-fn a_byte_that_is_not_utf_8_is_read_as_u_fffd() {
-    let dir = tmp("not-utf-8");
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let files: [(&str, &[u8]); 5] = [
-        ("in.ofn", b"Prefix(obo:=<http://purl.obolibrary.org/obo/>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
-            Ontology(<http://example.org/o>\nDeclaration(Class(obo:X_1))\nDeclaration(Class(obo:X_2))\n\
-            AnnotationAssertion(rdfs:label obo:X_1 \"K\xef\xbf\xbdrm\xef\xbf\xbdn line\")\n)\n"),
-        ("t.tsv", b"ID\tLabel\nID\tLABEL\nobo:X_7\tK\xe1rm\xe1n line\nobo:X_8\tb\xe2\x82c\n"),
-        ("map.tsv", b"Old IRI\tNew IRI\tNew Label\nobo:X_1\tobo:Y_1\tK\xe1rm\xe1n line\n"),
-        ("terms.txt", b"obo:X_1 # K\xe1rm\xe1n line\n"),
-        ("q.rq", b"SELECT ?x WHERE {\n?x ?p \"K\xe1rm\xe1n line\" }\n"),
-    ];
-    for (name, text) in files {
-        std::fs::write(dir.join(name), text).unwrap();
-    }
-    for (line, says, holds, not) in [
-        ("template -t t.tsv -o out.ofn", "t.tsv: line 3", "obo/X_7> \"K\u{fffd}rm\u{fffd}n line\")", "\u{fffd}\u{fffd}"),
-        ("template -t t.tsv -o out.ofn", "t.tsv: line 3", "obo/X_8> \"b\u{fffd}c\")", "\u{fffd}\u{fffd}"),
-        ("rename -i in.ofn --mappings map.tsv -o out.ofn", "map.tsv: line 2", "obo:Y_1 \"K\u{fffd}rm\u{fffd}n line\")", "obo:X_1"),
-        ("filter -i in.ofn --term-file terms.txt -o out.ofn", "terms.txt: line 1", "obo/X_1>))", "obo/X_2"),
-        ("query -i in.ofn --query q.rq out.csv", "q.rq: line 2", "obo/X_1", "obo/X_2"),
-    ] {
-        let run = bin().args(line.split(' ')).current_dir(&dir).output().unwrap();
-        let said = String::from_utf8_lossy(&run.stderr);
-        assert!(run.status.success() && said.contains(says), "{line}: {said}");
-        let made = std::fs::read_to_string(dir.join(line.rsplit(' ').next().unwrap())).unwrap();
-        assert!(made.contains(holds) && !made.contains(not), "{line}: {made}");
-    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

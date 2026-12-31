@@ -145,7 +145,7 @@ impl Side {
         if let Some(imports) = &self.imports {
             let docs = imports.banner_docs.iter().filter(|d| !d.root);
             for (source, doc) in imports.import_sources.iter().zip(docs) {
-                let format = source.path().and_then(|p| io::format_of(p).ok());
+                let format = source.path.as_deref().and_then(|p| io::format_of(p).ok());
                 minted += 2 + ids_read(format, doc.iri.is_none());
             }
         }

@@ -154,8 +154,7 @@ pub(crate) fn taxon_disjoints(model: &Model, taxa: &Taxa) -> Result<Model> {
     match crate::build::model_ontology_id(model).0.filter(|iri| crate::cmd::imports_of(&out).contains(iri)) {
         Some(iri) => {
             let mut held = crate::identity::Held::of(out.ont.iter());
-            let from = crate::io::imports::Origin::Web(iri.clone());
-            let source = crate::model::ImportSource { iri, from, direct: true };
+            let source = crate::model::ImportSource { iri, path: None, direct: true };
             crate::cmd::lend_import(&mut out, &mut held, source, model);
             crate::cmd::finish_lending(&mut out);
         }

@@ -27,7 +27,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use crate::io::imports::Origin;
 use crate::model::{DocLabel, ImportSource, Opened, ReadFrom};
 
 /// The state a companion carries.
@@ -205,11 +204,8 @@ pub fn write(doc_path: &Path, doc: &[u8], m: &Markers) {
     }
     // Whatever reads this runs in a folder of its own.
     for source in &m.closure {
-        let place = match &source.from {
-            Origin::File(path) => std::path::absolute(path).unwrap_or_else(|_| path.clone()),
-            Origin::Web(address) => address.into(),
-        };
-        out.push_str(&format!("#closure {}\n", serde_json::json!([source.iri, place])));
+        let path = source.path.as_deref().map(|path| std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()));
+        out.push_str(&format!("#closure {}\n", serde_json::json!([source.iri, path])));
     }
     for axiom in &m.made_of_one {
         out.push_str(&format!("#made-of-one {}\n", serde_json::Value::from(axiom.as_str())));
@@ -277,8 +273,8 @@ pub fn read(doc_path: &Path, doc: &[u8]) -> Option<Markers> {
             };
             m.labels.insert(iri.to_string(), label);
         } else if let Some(r) = l.strip_prefix("#closure ") {
-            let (iri, place): (String, PathBuf) = serde_json::from_str(r).ok()?;
-            m.closure.push(ImportSource { iri, from: Origin::of(place), direct: false });
+            let (iri, path) = serde_json::from_str(r).ok()?;
+            m.closure.push(ImportSource { iri, path, direct: false });
         } else if let Some(r) = l.strip_prefix("#made-of-one ") {
             m.made_of_one.push(serde_json::from_str(r).ok()?);
         } else if let Some(r) = l.strip_prefix("#opened ") {
@@ -318,8 +314,8 @@ mod tests {
         m.labels.insert("http://x/C".into(), DocLabel::Literal("a \"label\"\nof two lines".into()));
         m.labels.insert("http://x/D".into(), DocLabel::Iri("http://x/name".into()));
         m.closure = vec![
-            ImportSource { iri: "http://x/part.owl".into(), from: Origin::File("/a folder/part.ofn".into()), direct: false },
-            ImportSource { iri: "http://x/web.owl".into(), from: Origin::Web("http://y/web.owl".into()), direct: false },
+            ImportSource { iri: "http://x/part.owl".into(), path: Some("/a folder/part.ofn".into()), direct: false },
+            ImportSource { iri: "http://x/web.owl".into(), path: None, direct: false },
         ];
         m.made_of_one = vec!["EquivalentClasses(Annotation(rdfs:comment \"of\ntwo\") <http://x/A> <http://x/A>)".into()];
         m.opened = Opened { from: Some(ReadFrom::File("/a folder/x.ofn".into())), unnamed: 3, named: 4, imports_named: true, read_back: 1 };
