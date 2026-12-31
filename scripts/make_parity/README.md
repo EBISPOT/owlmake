@@ -22,34 +22,34 @@ python3 <repo>/scripts/make_parity/compare.py both.txt CASE… -v               
 
 ## The sets, and what came out as make's
 
-On 0fcb9748, but where a commit is named.
+On 427d7aad, but where a commit is named.
 
 | Set | Makefiles | Builds | As make's | What it is |
 |---|---|---|---|---|
-| `both.py` | 216 | 4,752 | 4,746 | A fetching recipe that tests `MIR`, `IMP` or both, each default, each `else` (#1154) |
-| `asks.py` | 384 | 12,288 | 12,048 | That test in the mirror's rule or in the name's, under a conditional or not |
+| `both.py` | 216 | 4,752 | 4,752 | A fetching recipe that tests `MIR`, `IMP` or both, each default, each `else` (#1154) |
+| `asks.py` | 384 | 12,288 | 12,288 | That test in the mirror's rule or in the name's, under a conditional or not |
 | `pmod.py` | 144 | 3,168 | 3,168 | The Makefiles of `both` with the module made by a pattern rule |
-| `nor.py` | 104 | 1,872 | 1,816 | A mirror's rule without a recipe |
-| `way.py` | 286 | 3,132 | 3,128 | Files on the way under switches (#1071) |
+| `nor.py` | 104 | 1,872 | 1,872 | A mirror's rule without a recipe |
+| `way.py` | 286 | 3,132 | 3,132 | Files on the way under switches (#1071) |
 | `mo2.py` | 240 | 6,528 | 6,528 | Two switches (#1106); reads `mo.py` beside it |
-| `mo.py` | 448 | 8,064 | 8,064 | Another rule, or none, for a mirror under the other value of `MIR`. On b101cfe4 |
-| `gm.py` | 272 | 5,984 | 5,984 | Mirrors. On b101cfe4 |
+| `mo.py` | 448 | 8,064 | 8,064 | Another rule, or none, for a mirror under the other value of `MIR` |
+| `gm.py` | 272 | 5,984 | 5,984 | Mirrors |
 | `grp.py` | 150 | 3,600 | 3,600 | One recipe for several targets (#1070). On b101cfe4 |
 | `ord.py` | 220 | 2,200 | 2,200 | The order things are made in (#1107). On b101cfe4 |
-| `int.py` | 260 | 3,640 | 3,500 | `.INTERMEDIATE`, `.SECONDARY` and files that are there: the third line of #1186. On b101cfe4 |
+| `int.py` | 260 | 3,640 | 3,640 | `.INTERMEDIATE`, `.SECONDARY` and files that are there: the third line of #1186 |
 | `q.py` | 256 | 2,048 | 1,460 | A default a line gives a target; 80 are refused by name. On b101cfe4 |
-| `say.py` | 192 | 4,224 | 4,182 | A rule that only prints for a mirror (#1124); the 42 others are all `-j2` |
-| `job.py` | 24 | 3,456 | 3,280 | Releases under one to three jobs (#1038); takes about 12 minutes |
+| `say.py` | 192 | 4,224 | 4,182 | A rule that only prints for a mirror (#1124); the 42 others are all `-j2`. On 0fcb9748 |
+| `job.py` | 24 | 3,456 | 3,280 | Releases under one to three jobs (#1038); takes about 12 minutes. On 0fcb9748 |
 | `i1088.txt` | 6 | 66 | 64 | `private` defaults (#1088); two are refused by name. On b101cfe4 |
 | `two.txt` | 8 | 128 | 126 to 128 | One recipe, two targets; `-j4` writes one log in either order. On b101cfe4 |
-| `found.txt` | 7 | 18 | | A small Makefile for #1218, for four of the five lines of #1219 (the fifth is of `--list-targets`), and two for the third line of #1186 |
-| `left.txt` | 34 | 182 | 182 | A Makefile or more for each line of #1267, #1219, #1225 and #1268, and what is near them. On 427d7aad |
+| `found.txt` | 7 | 18 | | A small Makefile for #1218, for four of the five lines of #1219 (the fifth is of `--list-targets`), and two for the third line of #1186. On 0fcb9748 |
+| `left.txt` | 34 | 182 | 182 | A Makefile or more for each line of #1267, #1219, #1225 and #1268, and what is near them. |
 | `ignored.py` | 154 | 1,484 | 1,484 | A line that fails in the recipe of a mirror, a module or a target, as it is, under `-i` and under `-k` (#1225). On 289784bd |
 | `bare.py` | 144 | 864 | 864 | A build that names no target, by what its first rule makes and what of it fails (#1225, #1268). On 289784bd |
 | `writes.py` | 180 | 2,160 | 2,144 | A name that writes its mirror itself (#1219); the 16 others ask for `mirror-z` where `MIR=false` takes its rule. On 289784bd |
 | `ages.py` | 216 | 1,296 | 1,296 | A target, a mirror or a module that what it needs writes on the way. On 289784bd |
 | `chains.py` | 1,664 | 6,656 | 6,656 | Files on the way one behind another, there or not, by the line that says so. On 6f34972b |
-| `missed.py` | 972 | 3,888 | 3,888 | A file on the way that no rule makes, or that a pattern fits with no file to make it of (#1268). On 427d7aad |
+| `missed.py` | 972 | 3,888 | 3,888 | A file on the way that no rule makes, or that a pattern fits with no file to make it of (#1268). |
 
 Small differences move between two runs of one binary where recipes run side by side and write one log (`two`, `say`):
 run the case again on both binaries before calling it lost.
@@ -130,6 +130,12 @@ python3 workflow_lines.py collect REPOS                                         
 
 REPOS holds a checkout of each under its name in the file, as for `plans.sh`. One line fails in both environments: RO's
 `merge_template`, which RO has no rule for.
+
+`lost.py` runs these sets on one binary, and on another each Makefile that has a build that is not as make's. On 427d7aad
+beside c1ccaf68: `needs` 25,920 of 25,920, `phony-names` 10,400, `left-copies` 6,912, `put-in-place` 4,800, `on-the-way`
+5,974 of 6,000, `released` 4,790 of 4,800 and `kept-lines` 12,736 of 12,800, with none lost. **`mirrors`: 17,070 of 18,000,
+with 240 lost and 56 won.** `lost_mirrors.json` names the 240, by Makefile and run, and `lost_mirrors.txt` has the first of
+them made small by `shrink.py`.
 
 ## A mirror's rule and `MIR`
 

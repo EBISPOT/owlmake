@@ -1,0 +1,39 @@
+== mirrors-1-36 | mirror | IMP=false MIR=true all
+TMPDIR = tmp
+MIRRORDIR = mirror
+all: all_imports
+all_imports: imports/a_import.owl
+.PHONY: mirror-a
+mirror-a:
+	if [ $(MIR) = true ]; then cp up.ofn $(TMPDIR)/mirror-a.owl; fi
+$(MIRRORDIR)/%.owl: up.ofn
+imports/a_import.owl: mirror/a.owl
+files: {'up.ofn': ('up\n', 3000), 'mirror/a.owl': ('old mirror\n', 2000)}
+make ok True left ['mirror/a.owl', 'up.ofn'] make: Nothing to be done for 'all'.
+head ['stops', 'Error: 1 target(s) failed: all_imports']
+== mirrors-1-47 | mirror | -B IMP=false MIR=false mirror/a.owl
+IMPORTS = a
+MIRRORDIR = mirror
+mirror-a:
+	if [ $(IMP) = true ]; then cp up.ofn $(TMPDIR)/mirror-a.owl; fi
+ifeq ($(MIR),true)
+$(MIRRORDIR)/a.owl:
+else
+$(MIRRORDIR)/a.owl: write
+endif
+imports/a_import.owl: mirror/a.owl
+files: {'mirror/a.owl': ('old mirror\n', 2000)}
+make ok False left ['mirror/a.owl'] make: *** No rule to make target 'write', needed by 'mirror/a.owl'.  Stop.
+head ['silent', '[06:27:45] make: nothing to be done for `mirror/a.owl`']
+== mirrors-1-48 | both | IMP=true MIR=false all_imports
+IMPORTS = a
+TMPDIR = tmp
+MIRRORDIR = mirror
+all_imports:
+mirror-a:
+	if [ $(MIR) = true ] && [ $(IMP) = true ]; then cp up.ofn $(TMPDIR)/mirror-a.owl; fi
+$(MIRRORDIR)/a.owl: mirror-a
+imports/a_import.owl: mirror/a.owl
+files: {}
+make ok True left [] make: Nothing to be done for 'all_imports'.
+head ['stops', 'Error: 1 target(s) failed: all_imports']
