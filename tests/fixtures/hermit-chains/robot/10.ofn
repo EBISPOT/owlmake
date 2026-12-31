@@ -1,0 +1,259 @@
+Prefix(:=<http://x/o.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x/o.owl>
+
+Declaration(Class(<http://x/c#A>))
+Declaration(Class(<http://x/c#B>))
+Declaration(Class(<http://x/c#C>))
+Declaration(Class(<http://x/c#D>))
+Declaration(Class(<http://x/c#Def0>))
+Declaration(Class(<http://x/c#Def1>))
+Declaration(Class(<http://x/c#Def2>))
+Declaration(Class(<http://x/c#E>))
+Declaration(Class(<http://x/c#F>))
+Declaration(Class(<http://x/c#G>))
+Declaration(Class(<http://x/c#H>))
+Declaration(Class(<http://x/c#I>))
+Declaration(Class(<http://x/c#J>))
+Declaration(Class(<http://x/c#K>))
+Declaration(Class(<http://x/c#Val>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/BFO_0000056>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/BFO_0000063>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/RO_0004636>))
+Declaration(ObjectProperty(<http://www.ebi.ac.uk/efo/EFO_0000779>))
+Declaration(ObjectProperty(<http://www.ebi.ac.uk/efo/EFO_0000951>))
+Declaration(ObjectProperty(<http://x/located_in>))
+Declaration(ObjectProperty(<http://x/precedes>))
+Declaration(ObjectProperty(<http://x/treats>))
+Declaration(NamedIndividual(<http://x/c#i0>))
+Declaration(NamedIndividual(<http://x/c#i1>))
+Declaration(NamedIndividual(<http://x/c#i2>))
+Declaration(NamedIndividual(<http://x/c#i3>))
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://purl.obolibrary.org/obo/BFO_0000056> (<http://purl.obolibrary.org/obo/BFO_0000056>)
+
+EquivalentObjectProperties(<http://purl.obolibrary.org/obo/BFO_0000056> <http://x/located_in>)
+
+# Object Property: <http://purl.obolibrary.org/obo/BFO_0000063> (<http://purl.obolibrary.org/obo/BFO_0000063>)
+
+InverseObjectProperties(<http://purl.obolibrary.org/obo/BFO_0000063> <http://www.ebi.ac.uk/efo/EFO_0000951>)
+SymmetricObjectProperty(<http://purl.obolibrary.org/obo/BFO_0000063>)
+
+# Object Property: <http://www.ebi.ac.uk/efo/EFO_0000951> (<http://www.ebi.ac.uk/efo/EFO_0000951>)
+
+SubObjectPropertyOf(<http://www.ebi.ac.uk/efo/EFO_0000951> <http://purl.obolibrary.org/obo/BFO_0000056>)
+SubObjectPropertyOf(<http://www.ebi.ac.uk/efo/EFO_0000951> <http://www.ebi.ac.uk/efo/EFO_0000779>)
+
+# Object Property: <http://x/precedes> (<http://x/precedes>)
+
+SubObjectPropertyOf(<http://x/precedes> <http://www.ebi.ac.uk/efo/EFO_0000951>)
+
+# Object Property: <http://x/treats> (<http://x/treats>)
+
+SubObjectPropertyOf(<http://x/treats> <http://www.ebi.ac.uk/efo/EFO_0000779>)
+SubObjectPropertyOf(<http://x/treats> <http://www.ebi.ac.uk/efo/EFO_0000951>)
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://x/c#A> (<http://x/c#A>)
+
+SubClassOf(<http://x/c#A> owl:Thing)
+SubClassOf(<http://x/c#A> ObjectSomeValuesFrom(<http://x/treats> <http://x/c#D>))
+
+# Class: <http://x/c#B> (<http://x/c#B>)
+
+SubClassOf(<http://x/c#B> owl:Thing)
+SubClassOf(<http://x/c#B> ObjectSomeValuesFrom(<http://x/located_in> <http://x/c#D>))
+
+# Class: <http://x/c#C> (<http://x/c#C>)
+
+SubClassOf(<http://x/c#C> owl:Thing)
+SubClassOf(<http://x/c#C> ObjectSomeValuesFrom(<http://x/located_in> <http://x/c#D>))
+
+# Class: <http://x/c#D> (<http://x/c#D>)
+
+SubClassOf(<http://x/c#D> owl:Thing)
+SubClassOf(<http://x/c#D> ObjectSomeValuesFrom(ObjectInverseOf(<http://www.ebi.ac.uk/efo/EFO_0000779>) <http://x/c#E>))
+
+# Class: <http://x/c#Def0> (<http://x/c#Def0>)
+
+EquivalentClasses(<http://x/c#Def0> ObjectSomeValuesFrom(<http://x/precedes> <http://x/c#J>))
+SubClassOf(<http://x/c#Def0> owl:Thing)
+
+# Class: <http://x/c#Def1> (<http://x/c#Def1>)
+
+EquivalentClasses(<http://x/c#Def1> ObjectSomeValuesFrom(<http://x/precedes> <http://x/c#B>))
+SubClassOf(<http://x/c#Def1> owl:Thing)
+
+# Class: <http://x/c#Def2> (<http://x/c#Def2>)
+
+SubClassOf(<http://x/c#Def2> owl:Thing)
+
+# Class: <http://x/c#E> (<http://x/c#E>)
+
+SubClassOf(<http://x/c#E> owl:Thing)
+SubClassOf(<http://x/c#E> ObjectSomeValuesFrom(<http://x/located_in> <http://x/c#H>))
+
+# Class: <http://x/c#F> (<http://x/c#F>)
+
+SubClassOf(<http://x/c#F> <http://x/c#Def0>)
+SubClassOf(<http://x/c#F> ObjectSomeValuesFrom(<http://x/precedes> <http://x/c#I>))
+SubClassOf(<http://x/c#F> ObjectSomeValuesFrom(<http://x/treats> <http://x/c#J>))
+
+# Class: <http://x/c#G> (<http://x/c#G>)
+
+SubClassOf(<http://x/c#G> <http://x/c#Def0>)
+SubClassOf(<http://x/c#G> ObjectSomeValuesFrom(<http://x/located_in> <http://x/c#J>))
+SubClassOf(<http://x/c#G> ObjectSomeValuesFrom(<http://x/treats> <http://x/c#J>))
+
+# Class: <http://x/c#H> (<http://x/c#H>)
+
+SubClassOf(<http://x/c#H> owl:Thing)
+SubClassOf(<http://x/c#H> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/BFO_0000056> <http://x/c#K>))
+
+# Class: <http://x/c#I> (<http://x/c#I>)
+
+SubClassOf(<http://x/c#I> owl:Thing)
+SubClassOf(<http://x/c#I> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/BFO_0000056> <http://x/c#J>))
+SubClassOf(<http://x/c#I> ObjectSomeValuesFrom(<http://www.ebi.ac.uk/efo/EFO_0000779> <http://x/c#K>))
+
+# Class: <http://x/c#J> (<http://x/c#J>)
+
+SubClassOf(<http://x/c#J> <http://x/c#Def0>)
+SubClassOf(<http://x/c#J> ObjectSomeValuesFrom(ObjectInverseOf(<http://purl.obolibrary.org/obo/BFO_0000056>) <http://x/c#K>))
+SubClassOf(<http://x/c#J> ObjectSomeValuesFrom(ObjectInverseOf(<http://x/precedes>) <http://x/c#K>))
+
+# Class: <http://x/c#K> (<http://x/c#K>)
+
+SubClassOf(<http://x/c#K> owl:Thing)
+SubClassOf(<http://x/c#K> ObjectAllValuesFrom(<http://x/located_in> <http://x/c#Def0>))
+
+# Class: <http://x/c#Val> (<http://x/c#Val>)
+
+EquivalentClasses(<http://x/c#Val> ObjectHasValue(<http://purl.obolibrary.org/obo/RO_0004636> <http://x/c#i0>))
+SubClassOf(<http://x/c#Val> owl:Thing)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://x/c#i0> (<http://x/c#i0>)
+
+ClassAssertion(<http://x/c#Def0> <http://x/c#i0>)
+ClassAssertion(<http://x/c#K> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000056> <http://x/c#i0> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000056> <http://x/c#i0> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000056> <http://x/c#i0> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000056> <http://x/c#i0> <http://x/c#i3>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000063> <http://x/c#i0> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000063> <http://x/c#i0> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000063> <http://x/c#i0> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000063> <http://x/c#i0> <http://x/c#i3>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000779> <http://x/c#i0> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000779> <http://x/c#i0> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000779> <http://x/c#i0> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000779> <http://x/c#i0> <http://x/c#i3>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000951> <http://x/c#i0> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000951> <http://x/c#i0> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000951> <http://x/c#i0> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000951> <http://x/c#i0> <http://x/c#i3>)
+ObjectPropertyAssertion(<http://x/located_in> <http://x/c#i0> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://x/located_in> <http://x/c#i0> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://x/located_in> <http://x/c#i0> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://x/located_in> <http://x/c#i0> <http://x/c#i3>)
+
+# Individual: <http://x/c#i1> (<http://x/c#i1>)
+
+ClassAssertion(<http://x/c#B> <http://x/c#i1>)
+ClassAssertion(<http://x/c#Def0> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000056> <http://x/c#i1> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000056> <http://x/c#i1> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000056> <http://x/c#i1> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000056> <http://x/c#i1> <http://x/c#i3>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000063> <http://x/c#i1> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000063> <http://x/c#i1> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000063> <http://x/c#i1> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000063> <http://x/c#i1> <http://x/c#i3>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000779> <http://x/c#i1> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000779> <http://x/c#i1> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000779> <http://x/c#i1> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000779> <http://x/c#i1> <http://x/c#i3>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000951> <http://x/c#i1> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000951> <http://x/c#i1> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000951> <http://x/c#i1> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000951> <http://x/c#i1> <http://x/c#i3>)
+ObjectPropertyAssertion(<http://x/located_in> <http://x/c#i1> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://x/located_in> <http://x/c#i1> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://x/located_in> <http://x/c#i1> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://x/located_in> <http://x/c#i1> <http://x/c#i3>)
+
+# Individual: <http://x/c#i2> (<http://x/c#i2>)
+
+ClassAssertion(<http://x/c#C> <http://x/c#i2>)
+ClassAssertion(<http://x/c#Def0> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000056> <http://x/c#i2> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000056> <http://x/c#i2> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000056> <http://x/c#i2> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000056> <http://x/c#i2> <http://x/c#i3>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000063> <http://x/c#i2> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000063> <http://x/c#i2> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000063> <http://x/c#i2> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000063> <http://x/c#i2> <http://x/c#i3>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000779> <http://x/c#i2> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000779> <http://x/c#i2> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000779> <http://x/c#i2> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000779> <http://x/c#i2> <http://x/c#i3>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000951> <http://x/c#i2> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000951> <http://x/c#i2> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000951> <http://x/c#i2> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000951> <http://x/c#i2> <http://x/c#i3>)
+ObjectPropertyAssertion(<http://x/located_in> <http://x/c#i2> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://x/located_in> <http://x/c#i2> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://x/located_in> <http://x/c#i2> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://x/located_in> <http://x/c#i2> <http://x/c#i3>)
+
+# Individual: <http://x/c#i3> (<http://x/c#i3>)
+
+ClassAssertion(<http://x/c#Def0> <http://x/c#i3>)
+ClassAssertion(<http://x/c#H> <http://x/c#i3>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000056> <http://x/c#i3> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000056> <http://x/c#i3> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000056> <http://x/c#i3> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000056> <http://x/c#i3> <http://x/c#i3>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000063> <http://x/c#i3> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000063> <http://x/c#i3> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000063> <http://x/c#i3> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://purl.obolibrary.org/obo/BFO_0000063> <http://x/c#i3> <http://x/c#i3>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000779> <http://x/c#i3> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000779> <http://x/c#i3> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000779> <http://x/c#i3> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000779> <http://x/c#i3> <http://x/c#i3>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000951> <http://x/c#i3> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000951> <http://x/c#i3> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000951> <http://x/c#i3> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://www.ebi.ac.uk/efo/EFO_0000951> <http://x/c#i3> <http://x/c#i3>)
+ObjectPropertyAssertion(<http://x/located_in> <http://x/c#i3> <http://x/c#i0>)
+ObjectPropertyAssertion(<http://x/located_in> <http://x/c#i3> <http://x/c#i1>)
+ObjectPropertyAssertion(<http://x/located_in> <http://x/c#i3> <http://x/c#i2>)
+ObjectPropertyAssertion(<http://x/located_in> <http://x/c#i3> <http://x/c#i3>)
+
+
+SubClassOf(ObjectSomeValuesFrom(<http://x/treats> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/RO_0004636> <http://x/c#G>)) <http://x/c#Def2>)
+SubObjectPropertyOf(ObjectInverseOf(<http://purl.obolibrary.org/obo/BFO_0000063>) <http://www.ebi.ac.uk/efo/EFO_0000951>)
+SubObjectPropertyOf(ObjectInverseOf(<http://x/precedes>) <http://purl.obolibrary.org/obo/BFO_0000056>)
+SubObjectPropertyOf(ObjectPropertyChain(<http://purl.obolibrary.org/obo/BFO_0000063> <http://x/located_in>) <http://purl.obolibrary.org/obo/BFO_0000063>)
+SubObjectPropertyOf(ObjectPropertyChain(<http://x/treats> <http://purl.obolibrary.org/obo/RO_0004636>) <http://x/treats>)
+)

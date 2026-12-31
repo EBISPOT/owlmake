@@ -158,6 +158,9 @@ behaviours! {
     XmlHoldsAnyCharacter("Characters XML does not have, in RDF/XML and OWL/XML"): Fault(Invalid), Robot, EVERY;
         "Writes a control character of a text as it is, and no XML reader takes the file.";
         "Fails and names the character and where it stands, since no XML document can hold it.";
+    HermitLosesChains("Property chains and transitive properties, with HermiT"): Fault(Loses), Robot, EVERY;
+        "Leaves out relations that follow from a chain or a transitive property, where another property is above it, equivalent to it or its inverse. Which ones depends on the whole IRIs of the properties: of one ontology, `reason -r hermit` finds that an eyelid disease is a disease of the head when the property that says where a disease is located is `http://x/disease_location`, and not when it is `http://www.ebi.ac.uk/efo/EFO_0000784`.";
+        "Finds every relation that follows.";
     SmallUnionsAreNotReadable("A disjoint union of one class or of none, in functional syntax and in the `owl-axioms` of an OBO file"): Fault(Invalid), Robot, EVERY;
         "Writes `DisjointUnion(:V :B)` and `DisjointUnion(:U )`. The syntax asks for two classes, and no reader takes the file, its own included.";
         "Names the one class twice, `DisjointUnion(:V :B :B)`. States the union of none as what it says, `EquivalentClasses(:U owl:Nothing)`, and says so.";

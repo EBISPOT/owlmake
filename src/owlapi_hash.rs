@@ -184,10 +184,18 @@ fn list_hash(hashes: &[i32]) -> i32 {
 
 pub fn ope_hash(ope: &OPE<RcStr>) -> i32 {
     match ope {
-        OPE::ObjectProperty(p) => tag(P_OBJECT_PROPERTY, &[iri_hash(p.0.as_ref())]),
-        OPE::InverseObjectProperty(p) => {
-            tag(P_OBJ_INVERSE, &[tag(P_OBJECT_PROPERTY, &[iri_hash(p.0.as_ref())])])
-        }
+        OPE::ObjectProperty(p) => role_hash(p.0.as_ref(), false),
+        OPE::InverseObjectProperty(p) => role_hash(p.0.as_ref(), true),
+    }
+}
+
+/// The hash of the object property named `iri`, or of its inverse.
+pub(crate) fn role_hash(iri: &str, inverse: bool) -> i32 {
+    let property = object_property_hash(iri);
+    if inverse {
+        tag(P_OBJ_INVERSE, &[property])
+    } else {
+        property
     }
 }
 
