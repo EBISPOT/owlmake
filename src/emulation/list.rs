@@ -162,7 +162,7 @@ behaviours! {
         "Reports the definition of a deprecated term as well.";
         "Has the rule of ROBOT 1.9.8 and later.";
     CatalogOfUriEntriesAlone("What a catalog says beside its `<uri>` entries"): Fault(Changes), Robot, EVERY;
-        "Passes over `<nextCatalog>`, `<rewriteURI>`, `<uriSuffix>`, `<delegateURI>` and `xml:base`, and reads an import they are for from its own IRI on the web, whatever version of it is there. A path is taken as it is written, `%20` and all. OWLTools does the same.";
+        "Passes over `<nextCatalog>`, `<rewriteURI>`, `<uriSuffix>`, `<delegateURI>`, `xml:base` and an entry whose name has a prefix (`<c:uri>`), and reads an import they are for from its own IRI on the web, whatever version of it is there. A path is taken as it is written, `%20` and all. OWLTools does the same.";
         "Reads the import where the catalog says it is, and `%20` in a path as a blank.";
     RdfLosesAxiomsOfAnInverse("Two properties of which one is named by its inverse"): Fault(Loses), Robot, EVERY;
         "Writes nothing of `EquivalentObjectProperties(:b ObjectInverseOf(:a))` in RDF/XML or Turtle, nor of a disjointness or an inverse stated so, where the inverse is of the property whose IRI sorts first. Of one with annotations it writes those alone.";

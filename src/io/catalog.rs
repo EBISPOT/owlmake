@@ -223,11 +223,7 @@ impl Entries {
         let mut rooted = false;
         loop {
             let (of, event) = reader.read_resolved_event()?;
-            let ours = match of {
-                ResolveResult::Bound(namespace) => namespace.0 == NAMESPACE,
-                ResolveResult::Unbound => true,
-                ResolveResult::Unknown(_) => false,
-            };
+            let of_a_catalog = matches!(of, ResolveResult::Bound(namespace) if namespace.0 == NAMESPACE);
             let (element, is_empty): (BytesStart, bool) = match event {
                 Event::Start(element) => (element, false),
                 Event::Empty(element) => (element, true),
@@ -255,7 +251,10 @@ impl Entries {
                 Some(stated) => around.under(stated),
                 None => around.clone(),
             };
-            if ours {
+            // An element whose name has no prefix is the catalog's in whatever namespace the
+            // document puts it, which may be of an edition of the format that there is not
+            // (`urn:oasis:names:tc:entity:xmlns:1.0:catalog`).
+            if element.name().prefix().is_none() || (of_a_catalog && !uris_alone) {
                 let bases = if here == base { vec![here.clone()] } else { vec![here.clone(), base.clone()] };
                 let of = |iri: &str, reference: &str| Some((given.get(iri)?.clone(), given.get(reference)?.clone()));
                 match element.local_name().as_ref() {
@@ -557,6 +556,26 @@ mod tests {
         assert_eq!(find(&dir, "http://d/none"), None);
         let named: Vec<String> = Catalog::at(&dir.join("catalog-v001.xml")).named().unwrap().into_keys().collect();
         assert_eq!(named, ["http://d/a", "http://n/a", "http://x/a", "http://x/top", "http://x/web"]);
+    }
+
+    /// The elements of a catalog are told by their namespace, and by their names alone where
+    /// those have no prefix.
+    #[test]
+    fn a_catalog_is_read_in_any_namespace_its_names_have_no_prefix_for() {
+        let dir = folder("namespaces", "", &["b.owl"]);
+        let entry = |prefix: &str| format!("<{prefix}uri name=\"http://x/b\" uri=\"b.owl\"/>");
+        let found = |text: String| {
+            let path = dir.join("catalog.xml");
+            std::fs::write(&path, text).unwrap();
+            Catalog::read(&path).unwrap().find("http://x/b").unwrap()
+        };
+        const EDITIONS: &str = "urn:oasis:names:tc:entity:xmlns";
+        let there = file(&dir, "b.owl");
+        assert_eq!(found(format!("<catalog xmlns=\"{EDITIONS}:1.0:catalog\">{}</catalog>", entry(""))), there);
+        assert_eq!(found(format!("<catalog>{}</catalog>", entry(""))), there);
+        assert_eq!(found(format!("<c:catalog xmlns:c=\"{EDITIONS}:xml:catalog\">{}</c:catalog>", entry("c:"))), there);
+        let another = format!("<catalog xmlns=\"{EDITIONS}:xml:catalog\" xmlns:o=\"http://o/\">{}</catalog>", entry("o:"));
+        assert_eq!(found(another), None);
     }
 
     /// A catalog is read when it is asked, and again when it has changed.

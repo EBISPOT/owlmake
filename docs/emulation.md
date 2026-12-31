@@ -251,7 +251,7 @@ The list has 100 entries, 68 faults and 32 conventions.
 
 *fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
 
-- The tool: Passes over `<nextCatalog>`, `<rewriteURI>`, `<uriSuffix>`, `<delegateURI>` and `xml:base`, and reads an import they are for from its own IRI on the web, whatever version of it is there. A path is taken as it is written, `%20` and all. OWLTools does the same.
+- The tool: Passes over `<nextCatalog>`, `<rewriteURI>`, `<uriSuffix>`, `<delegateURI>`, `xml:base` and an entry whose name has a prefix (`<c:uri>`), and reads an import they are for from its own IRI on the web, whatever version of it is there. A path is taken as it is written, `%20` and all. OWLTools does the same.
 - owlmake: Reads the import where the catalog says it is, and `%20` in a path as a blank.
 
 ### Two properties of which one is named by its inverse
