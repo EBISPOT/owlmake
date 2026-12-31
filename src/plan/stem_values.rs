@@ -340,7 +340,7 @@ fn named_by(pattern: &str) -> Option<String> {
 
 /// What stands at the `%` of `pattern` in `word`, where the two fit; a pattern with
 /// none fits itself.
-fn fits<'w>(pattern: &str, word: &'w str) -> Option<&'w str> {
+pub(super) fn fits<'w>(pattern: &str, word: &'w str) -> Option<&'w str> {
     match pattern.split_once('%') {
         Some((opens, closes)) => {
             let long = word.len() >= opens.len() + closes.len();
