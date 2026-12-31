@@ -438,6 +438,21 @@ fn make_from(dir: &Path, makefile: &str, alone: bool, goals: &[&str]) -> (bool, 
     (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
 }
 
+/// `om make <goals>` from the plan of `makefile` alone, which says that the build writes as
+/// ODK 1.7 does.
+fn make_as_odk_1_7(dir: &Path, makefile: &str, goals: &[&str]) -> (bool, String) {
+    let planned = make_from_makefile(dir, makefile, &["--plan-only", "--regenerate"]);
+    if !planned.0 {
+        return planned;
+    }
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    let plan = std::fs::read_to_string(dir.join("owlmake.yaml")).unwrap();
+    let release = "emulate_odk_version: 1.7.0\nemulate_robot_version: 1.9.11\n";
+    std::fs::write(dir.join("owlmake.yaml"), format!("{release}{plan}")).unwrap();
+    let out = std::process::Command::new(BIN).arg("make").args(goals).current_dir(dir).output().unwrap();
+    (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
 /// One class labelled `label`, in an ontology of that name.
 fn labelled(label: &str) -> String {
     format!(
@@ -653,14 +668,11 @@ fn a_check_with_no_output_folder_leaves_its_file_to_the_recipe() {
 /// A recipe merges the equivalent classes of an ontology that imports another as
 /// the command does: over what it imports, writing its own axioms and the import,
 /// and leaving the classes renamed in the import for the commands after it. As
-/// UBERON's plugin for ROBOT does (`scripts/gen_uberon_plugin_fixture.sh`).
+/// UBERON's plugin for ROBOT does (`scripts/gen_uberon_plugin_fixture.sh`). Where nothing is
+/// emulated, the class a set is merged into has its `oboInOwl:id` too.
 #[test]
 fn a_recipe_merges_equivalent_sets_across_an_import() {
-    let dir = workdir("equivalent-sets-import");
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/uberon-plugin");
-    for file in ["imports.ofn", "imports-leaf.ofn", "catalog-v001.xml"] {
-        std::fs::copy(fixtures.join(file), dir.join(file)).unwrap();
-    }
     let recipes = [
         ("imports", "-s UBERON=10 -s CL=9 -l UBERON=10 -l CL=9"),
         ("imports.merged", "-s UBERON=10 -s CL=9 merge"),
@@ -682,19 +694,32 @@ fn a_recipe_merges_equivalent_sets_across_an_import() {
         })
         .collect();
     let goals: Vec<String> = recipes.iter().map(|(name, _)| format!("{name}.owl")).collect();
-    let (built, said) = make_from_makefile(&dir, &makefile, &goals.iter().map(String::as_str).collect::<Vec<_>>());
-    assert!(built, "{said}");
-    for (name, _) in recipes {
-        let expected = std::fs::read_to_string(fixtures.join(format!("{name}.robot.owl"))).unwrap();
-        assert_eq!(std::fs::read_to_string(dir.join(format!("{name}.owl"))).unwrap(), expected, "{name}");
+    let goals: Vec<&str> = goals.iter().map(String::as_str).collect();
+    for emulated in [true, false] {
+        let dir = workdir(&format!("equivalent-sets-import-{emulated}"));
+        for file in ["imports.ofn", "imports-leaf.ofn", "catalog-v001.xml"] {
+            std::fs::copy(fixtures.join(file), dir.join(file)).unwrap();
+        }
+        let make = if emulated { make_as_odk_1_7 } else { make_from_makefile };
+        let (built, said) = make(&dir, &makefile, &goals);
+        assert!(built, "{said}");
+        for (name, _) in recipes {
+            let expected = std::fs::read_to_string(fixtures.join(format!("{name}.robot.owl"))).unwrap();
+            let written = std::fs::read_to_string(dir.join(format!("{name}.owl"))).unwrap();
+            let kept = "        <oio:id>CL:2</oio:id>\n";
+            let is_kept = !emulated && !["imports.module", "imports.climbed"].contains(&name);
+            assert_eq!(written.matches(kept).count(), usize::from(is_kept), "{name}, emulated {emulated}");
+            assert_eq!(written.replace(kept, ""), expected, "{name}, emulated {emulated}");
+        }
     }
 }
 
 /// A command that reads an ontology's imports from files is given the axioms a merge
 /// left them, an equivalence of classes that have all become one among them: `measure`
 /// counts it, as it does in one command line and as ROBOT does with UBERON's plugin
-/// (`scripts/gen_uberon_plugin_fixture.sh`). The names it counts for the ontology alone
-/// are not compared: ROBOT counts those of the imports among them.
+/// (`scripts/gen_uberon_plugin_fixture.sh`), in a build that writes as ODK 1.7. The names it
+/// counts for the ontology alone are not compared: ROBOT counts those of the imports among
+/// them.
 #[test]
 fn a_recipe_measures_what_a_merge_left_of_an_import() {
     let dir = workdir("equivalent-sets-measured");
@@ -704,7 +729,7 @@ fn a_recipe_measures_what_a_merge_left_of_an_import() {
     }
     let makefile = "measured.csv: imports.ofn\n\trobot uberon:merge-equivalent-sets -i $< -s UBERON=10 -s CL=9 \
                     measure --metrics extended -o $@\n";
-    let (built, said) = make_from_makefile(&dir, makefile, &["measured.csv"]);
+    let (built, said) = make_as_odk_1_7(&dir, makefile, &["measured.csv"]);
     assert!(built, "{said}");
     let compared = |file: std::path::PathBuf| -> Vec<String> {
         let names = |row: &str| row.starts_with("signature_entity_count,") || row.starts_with("namespace_entity_count,");

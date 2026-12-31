@@ -2092,7 +2092,7 @@ fn a_change_of_definitions_is_reported_as_uberons_plugin_reports_it() {
 /// The comment over a merged class, and beside its id in OBO, names the label its set
 /// of assertions holds first under its new name. One it had stands before one the
 /// merge gave it, and those an import gives are the import's to order, until a `merge`
-/// gives them to the ontology. As UBERON's plugin for ROBOT has it
+/// gives them to the ontology. As UBERON's plugin for ROBOT has it in ODK 1.7
 /// (`scripts/gen_uberon_plugin_fixture.sh`).
 #[test]
 fn a_comment_names_a_merged_class_as_robot_does() {
@@ -2103,7 +2103,7 @@ fn a_comment_names_a_merged_class_as_robot_does() {
         ("renamed-labels.ofn", "-s ZFA=2 convert -f obo", "renamed-labels.robot.obo"),
     ] {
         let out = tmp(name);
-        let run = bin_for_recorded(name)
+        let run = bin_as_odk_1_7()
             .args(["uberon:merge-equivalent-sets", "-i"])
             .arg(fixtures.join(input))
             .args(args.split(' '))
@@ -8393,11 +8393,21 @@ fn the_heading_of_an_entity_named_as_a_prefix_is_the_prefix() {
 
 /// Of annotated equivalences and samenesses that have members in common, each states its
 /// pairs, a pair of two is stated once, and the annotations of each pair follow in the
-/// order of their nodes. OWLTools has each axiom in the block of each of its members.
+/// order of their nodes. OWLTools has each axiom in the block of each of its members, and
+/// one annotation for all the pairs of a sameness, as owlmake has under its emulation.
+/// Without, each pair of a sameness has its own.
 #[test]
 fn the_pairs_of_equivalences_with_members_in_common_are_in_the_order_of_their_nodes() {
     assert_written_in_order("robot", "annotated-chains.ofn", &["owl", "ttl"]);
-    assert_written_in_order("owltools", "annotated-chains.ofn", &["owl", "ttl"]);
+    assert_written_after(&ODK_1_7, "written-order", "owltools", "annotated-chains.ofn", &["owl", "ttl"]);
+    let written = owltools_in("written-order", &["annotated-chains.ofn", "-o", "annotated-chains.owl"]);
+    let mut samenesses = 0;
+    for block in written.split("<owl:Axiom>").skip(1).map(|rest| rest.split("</owl:Axiom>").next().unwrap()) {
+        let named = |part: &str| block.matches(&format!("<owl:annotated{part} ")).count();
+        assert_eq!((named("Source"), named("Target")), (1, 1), "{block}");
+        samenesses += usize::from(block.contains("owl#sameAs"));
+    }
+    assert!(samenesses > 3, "{written}");
 }
 
 /// A general axiom's frame in Manchester syntax stands where a hash table of the classes
@@ -15838,7 +15848,7 @@ fn a_manchester_documents_imports_are_numbered_as_a_set() {
 /// already, the leader's stays; where it differs in its annotations, the leader
 /// shares the node of whichever of the two is written first. The expected files
 /// are what the merge of UBERON's ROBOT plugin gives, run over ROBOT 1.9.11's
-/// own renamer and writer.
+/// own renamer and writer, under the emulation of ODK 1.7.
 #[test]
 fn a_merge_of_classes_copies_the_expressions_of_the_axioms_it_rewrites() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
@@ -15848,7 +15858,7 @@ fn a_merge_of_classes_copies_the_expressions_of_the_axioms_it_rewrites() {
         ("shared-nodes/merged-edges.owl", "-s AA=10", "merged-edges"),
     ] {
         let out = tmp(&format!("{expected}.owl"));
-        let run = bin()
+        let run = bin_as_odk_1_7()
             .args(["uberon:merge-equivalent-sets", "-i"])
             .arg(fixtures.join(input))
             .args(args.split(' '))
