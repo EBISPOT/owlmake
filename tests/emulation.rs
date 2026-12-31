@@ -110,3 +110,20 @@ fn nothing_emulated_has_none_of_the_faults() {
     }
     assert!(wrong.is_empty(), "not the correct result:\n{}", wrong.join("\n"));
 }
+
+/// What a format has no place for is named: how many axioms of which kind, and the first.
+#[test]
+fn what_a_format_has_no_place_for_is_named() {
+    for (input, output, said) in [
+        ("graph-definitions.ofn", "json", "leaves out 4 axiom(s): 4 EquivalentClasses (first: EquivalentClasses(<http://example.org/A> "),
+        ("graph-parents.ofn", "json", "leaves out a part of 1 axiom(s) (first: SubClassOf(<http://example.org/D> "),
+        ("graph-labels.ofn", "json", "leaves out the language or the datatype of 7 value(s)"),
+        ("graph-inverse.ofn", "json", "leaves out 1 axiom(s): 1 ObjectPropertyDomain (first: ObjectPropertyDomain(ObjectInverseOf("),
+    ] {
+        let out = scratch::dir().join(format!("emulation-named.{output}"));
+        let input = fixture().join("inputs").join(input);
+        let ran = Command::new(env!("CARGO_BIN_EXE_om")).args(["convert", "-i"]).arg(&input).arg("-o").arg(&out).output().unwrap();
+        let stderr = String::from_utf8_lossy(&ran.stderr);
+        assert!(ran.status.success() && stderr.contains(said), "{}: {stderr}", input.display());
+    }
+}

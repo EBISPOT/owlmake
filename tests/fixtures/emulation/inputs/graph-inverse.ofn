@@ -1,0 +1,15 @@
+Prefix(:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oboInOwl:=<http://www.geneontology.org/formats/oboInOwl#>)
+
+Ontology(<http://example.org/o.owl>
+Declaration(Class(:A))
+Declaration(Class(:B))
+Declaration(ObjectProperty(:r))
+Declaration(ObjectProperty(:s))
+ObjectPropertyDomain(ObjectInverseOf(:r) :A)
+ObjectPropertyRange(:s :B)
+)

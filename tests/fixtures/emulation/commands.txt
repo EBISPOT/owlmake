@@ -19,3 +19,9 @@
 1.6 1.6.1 1.7|twice.tsv|sssom-cli twice.sssom.tsv -o twice.tsv
 1.6 1.6.1 1.7|twice-own.tsv|sssom-cli --accept-extra-metadata undefined twice-own.sssom.tsv -o twice-own.tsv
 1.6 1.6.1 1.7|twice-parsed.tsv|sssom parse twice.sssom.tsv -o twice-parsed.tsv
+1.6 1.6.1 1.7|graph-definitions.json|robot convert -i graph-definitions.ofn -o graph-definitions.json
+1.6 1.6.1 1.7|graph-parents.json|robot convert -i graph-parents.ofn -o graph-parents.json
+1.6 1.6.1 1.7|graph-statements.json|robot convert -i graph-statements.ofn -o graph-statements.json
+1.6 1.6.1 1.7|graph-labels.json|robot convert -i graph-labels.ofn -o graph-labels.json
+1.6 1.6.1 1.7|graph-unnamed.json|robot convert -i graph-unnamed.ofn -o graph-unnamed.json
+1.6 1.6.1 1.7|graph-inverse.json|robot convert -i graph-inverse.ofn -o graph-inverse.json

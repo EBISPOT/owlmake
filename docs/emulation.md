@@ -19,7 +19,7 @@ the version of a vocabulary. The releases are those of the ODK whose tool does i
 release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
 release before 1.5 has what 1.5 has.
 
-The list has 68 entries, 38 faults and 30 conventions.
+The list has 74 entries, 44 faults and 30 conventions.
 
 ## ROBOT
 
@@ -50,6 +50,48 @@ The list has 68 entries, 38 faults and 30 conventions.
 
 - The tool: Leaves out what annotates the axiom of a synonym, a cross-reference or another property value, such as its source.
 - owlmake: Writes it as the `meta` of that element.
+
+### A definition a graph has no place for, in OBO Graphs JSON
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes the definition without that part: `X = A and R some (B and C)` as `X = A`, which says that the two are the same.
+- owlmake: Leaves the whole definition out, and says so.
+
+### A class or an individual below `A and B`, in OBO Graphs JSON
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes no edge to A or to B.
+- owlmake: Writes an edge to each member of the `and`.
+
+### Statements a graph has a place for, in OBO Graphs JSON
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves out that an annotation property or a data property is below another, the domain of a data property, a definition that is one `some`, an equivalence of two names and a definition, and the annotations of an unnamed individual.
+- owlmake: Writes them, as the edges, the definitions and the property values they are.
+
+### Annotations of a definition or a property chain, in OBO Graphs JSON
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves out what annotates the axiom of a logical definition or a chain, and the cross-references that annotate a property value.
+- owlmake: Writes them as the `meta` and the `xrefs` of that entry.
+
+### Several labels or text definitions of a term, in OBO Graphs JSON
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Keeps the last, in whatever language it is, and loses the others.
+- owlmake: Has one in no language or in English for the label, and the others among the property values.
+
+### Unnamed individuals and inverse properties, in OBO Graphs JSON
+
+*fault: refuses a valid input; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Refuses an ontology that has an axiom or itself annotated with an unnamed individual, or that states the domain or the range of an inverse property.
+- owlmake: Writes the individual's node id as the value, and says that it leaves the domain or the range out.
 
 ### Prefixes XML cannot declare, in RDF/XML
 

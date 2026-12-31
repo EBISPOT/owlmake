@@ -13953,8 +13953,8 @@ fn a_turtle_documents_untyped_literals_are_ordered_as_strings_in_json() {
     assert_eq!(written, expected);
 }
 
-/// What no graph can hold is refused, as ROBOT 1.9.11 fails to convert it: an
-/// axiom annotated with an anonymous individual, an ontology annotation whose
+/// A build that follows ODK 1.7 refuses to write a graph of what ROBOT 1.9.11 fails to
+/// convert: an axiom annotated with an anonymous individual, an ontology annotation whose
 /// value is one, and a domain or range of an inverse property.
 #[test]
 fn json_refuses_what_robot_refuses() {
@@ -13964,7 +13964,8 @@ fn json_refuses_what_robot_refuses() {
         ("rdf-inverse-axioms.ofn", "states the domain of an inverse property"),
     ] {
         let out = tmp(&format!("{src}.refused.json"));
-        let run = bin().args(["convert", "-i"]).arg(robot_fixture(src)).arg("-o").arg(&out).output().unwrap();
+        let run =
+            bin().args(ODK_1_7).args(["convert", "-i"]).arg(robot_fixture(src)).arg("-o").arg(&out).output().unwrap();
         assert!(!run.status.success(), "{src} was written");
         let err = String::from_utf8_lossy(&run.stderr);
         assert!(err.contains(says), "{src}: {err}");
@@ -20934,13 +20935,15 @@ fn a_facet_s_value_is_of_the_datatype_it_restricts() {
 
 /// OBO graphs JSON holds what an axiom's annotations say with the definition,
 /// cross-reference, synonym or property value the axiom states, for one that is
-/// also stated without any as for another. The expected file is ROBOT 1.9.11's.
+/// also stated without any as for another. The expected file is ROBOT 1.9.11's, for a
+/// build that follows ODK 1.7.
 #[test]
 fn obo_graphs_json_holds_the_annotations_of_what_it_states() {
-    assert_eq!(
-        convert_fixture("annotated-twice.ofn", "annotated-twice.json", &[]),
-        fixture_text("annotated-twice.robot.json")
-    );
+    let out = tmp("annotated-twice.json");
+    let input = robot_fixture("annotated-twice.ofn");
+    let run = bin().args(ODK_1_7).args(["convert", "-i"]).arg(input).arg("-o").arg(&out).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text("annotated-twice.robot.json"));
 }
 
 /// Every file in `dir` and below it, by its path from there.
