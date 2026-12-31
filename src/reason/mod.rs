@@ -11,6 +11,7 @@
 // resolver), classify without threads, and use a wasm-safe clock, so full OWL 2
 // DL (`hermit`/`jfact`) and the whelk-rs EL reasoner are both available in the
 // browser, alongside the built-in EL engine.
+mod chains;
 pub mod dl;
 pub mod el;
 pub mod elk_order;
