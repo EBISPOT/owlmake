@@ -19,7 +19,7 @@ the version of a vocabulary. The releases are those of the ODK whose tool does i
 release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
 release before 1.5 has what 1.5 has.
 
-The list has 72 entries, 42 faults and 30 conventions.
+The list has 74 entries, 44 faults and 30 conventions.
 
 ## ROBOT
 
@@ -120,6 +120,20 @@ The list has 72 entries, 42 faults and 30 conventions.
 
 - The tool: States that a class defined as `C and R some X` under its own name C is below itself.
 - owlmake: States what the rest of the definition says, `R some X`.
+
+### Relations in a MIREOT module of a branch
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Goes up from the object property of `--branch-from-term` in place of down, and states each relation it comes to as below the one it came from.
+- owlmake: Brings the relations that are below it, each below those the ontology has it below.
+
+### The labels of a MIREOT module with `--intermediates none`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Annotates the term next to the last of a branch, which the module does not hold, in place of the last. It does so of the term next to an upper term too.
+- owlmake: Annotates the terms the module holds.
 
 ### Prefixes after `query --update`
 

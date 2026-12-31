@@ -101,6 +101,12 @@ behaviours! {
     RelaxPutsAClassBelowItself("A class defined by itself, in `relax`"): Fault(Changes), Robot, EVERY;
         "States that a class defined as `C and R some X` under its own name C is below itself.";
         "States what the rest of the definition says, `R some X`.";
+    MireotTurnsRelationsRound("Relations in a MIREOT module of a branch"): Fault(Changes), Robot, EVERY;
+        "Goes up from the object property of `--branch-from-term` in place of down, and states each relation it comes to as below the one it came from.";
+        "Brings the relations that are below it, each below those the ontology has it below.";
+    MireotLabelsTheTermBetween("The labels of a MIREOT module with `--intermediates none`"): Fault(Loses), Robot, EVERY;
+        "Annotates the term next to the last of a branch, which the module does not hold, in place of the last. It does so of the term next to an upper term too.";
+        "Annotates the terms the module holds.";
     UpdateDropsPrefixes("Prefixes after `query --update`"): Convention, Robot, &[V1_6];
         "Writes only the prefixes a name of the updated ontology uses.";
         "Keeps the prefixes of the document.";

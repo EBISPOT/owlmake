@@ -18814,7 +18814,9 @@ fn a_twice_stated_xref_stands_where_the_frame_sorts_its_first_copy() {
 /// the ontology it imports: lower terms of every kind with their ancestors, a
 /// term the input does not name, upper terms a climb stops at, branch terms of
 /// each kind with their descendants, both trimmings of the intermediates, the
-/// options a locality module reads and MIREOT does not, and a terms file.
+/// options a locality module reads and MIREOT does not, and a terms file. Without
+/// emulation the module is the same, but for the relations of a branch and the
+/// labels under `--intermediates none`.
 #[test]
 fn extract_mireot_as_robot_does() {
     let dir = tmp("extract-mireot");
@@ -18876,15 +18878,19 @@ fn extract_mireot_as_robot_does() {
             "mireot.copy.robot.ofn",
         ),
     ];
-    for (args, robot) in runs {
+    let as_robot = |robot: &str| matches!(robot, "mireot.branch.robot.ofn" | "mireot.none.robot.ofn");
+    let emulations = [&[][..], &ODK_1_7[..]];
+    let runs = runs.iter().flat_map(|run| emulations.map(|emulated| (run, emulated)));
+    for ((args, robot), emulated) in runs.filter(|((_, robot), emulated)| !emulated.is_empty() || !as_robot(robot)) {
         let out = dir.join(format!("out.{}", robot.rsplit('.').next().unwrap()));
         let run = bin()
+            .args(emulated)
             .args(["extract", "--catalog"])
             .arg(robot_fixture("mireot-catalog.xml"))
             .arg("-i")
             .arg(robot_fixture("mireot.ofn"))
             .args(["--method", "MIREOT"])
-            .args(&args)
+            .args(args)
             .arg("-o")
             .arg(&out)
             .output()
