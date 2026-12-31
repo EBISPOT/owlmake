@@ -820,10 +820,13 @@ impl Options {
         self.pairs("--link-annotation", &a.link_annotations);
         self.triples("--language-annotation", &a.language_annotations);
         self.triples("--typed-annotation", &a.typed_annotations);
-        // The option takes three words, whatever pairs they make.
-        for given in a.axiom_annotations.chunks(3) {
+        // A pair for each option, and with the last a word that makes none.
+        let mut left = &a.axiom_annotations[..];
+        while !left.is_empty() {
+            let (given, rest) = left.split_at(if left.len() == 3 { 3 } else { left.len().min(2) });
             self.words.push("--axiom-annotation".to_string());
             self.words.extend(given.iter().cloned());
+            left = rest;
         }
         self.all("--annotation-file", &a.annotation_files);
         self.on("--interpolate", a.interpolate);
@@ -1088,6 +1091,7 @@ mod tests {
             "robot annotate -i a.owl -R -O http://example.org/o -V http://example.org/v -a rdfs:comment 'it'\"'\"'s $5' \
              -k dc:source http://example.org/s -l rdfs:label 'a b' en -t dc:date 2020 xsd:date -x rdfs:label x dc:source -x s rdfs:label y \
              -A more.owl --interpolate true --annotate-defined-by true --annotate-derived-from true -o c.owl",
+            "robot annotate -i a.owl -x rdfs:label x reduce annotate -x rdfs:label y rdfs:label -o c.owl",
             "robot convert -i a.owl -f obo --clean-obo 'simple merge-comments' --check false -o c.obo",
             "robot query -i a.owl -f tsv --use-graphs true --query q.rq q.tsv --query r.rq r.tsv --construct c.rq c.ttl",
             "robot query -i a.owl --tdb true --queries q.rq r.rq --output-dir reports",

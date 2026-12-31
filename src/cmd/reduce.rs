@@ -9,12 +9,14 @@
 //! `--include-subproperties`, and those equivalences — nothing else. An axiom
 //! `C ⊑ X` is redundant when another asserted superclass of `C` lies strictly
 //! below `X`; for an anonymous `C`, also when a superclass of `C` that is the
-//! subclass of a root `SubClassOf` itself does.
+//! subclass of a root `SubClassOf` itself does. A superclass that is `C` itself, or
+//! equal to it, makes nothing redundant: what it says of `X`, `C ⊑ X` may be what
+//! says it.
 //!
 //! Between named classes only (`--named-classes-only`), the reasoner
 //! classifies the whole import closure. An axiom `A ⊑ B` is kept when, walking
 //! down from the top node, `A` is among the classes of a node directly below a
-//! node `B` belongs to.
+//! node `B` belongs to, or where `A` and `B` are equal and no axiom states them so.
 //!
 //! An inconsistent ontology loses nothing.
 
@@ -29,7 +31,7 @@ use horned_owl::model::{
 };
 use horned_owl::ontology::set::SetOntology;
 
-use crate::cmd::reason::ReasonerKind;
+use crate::cmd::reason::{ReasonerKind, StatedEqual};
 use crate::emulation::Behaviour;
 use crate::model::Model;
 use crate::reason::told::Told;
@@ -244,6 +246,7 @@ fn redundant_over_expressions(model: &Model, opts: &ReduceOptions) -> Result<Has
     // The asserted subclasses above an anonymous one, which several axioms can
     // be about.
     let mut above_sub: HashMap<&str, Vec<&str>> = HashMap::new();
+    let loses_parents = Behaviour::ReduceLosesParents.is_reproduced();
     for (n, (ac, sub, sup, anonymous)) in tested.iter().enumerate() {
         if n % 1024 == 0 {
             bar.line(&format!("reduce: checked {n} of {total} axioms"));
@@ -251,7 +254,8 @@ fn redundant_over_expressions(model: &Model, opts: &ReduceOptions) -> Result<Has
         if opts.preserve_annotated && !ac.ann.is_empty() {
             continue;
         }
-        let mut is_redundant = asserted[sub].iter().any(|y| classified.above(y, sup));
+        let lies_between = |y: &String| classified.above(y, sup) && (loses_parents || classified.above(sub, y));
+        let mut is_redundant = asserted[sub].iter().any(lies_between);
         if !is_redundant && *anonymous {
             is_redundant = above_sub
                 .entry(sub)
@@ -319,6 +323,7 @@ fn redundant_between_named_classes(model: &Model, opts: &ReduceOptions) -> Resul
         status!("reduce: the ontology is inconsistent; no axiom is removed");
         return Ok(HashSet::new());
     }
+    let stated_equal = (!Behaviour::ReduceLosesParents.is_reproduced()).then(|| StatedEqual::of(model));
     let mut kept: HashSet<&AnnotatedComponent<RcStr>> = HashSet::new();
     let mut seen: HashSet<Vec<String>> = HashSet::new();
     let mut pending = vec![taxonomy.top_node()];
@@ -335,6 +340,12 @@ fn redundant_between_named_classes(model: &Model, opts: &ReduceOptions) -> Resul
                 if let Some(axioms) = subs.get(sub.as_str()) {
                     kept.extend(axioms.iter().copied());
                 }
+            }
+            // Two classes of one node are equal. What says so stays, unless another axiom
+            // does, or it goes without saying.
+            let Some(stated_equal) = stated_equal.as_ref().filter(|_| sup != OWL_THING) else { continue };
+            for sub in node.iter().filter(|sub| *sub != sup && *sub != OWL_NOTHING && !stated_equal.holds(sub, sup)) {
+                kept.extend(subs.get(sub.as_str()).into_iter().flatten().copied());
             }
         }
         pending.extend(below);

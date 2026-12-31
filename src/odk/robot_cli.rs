@@ -11,6 +11,8 @@ use std::collections::HashMap;
 pub(crate) enum Arity {
     Flag,
     Values(usize),
+    /// Two, and a third where neither an option nor a command follows them.
+    TwoOrThree,
     /// As many as follow, and at least one.
     Unlimited,
 }
@@ -129,14 +131,22 @@ impl Options {
         match self.defs[index].arity {
             Arity::Flag => false,
             Arity::Values(n) => values.len() < n,
+            Arity::TwoOrThree => values.len() < 3,
             Arity::Unlimited => true,
         }
+    }
+
+    /// Whether `token` is the next value of an option given `values` so far.
+    fn takes(&self, index: usize, values: &[String], token: &str) -> bool {
+        let a_command_ends_it = self.defs[index].arity == Arity::TwoOrThree && values.len() == 2;
+        self.accepts(index, values) && self.is_argument(token) && !(a_command_ends_it && command(token).is_some())
     }
 
     fn requires(&self, index: usize, values: &[String]) -> bool {
         match self.defs[index].arity {
             Arity::Flag => false,
             Arity::Values(n) => values.len() < n,
+            Arity::TwoOrThree => values.len() < 2,
             Arity::Unlimited => values.is_empty(),
         }
     }
@@ -276,7 +286,7 @@ pub(crate) fn parse(options: &Options, tokens: &[String]) -> Result<Parsed, Stri
             break;
         }
         if let Some(c) = current {
-            if options.accepts(read[c].0, &read[c].1) && options.is_argument(token) {
+            if options.takes(read[c].0, &read[c].1, token) {
                 read[c].1.push(unquote(token));
                 i += 1;
                 if !options.accepts(read[c].0, &read[c].1) {
@@ -403,7 +413,8 @@ fn short_and_long_option(options: &Options, token: &str) -> Result<Read, String>
 
 /// Whether an option reads `-xKEY=VALUE`: it takes two values or more.
 fn java_property(options: &Options, index: usize) -> bool {
-    matches!(options.defs[index].arity, Arity::Values(n) if n >= 2) || options.defs[index].arity == Arity::Unlimited
+    matches!(options.defs[index].arity, Arity::Values(n) if n >= 2)
+        || matches!(options.defs[index].arity, Arity::TwoOrThree | Arity::Unlimited)
 }
 
 /// `-xyz`: options `x`, `y` and `z` in turn, until one takes the rest of the
@@ -577,7 +588,7 @@ const COMMANDS: &[(&str, &[OptionDef])] = &[
             OptionDef { short: Some("k"), long: Some("link-annotation"), arity: Arity::Values(2) },
             OptionDef { short: Some("l"), long: Some("language-annotation"), arity: Arity::Values(3) },
             OptionDef { short: Some("t"), long: Some("typed-annotation"), arity: Arity::Values(3) },
-            OptionDef { short: Some("x"), long: Some("axiom-annotation"), arity: Arity::Values(3) },
+            OptionDef { short: Some("x"), long: Some("axiom-annotation"), arity: Arity::TwoOrThree },
         ],
     ),
     (
