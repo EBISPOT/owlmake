@@ -641,7 +641,7 @@ pub fn sssom_convert(input: &str, from: &str, to: &str) -> Result<String> {
         "tsv" | "sssom" => io::read_table(input, '\t', None)?,
         "csv" => io::read_table(input, ',', None)?,
         "json" => io::read_json(input)?,
-        "obographs" => io::parse_obographs_json(input, None)?,
+        "obographs" => io::parse_obographs_json(input, None, &[])?,
         "alignment" | "xml" => io::parse_alignment_xml(input)?,
         other => return Err(Error::Unknown { param: "from", value: other.to_string() }),
     };

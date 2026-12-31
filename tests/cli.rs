@@ -3914,7 +3914,15 @@ fn validate_tsv_fails_for_a_finding_under_odk_1_5() {
         );
         std::fs::write(dir.join("owlmake.yaml"), plan).unwrap();
         let out = bin().args(["make", "validate-tsv"]).current_dir(&dir).output().unwrap();
-        (out.status.success(), std::fs::read_to_string(dir.join("said.txt")).unwrap())
+        let said = std::fs::read_to_string(dir.join("said.txt")).unwrap_or_else(|e| {
+            panic!(
+                "said.txt of {table} under {release}: {e}\nom make validate-tsv: {}\n--- standard output\n{}\n--- standard error\n{}",
+                out.status,
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            )
+        });
+        (out.status.success(), said)
     };
     let found = "crlf.tsv:1:0: E1: Invalid line break in line 1.\ncrlf.tsv:2:0: E1: Invalid line break in line 2.\n";
     assert_eq!(check("1.5.4", "crlf.tsv"), (false, found.to_string()));
@@ -9055,6 +9063,59 @@ fn a_class_disjoint_with_itself_is_unsatisfiable_in_every_document() {
         assert!(run.status.success(), "{ext}: {}", String::from_utf8_lossy(&run.stderr));
         unsatisfiable(&out);
     }
+}
+
+/// `om reason --allow-incoherent` leaves a class that can have no members the superclasses it is
+/// stated to have, whichever reasoner finds it out: `:X`, which is below two disjoint classes,
+/// and `:Y`, whose one superclass is `:X`. The file read again says that both have no members.
+/// `:X` is no child of `owl:Thing` beside them, and the class `:Z`, which has only a condition
+/// that nothing meets, is one. Of a class that has members, a superclass that another implies
+/// goes, and so do an axiom that says a class is below itself and, with every superclass asked
+/// for, those the reasoner adds to the stated ones.
+#[test]
+fn reason_keeps_the_stated_superclasses_of_a_class_that_can_have_no_members() {
+    let source = tmp("no-members.ofn");
+    std::fs::write(
+        &source,
+        "Prefix(:=<http://e.org/>)\nPrefix(owl:=<http://www.w3.org/2002/07/owl#>)\nOntology(<http://e.org/o>\n\
+         Declaration(Class(:A)) Declaration(Class(:B)) Declaration(Class(:C)) Declaration(Class(:D))\n\
+         Declaration(Class(:M)) Declaration(Class(:X)) Declaration(Class(:Y)) Declaration(Class(:Z))\n\
+         Declaration(ObjectProperty(:r))\nDisjointClasses(:A :B)\nSubClassOf(:A :D)\n\
+         SubClassOf(:X :A) SubClassOf(:X :B) SubClassOf(:X :C) SubClassOf(:X :X) SubClassOf(:Y :X)\n\
+         SubClassOf(:Z ObjectSomeValuesFrom(:r :X))\nSubClassOf(:M :A) SubClassOf(:M :D)\n)\n",
+    )
+    .unwrap();
+    let stated = ["A D", "B Thing", "C Thing", "D Thing", "M A", "X A", "X B", "X C", "Y X", "Z Thing"];
+    let logged = ["X", "Y", "Z"].map(|c| format!("    unsatisfiable: http://e.org/{c}"));
+    let reason = |reasoner: &str, options: &[&str], input: &std::path::Path, name: &str| {
+        let out = tmp(&format!("no-members.{reasoner}.{name}.ofn"));
+        let mut om = bin();
+        let run = om.args(["reason", "--allow-incoherent", "-r", reasoner]).args(options);
+        let run = run.arg("-i").arg(input).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{reasoner}: {}", String::from_utf8_lossy(&run.stderr));
+        let said = String::from_utf8_lossy(&run.stdout).into_owned();
+        assert!(logged.iter().all(|c| said.contains(c)), "{reasoner} of {}: {said}", input.display());
+        let text = std::fs::read_to_string(&out).unwrap();
+        let mut edges: Vec<String> = text
+            .lines()
+            .filter_map(|line| line.strip_prefix("SubClassOf(")?.strip_suffix(')'))
+            .filter(|edge| !edge.contains("ObjectSomeValuesFrom"))
+            .map(|edge| edge.replace("<http://e.org/", "").replace("owl:", "").replace('>', ""))
+            .collect();
+        edges.sort();
+        (out, edges)
+    };
+    for reasoner in ["elk", "owlmake", "whelk", "hermit", "jfact"] {
+        let (out, edges) = reason(reasoner, &[], &source, "once");
+        assert_eq!(edges, stated, "{reasoner}");
+        assert_eq!(reason(reasoner, &[], &out, "twice").1, stated, "{reasoner}, a second time");
+        let (_, edges) = reason(reasoner, &["--include-indirect", "true"], &source, "indirect");
+        assert_eq!(edges, stated, "{reasoner}, with every superclass");
+    }
+    // `emr` takes no superclass for one that another implies.
+    let edges = reason("emr", &[], &source, "once").1;
+    let kept: Vec<&str> = edges.iter().map(String::as_str).filter(|e| *e != "M D" && *e != "X X").collect();
+    assert_eq!(kept, stated, "emr");
 }
 
 /// Several axioms that give a data property one expression as its range, and differ only in
@@ -16684,6 +16745,56 @@ fn a_part_of_a_query_is_looked_up_by_what_each_row_binds_and_reduced_drops_neigh
     assert_answers("query-parts", "classes.ttl", "answers.out", &ODK_1_7, false, false);
 }
 
+/// A path `a|b` gives a row for each side that finds one, two where both properties have the
+/// value, and a count counts both, whichever ends of the path are bound; so do a path with
+/// more around it, `(a|b)/c`, and one that leads to its end by two nodes. Each row has its own
+/// place in the order, which a `LIMIT`, a `REDUCED` and a `GROUP_CONCAT` go by. A path with
+/// `*`, `+` or `?` gives each end once. scripts/gen_query_answers_fixture.sh records the rows.
+/// In a `GRAPH` it is so in each graph.
+#[test]
+fn a_choice_of_two_properties_gives_a_row_for_each_that_has_the_value() {
+    assert_answers("query-ways", "terms.ttl", "answers.out", &[], false, false);
+    assert_answers("query-ways", "terms.ttl", "answers.out", &ODK_1_7, false, false);
+    let folder = tmp("ways-in-graphs");
+    std::fs::create_dir_all(&folder).unwrap();
+    let ontology = |name: &str, says: &str| {
+        let text = format!("Prefix(:=<http://e.org/>)\nOntology(<http://e.org/{name}>\n{says})\n");
+        std::fs::write(folder.join(name).with_extension("ofn"), text).unwrap();
+    };
+    let said = |said: &[&str]| said.iter().map(|s| format!("AnnotationAssertion({s})\n")).collect::<String>();
+    let own = said(&[":p :A :B", ":q :A :B", ":p :A :D", ":p :B :C", ":p :D :C"]);
+    ontology("own", &format!("Import(<http://e.org/imported>)\n{own}"));
+    ontology("imported", &said(&[":p :A :B", ":p :B :C", ":q :B :C"]));
+    std::fs::write(
+        folder.join("catalog-v001.xml"),
+        "<catalog prefer=\"public\" xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\
+         <uri name=\"http://e.org/imported\" uri=\"imported.ofn\"/></catalog>\n",
+    )
+    .unwrap();
+    for (pattern, rows) in [
+        (":A :p|:q :B", 3),
+        (":A :p|:q ?o", 4),
+        ("?s :p|:q :C", 4),
+        ("?s :p|:q ?o", 8),
+        (":A (:p|:q)/(:p|:q) :C", 5),
+        (":A ((:p/:p)|:q) :C", 3),
+        // By `:B` and by `:D` in one graph, and once in each.
+        (":A :p+ :C", 2),
+        (":A (:p|:q)+ :C", 2),
+        (":A (:p|:q)* :B", 2),
+        (":A (:p|:q)? :B", 2),
+    ] {
+        let (asked, written) = (folder.join("asked.rq"), folder.join("written.tsv"));
+        let query = format!("PREFIX : <http://e.org/>\nSELECT (COUNT(*) AS ?n) {{ GRAPH ?g {{ {pattern} }} }}\n");
+        std::fs::write(&asked, query).unwrap();
+        let mut om = bin();
+        om.args(["query", "--use-graphs", "true", "--catalog"]).arg(folder.join("catalog-v001.xml"));
+        let out = om.arg("-i").arg(folder.join("own.ofn")).arg("--query").args([&asked, &written]).output().unwrap();
+        assert!(out.status.success(), "{pattern}: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(std::fs::read_to_string(&written).unwrap(), format!("?n\n{rows}\n"), "{pattern}");
+    }
+}
+
 /// The first row that reaches several patterns decides the order they are asked in, by what
 /// it binds of the variables of the `OPTIONAL` parts before them, and each row is looked up
 /// by what it binds itself. Patterns in an `OPTIONAL` are put in order for each row. The rows
@@ -20915,6 +21026,248 @@ fn ubergraph_writes_the_links_of_a_class_that_nothing_is_part_of() {
 #[test]
 fn ubergraph_follows_a_union_to_what_an_only_restriction_asks_about() {
     ubergraph_matches_the_relation_graph_of("only-asks");
+}
+
+/// `om relation-graph` writes the links the ODK's program writes for one property: by the
+/// properties below it, along a chain, from a range, and of a class to itself. In a build
+/// that follows ODK 1.6 nothing follows from a range, nor from an axiom with an `only` or an
+/// at-most restriction. The program writes the lines in another order each time it runs, and
+/// owlmake writes them sorted. Recorded by scripts/gen_relation_graph_links_fixture.sh.
+#[test]
+fn relation_graph_writes_the_links_of_a_property() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/relation-graph");
+    let of_1_6 = &["__emulate-robot-version=1.9.8", "__emulate-odk-version=1.6.0"][..];
+    let of_1_7 = &["__emulate-robot-version=1.9.11", "__emulate-odk-version=1.7.0"][..];
+    let releases: [(&str, &[&[&str]]); 2] = [("1.6", &[of_1_6]), ("1.7", &[of_1_7, &[]])];
+    let mut held = 0;
+    for recorded in std::fs::read_dir(fixtures.join("links")).unwrap().map(|entry| entry.unwrap().path()) {
+        let file = recorded.file_name().unwrap().to_str().unwrap();
+        let Some((of, release)) = file.strip_suffix(".nt").and_then(|file| file.split_once(".odk-")) else { continue };
+        let (name, property) = of.split_once('.').unwrap();
+        let own = fixtures.join("links").join(format!("{name}.ofn"));
+        let ontology = if own.is_file() { own } else { fixtures.join(format!("{name}.ofn")) };
+        let expected = std::fs::read_to_string(&recorded).unwrap();
+        for emulated in releases.iter().find(|(of, _)| *of == release).unwrap().1 {
+            let output = tmp("links.nt");
+            let ran = bin()
+                .args(*emulated)
+                .args(["relation-graph", "--ontology-file"])
+                .arg(&ontology)
+                .args(["--property", &format!("http://example.org/{property}"), "--mode", "rdf", "--output-file"])
+                .arg(&output)
+                .output()
+                .unwrap();
+            assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+            assert_eq!(std::fs::read_to_string(&output).unwrap(), expected, "{file}, {emulated:?}");
+            held += 1;
+        }
+    }
+    assert_eq!(held, 24);
+
+    // What it has not is refused by name, and an import that is not there fails.
+    let refused = |args: &[&str], ontology: &str, says: &str| {
+        let input = tmp("links.ofn");
+        std::fs::write(&input, ontology).unwrap();
+        let output = tmp("refused.nt");
+        let ran = bin().args(["relation-graph", "--ontology-file"]).arg(&input).arg("--output-file").arg(&output).args(args).output().unwrap();
+        assert!(!ran.status.success());
+        assert!(String::from_utf8_lossy(&ran.stderr).contains(says), "{}", String::from_utf8_lossy(&ran.stderr));
+        assert!(!output.exists());
+    };
+    refused(&["--output-subclasses", "true"], "Ontology()", "unsupported option `--output-subclasses`");
+    refused(&["--mode", "owl"], "Ontology()", "unsupported --mode `owl`");
+    refused(&[], "Ontology(<http://example.org/o> Import(<file:///no/such/import.owl>))", "/no/such/import.owl");
+}
+
+/// A folder with the ontologies, the names and the mappings that `om runoak` is held to the
+/// ODK over (scripts/gen_runoak_fixture.sh).
+fn runoak_folder(name: &str) -> std::path::PathBuf {
+    let recorded = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/runoak");
+    let folder = tmp(name);
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    for file in ["left.owl", "right.owl", "terms.txt", "left-right.sssom.tsv"] {
+        std::fs::copy(recorded.join(file), folder.join(file)).unwrap();
+    }
+    folder
+}
+
+/// What the ODK of `release` wrote to `file`.
+fn runoak_recorded(release: &str, file: &str) -> String {
+    let recorded = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/runoak");
+    std::fs::read_to_string(recorded.join(format!("odk-{release}")).join(file)).unwrap()
+}
+
+/// What `om` with `args` prints, run in `folder`.
+fn runoak(folder: &std::path::Path, args: &[&str]) -> String {
+    let ran = bin().current_dir(folder).args(args).output().unwrap();
+    assert!(ran.status.success(), "{args:?}: {}", String::from_utf8_lossy(&ran.stderr));
+    String::from_utf8(ran.stdout).unwrap()
+}
+
+/// That `om` with `args` fails and says `says`.
+fn runoak_refuses(folder: &std::path::Path, args: &[&str], says: &str) {
+    let ran = bin().current_dir(folder).args(args).output().unwrap();
+    let said = String::from_utf8_lossy(&ran.stderr);
+    assert!(!ran.status.success() && said.contains(says), "{args:?}: {said}");
+}
+
+const OF_ODK_1_6: [&str; 2] = ["__emulate-robot-version=1.9.8", "__emulate-odk-version=1.6.0"];
+const OF_ODK_1_7: [&str; 2] = ["__emulate-robot-version=1.9.11", "__emulate-odk-version=1.7.0"];
+
+/// `runoak annotate --matches-whole-text` writes what the ODK writes, but for a line with a
+/// `_` or a `%`, which names the terms that have that character in their names and no other.
+#[test]
+fn runoak_annotate_names_the_terms_a_line_is_a_name_of() {
+    let folder = runoak_folder("runoak-annotate");
+    fn of<'a>(input: &[&'a str]) -> Vec<&'a str> {
+        let line = ["annotate", "--matches-whole-text", "--text-file", "terms.txt", "-O", "csv"];
+        [&["runoak"], input, &line].concat()
+    }
+    for release in ["1.6", "1.7"] {
+        let recorded = runoak_recorded(release, "annotate.tsv");
+        let expected: String = recorded.split_inclusive('\n').filter(|row| !row.contains("\ttr_it\t")).collect();
+        assert!(expected.len() < recorded.len());
+        assert_eq!(runoak(&folder, &of(&["--stacktrace", "--input", "sqlite:left.owl"])), expected);
+        let to_a_file = [&of(&["-i", "left.db"])[..], &["-o", "out.tsv"]].concat();
+        assert_eq!(runoak(&folder, &to_a_file), "");
+        assert_eq!(std::fs::read_to_string(folder.join("out.tsv")).unwrap(), expected);
+    }
+
+    runoak_refuses(&folder, &["runoak", "annotate", "--matches-whole-text"], "no --input given ahead of `annotate`");
+    runoak_refuses(&folder, &of(&["-i", "sqlite:none.db"]), "no such database `none.db`");
+    for service in ["bioportal:", "gilda:", "sqlite:obo:oba"] {
+        runoak_refuses(&folder, &of(&["-i", service]), &format!("unsupported input selector `{service}`"));
+    }
+    runoak_refuses(
+        &folder,
+        &["runoak", "-i", "left.db", "annotate", "--text-file", "terms.txt"],
+        "`annotate` needs `--matches-whole-text`",
+    );
+    runoak_refuses(&folder, &[&of(&["-i", "left.db"])[..], &["--lexical-index-file", "x"]].concat(), "unsupported option `--lexical-index-file`");
+    runoak_refuses(&folder, &[&of(&["-i", "left.db"])[..], &["red"]].concat(), "unsupported argument `red` of `annotate`");
+}
+
+/// What `runoak lexmatch` of the ODK writes, but for the identifier of the set, which it draws
+/// by lot and owlmake makes of what is in the set.
+#[test]
+fn runoak_lexmatch_maps_the_terms_that_share_a_name() {
+    let folder = runoak_folder("runoak-lexmatch");
+    let without_id = |set: &str| -> String {
+        let (ids, rest): (Vec<&str>, Vec<&str>) =
+            set.split_inclusive('\n').partition(|line| line.starts_with("# mapping_set_id: https://w3id.org/sssom/mappings/"));
+        assert_eq!(ids.len(), 1);
+        rest.concat()
+    };
+    let line = ["runoak", "-i", "sqlite:left.owl", "lexmatch"];
+    for (release, emulated) in [("1.6", &OF_ODK_1_6[..]), ("1.7", &OF_ODK_1_7), ("1.7", &[])] {
+        let written = runoak(&folder, &[emulated, &line].concat());
+        assert_eq!(without_id(&written), without_id(&runoak_recorded(release, "lexmatch.sssom.tsv")));
+        assert_eq!(runoak(&folder, &[emulated, &line].concat()), written);
+    }
+    runoak(&folder, &["runoak", "-i", "left.db", "lexmatch", "-o", "out.tsv"]);
+    assert_eq!(std::fs::read_to_string(folder.join("out.tsv")).unwrap(), runoak(&folder, &line));
+    runoak_refuses(&folder, &[&line[..], &["-R", "rules.yaml"]].concat(), "unsupported option `-R`");
+}
+
+/// What `runoak diff-via-mappings` of the ODK writes. The number of terms the object of a
+/// relation is mapped to is that of the object, where the ODK has that of the subject.
+#[test]
+fn runoak_diff_via_mappings_compares_the_relations_of_mapped_terms() {
+    let folder = runoak_folder("runoak-diff-via-mappings");
+    let line = ["runoak", "--input", "sqlite:left.owl", "diff-via-mappings", "-X", "sqlite:right.owl"];
+    let line = [&line[..], &["--mapping-input", "left-right.sssom.tsv"]].concat();
+    for (release, emulated) in [("1.6", &OF_ODK_1_6), ("1.7", &OF_ODK_1_7)] {
+        let written = runoak(&folder, &[&emulated[..], &line].concat());
+        assert_eq!(written, runoak_recorded(release, "diff-via-mappings.yaml"));
+    }
+    let own = runoak(&folder, &[&line[..], &["-o", "out.yaml"]].concat());
+    assert_eq!(own, "");
+    let own = std::fs::read_to_string(folder.join("out.yaml")).unwrap();
+    let objects = |report: &str| -> Vec<String> {
+        let documents = report.split("\n---\n").filter(|document| document.contains("object_mapping_cardinality: "));
+        documents.map(|document| document.lines().take(2).chain(document.lines().last()).collect::<Vec<_>>().join(", ")).collect()
+    };
+    // PATO:0000001 is mapped to nothing, and OBA:0000003 to two terms.
+    let many = "object_mapping_cardinality: 1:n";
+    assert_eq!(
+        objects(&own),
+        [
+            "left_subject_id: OBA:0000001, left_object_id: PATO:0000001, object_mapping_cardinality: '1:0'".to_string(),
+            format!("left_subject_id: OBA:0000002, left_object_id: OBA:0000003, {many}"),
+            format!("left_subject_id: OBA:0000004, left_object_id: OBA:0000003, {many}"),
+        ]
+    );
+    let rest = |report: &str| -> String {
+        report.split_inclusive('\n').filter(|line| !line.starts_with("object_mapping_cardinality")).collect()
+    };
+    assert_eq!(rest(&own), rest(&runoak_recorded("1.7", "diff-via-mappings.yaml")));
+
+    runoak_refuses(&folder, &line[..6], "no --mapping-input given");
+    runoak_refuses(&folder, &[&line[..], &["--intra"]].concat(), "unsupported option `--intra`");
+}
+
+/// What `runoak statistics` of the ODK writes, but for the time of the run: the report has its
+/// day. A mapping to a term counts as one, and the report names no user.
+#[test]
+fn runoak_statistics_counts_the_terms_of_a_prefix() {
+    let folder = runoak_folder("runoak-statistics");
+    let line = ["runoak", "-i", "sqlite:left.owl", "statistics", "--has-prefix", "OBA"];
+    let without_time = |report: &str| -> String {
+        let (time, rest): (Vec<&str>, Vec<&str>) =
+            report.split_inclusive('\n').partition(|line| line.starts_with("  started_at_time: '20"));
+        assert_eq!(time.len(), 1);
+        rest.concat()
+    };
+    for (release, emulated) in [("1.6", &OF_ODK_1_6), ("1.7", &OF_ODK_1_7)] {
+        let written = runoak(&folder, &[&emulated[..], &line].concat());
+        assert_eq!(without_time(&written), without_time(&runoak_recorded(release, "statistics.yml")));
+        assert!(written.contains("T00:00:00'\n"));
+    }
+    let of_iris = "  skos:exactMatch:\n    facet: skos:exactMatch\n    filtered_count: ";
+    let recorded = without_time(&runoak_recorded("1.7", "statistics.yml"));
+    let expected = recorded.replace("  acted_on_behalf_of: root\n", "").replace(&format!("{of_iris}0"), &format!("{of_iris}1"));
+    assert_eq!(expected.len() + "  acted_on_behalf_of: root\n".len(), recorded.len());
+    assert_eq!(without_time(&runoak(&folder, &line)), expected);
+
+    runoak_refuses(&folder, &line[..4], "`statistics` is of one `--has-prefix`, and 0 are given");
+    runoak_refuses(&folder, &[&line[..], &["--group-by-prefix"]].concat(), "unsupported option `--group-by-prefix`");
+}
+
+/// `j2 TEMPLATE DATA.yml` prints what that of the ODK does, and refuses by its name what it
+/// has not, wherever in the template it stands.
+#[test]
+fn j2_fills_a_template_with_the_values_of_a_file() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/j2");
+    let printed = runoak(&fixtures, &["j2", "metrics.md.jinja2", "metrics.yml"]);
+    for release in ["1.6", "1.7"] {
+        assert_eq!(printed, std::fs::read_to_string(fixtures.join(format!("metrics.odk-{release}.md"))).unwrap());
+    }
+
+    let folder = tmp("j2");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("d.yml"), "a: 1\nm: {k: [1]}\nempty: []\n").unwrap();
+    for (template, says) in [
+        ("x\n{{ b }}", "line 2: `b` is undefined"),
+        ("{{ m.x }}", "`m.x` is undefined"),
+        ("{{ m.x|upper }}", "`m.x` is undefined"),
+        ("{{ b.x|default('c') }}", "`b` is undefined"),
+        ("{{ a|lower }}", "the filter `lower` with 0 arguments is unsupported"),
+        ("{{ a + 1 }}", "unsupported `+ 1`"),
+        ("{{ m.k }}", "a list or a mapping is unsupported as text"),
+        ("{{ m.keys() }}", "the call of `keys` is unsupported"),
+        ("{% for x in empty %}{{ loop.index }}{% endfor %}", "`loop` is unsupported"),
+        ("{% for x in empty %}{% if a %}{% endfor %}", "`if` is unsupported"),
+        ("{% for x in empty %}", "has no `endfor`"),
+        ("{% endfor %}", "line 1: `endfor` ends nothing"),
+        ("{# a #}", "a comment is unsupported"),
+        ("{{ a", "`{{` has no `}}`"),
+    ] {
+        std::fs::write(folder.join("t"), template).unwrap();
+        runoak_refuses(&folder, &["j2", "t", "d.yml"], says);
+    }
+    runoak_refuses(&folder, &["j2", "--undefined", "t", "d.yml"], "unsupported option `--undefined`");
+    runoak_refuses(&folder, &["j2", "t", "d.json"], "unsupported format of `d.json`");
 }
 
 /// The reference count of a term is the number of classes that refer to it, itself among

@@ -52,6 +52,12 @@ pub struct Each {
     /// Names left out as they are written. One that holds a `*` leaves out each name that has
     /// any text there.
     pub except: Vec<String>,
+    /// Where there are any, the names that are one of these as they are written, and no
+    /// others (`$(filter %.txt,$(TSV))`). One that holds a `*` takes each name that has any
+    /// text there.
+    pub matching: Vec<String>,
+    /// A name that a run gives a parameter twice is there twice (`$+`).
+    pub repeated: bool,
     /// The pattern is a prerequisite as a rule writes it (`out: src/*.txt`): it
     /// names folders as well as files, and where it names nothing it is a file
     /// of its own name, which is not there.
@@ -157,7 +163,7 @@ const WORDS_OPEN: &str = "{words:";
 
 impl Each {
     pub fn of(pattern: &str, excluding: &[String]) -> Each {
-        Each { pattern: pattern.to_string(), excluding: excluding.to_vec(), except: Vec::new(), required: false, only: None }
+        Each { pattern: pattern.to_string(), excluding: excluding.to_vec(), except: Vec::new(), matching: Vec::new(), repeated: false, required: false, only: None }
     }
 
     /// The pattern `pattern` as a prerequisite of a rule.
@@ -249,8 +255,10 @@ impl Each {
     /// [`Each::names_under`], of every name whichever it takes.
     fn all_names_under(&self, dir: Option<&Path>) -> Result<Vec<String>> {
         let is_left = |name: &String| {
-            let like = |out: &String| leaves_out(out, name);
-            !self.excluding.iter().any(|text| holds(name, text)) && !self.except.iter().any(like)
+            let like = |out: &String| is_like(out, name);
+            !self.excluding.iter().any(|text| holds(name, text))
+                && !self.except.iter().any(like)
+                && (self.matching.is_empty() || self.matching.iter().any(like))
         };
         if let Some(names) = self.given() {
             return Ok(names.lines().map(str::to_string).filter(is_left).collect());
@@ -302,11 +310,13 @@ impl Each {
         };
         let ((within, last), (dir, name)) = (split(&pattern), split(&path));
         let hidden = name.starts_with('.') && !last.starts_with('.');
+        let like = |n: &String| plain(n) == path || (n.contains('*') && glob_matches(plain(n).as_bytes(), path.as_bytes()));
         within == dir
             && !hidden
             && glob_matches(last.as_bytes(), name.as_bytes())
             && !self.excluding.iter().any(|text| holds(&path, text))
-            && !self.except.iter().any(|n| plain(n) == path || (n.contains('*') && glob_matches(plain(n).as_bytes(), path.as_bytes())))
+            && !self.except.iter().any(like)
+            && (self.matching.is_empty() || self.matching.iter().any(like))
     }
 
     /// What stands between the opening and the closing text in `name`, one
@@ -345,6 +355,9 @@ impl Each {
         if !self.except.is_empty() {
             out.push_str(&format!(" except `{}`", self.except.join("`, `")));
         }
+        if !self.matching.is_empty() {
+            out.push_str(&format!(" that are `{}`", self.matching.join("`, `")));
+        }
         if let Some(only) = self.only {
             out = format!("the {} of {out}", only.word());
         }
@@ -366,6 +379,8 @@ impl Mark {
             entries(&self.with),
             written(if self.each.required { "required" } else { "" }),
             written(self.each.only.map_or("", Only::word)),
+            entries(&self.each.matching),
+            written(if self.each.repeated { "repeated" } else { "" }),
         ];
         format!("{OPEN}{}{CLOSE}", fields.join(&FIELD.to_string()))
     }
@@ -399,6 +414,8 @@ fn next_mark(text: &str) -> Option<(&str, Mark, &str)> {
     let with = list(fields.next());
     each.required = unwritten(fields.next().unwrap_or("")) == "required";
     each.only = Only::read(&unwritten(fields.next().unwrap_or("")));
+    each.matching = list(fields.next());
+    each.repeated = unwritten(fields.next().unwrap_or("")) == "repeated";
     Some((&text[..open], Mark { each, reading, first, before, after, with }, &text[close + CLOSE.len_utf8()..]))
 }
 
@@ -476,6 +493,8 @@ pub fn in_any_list(text: &str) -> String {
     remarked(text, &mut |mark| {
         mark.reading = 0;
         mark.each.except.clear();
+        mark.each.matching.clear();
+        mark.each.repeated = false;
     })
 }
 
@@ -502,7 +521,8 @@ pub fn names_a_listing_for(text: &str, target: &str) -> bool {
 pub fn one_of(word: &str, only: Only) -> Option<String> {
     let mut held = marks(word).into_iter();
     let (mark, None) = (held.next()?, held.next()) else { return None };
-    let is_one = mark.first || mark.each.required || mark.each.is_a_list_of_words() || !mark.with.is_empty();
+    let of_a_file = mark.each.words_of().is_some();
+    let is_one = mark.first || mark.each.required || of_a_file || !mark.with.is_empty();
     let is_it = mark.each.only.is_none() && !is_one;
     is_it.then(|| remarked(word, &mut |mark| mark.each.only = Some(only)))
 }
@@ -567,7 +587,7 @@ pub fn words_as_one_name(text: &str) -> String {
     let (mut out, mut rest) = (String::new(), text);
     while let Some((before, mark, after)) = next_mark(rest) {
         out.push_str(before);
-        match mark.each.words_of().filter(|_| !mark.first && mark.each.except.is_empty()) {
+        match mark.each.words_of().filter(|_| !mark.first && mark.each.except.is_empty() && mark.each.matching.is_empty()) {
             Some(file) => out.push_str(&crate::plan::file_ref(file)),
             None => out.push_str(&rest[before.len()..rest.len() - after.len()]),
         }
@@ -1172,38 +1192,48 @@ fn refuse_outside_a_sequence(key: &str, value: &Value) -> Result<()> {
 /// A target that is among its own names is made without it, and what it needs still says
 /// so.
 pub fn give(plan: &mut Value, dir: Option<&Path>, value: &dyn Fn(&str) -> Result<String>) -> Result<()> {
-    type Read = std::collections::BTreeMap<(String, Vec<String>), Vec<String>>;
+    type Read = std::collections::BTreeMap<(String, Taken), Vec<String>>;
     let read: std::cell::RefCell<Read> = Default::default();
-    let names = |name: &str, except: &[String]| -> Result<Vec<String>> {
-        let of = (name.to_string(), except.to_vec());
+    let names = |name: &str, taken: &Taken| -> Result<Vec<String>> {
+        let of = (name.to_string(), taken.clone());
         if let Some(names) = read.borrow().get(&of) {
             return Ok(names.clone());
         }
-        let names = names_given(name, &value(name)?, except, dir)?;
+        let names = names_given(name, &value(name)?, taken, dir)?;
         read.borrow_mut().insert(of, names.clone());
         Ok(names)
     };
     give_for(plan, None, &names)
 }
 
+/// `text` with each list of names that a run gives as the run gives it, one it names twice
+/// twice ([`Each::repeated`]).
+pub fn as_given(text: &str) -> String {
+    remarked(text, &mut |mark| mark.each.repeated = mark.each.parameter().is_some())
+}
+
+/// Which of the words a run gives are names of a list: [`Each::except`],
+/// [`Each::matching`] and [`Each::repeated`].
+type Taken = (Vec<String>, Vec<String>, bool);
+
 /// [`give`], in what is said of the target `made`.
 fn give_for(
     plan: &mut Value,
     made: Option<&str>,
-    names: &dyn Fn(&str, &[String]) -> Result<Vec<String>>,
+    names: &dyn Fn(&str, &Taken) -> Result<Vec<String>>,
 ) -> Result<()> {
     // The names of a list without those it leaves out, which are words of what the run gives.
-    let given = |pattern: &str, except: &[String]| -> Result<Option<String>> {
+    let given = |pattern: &str, taken: &Taken| -> Result<Option<String>> {
         let each = Each::of(pattern, &[]);
         let Some(name) = each.parameter() else { return Ok(None) };
-        let names: Vec<String> = names(name, except)?.into_iter().filter(|name| Some(name.as_str()) != made).collect();
+        let names: Vec<String> = names(name, taken)?.into_iter().filter(|name| Some(name.as_str()) != made).collect();
         Ok(Some(format!("{GIVEN}{}}}", names.join("\n"))))
     };
     match plan {
         Value::String(text) if holds_stand_in(text) => {
             let mut failed = None;
-            *text = remarked(text, &mut |mark| match given(&mark.each.pattern, &mark.each.except) {
-                Ok(Some(names)) => (mark.each.pattern, mark.each.except) = (names, Vec::new()),
+            *text = remarked(text, &mut |mark| match given(&mark.each.pattern, &(mark.each.except.clone(), mark.each.matching.clone(), mark.each.repeated)) {
+                Ok(Some(names)) => (mark.each.pattern, mark.each.except, mark.each.matching) = (names, Vec::new(), Vec::new()),
                 Ok(None) => {}
                 Err(e) => failed = Some(e),
             });
@@ -1214,13 +1244,15 @@ fn give_for(
             let target = fields.get("target").and_then(Value::as_str).map(str::to_string);
             let made = target.as_deref().or(made);
             let texts = |field: &Value| field.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
-            let except: Vec<String> = fields.get("except").map(texts).unwrap_or_default();
+            let of_the_field = |key: &str| -> Vec<String> { fields.get(key).map(texts).unwrap_or_default() };
+            let is_repeated = fields.get("repeated").and_then(Value::as_bool).unwrap_or(false);
+            let taken = (of_the_field("except"), of_the_field("matching"), is_repeated);
             let mut is_given = false;
             for (key, field) in fields.iter_mut() {
                 let made = made.filter(|_| key != "needs");
                 match field {
                     Value::String(pattern) if key == "each" => {
-                        if let Some(names) = given(pattern, &except)? {
+                        if let Some(names) = given(pattern, &taken)? {
                             (*pattern, is_given) = (names, true);
                         }
                     }
@@ -1229,6 +1261,8 @@ fn give_for(
             }
             if is_given {
                 fields.remove("except");
+                fields.remove("matching");
+                fields.remove("repeated");
             }
             Ok(())
         }
@@ -1236,21 +1270,23 @@ fn give_for(
     }
 }
 
-/// Whether `out`, one of [`Each::except`], leaves out the name `name`.
-fn leaves_out(out: &str, name: &str) -> bool {
-    out == name || (out.contains('*') && glob_matches(out.as_bytes(), name.as_bytes()))
+/// Whether `name` is the one `like` says, one of [`Each::except`] or [`Each::matching`], or one
+/// of those.
+fn is_like(like: &str, name: &str) -> bool {
+    like == name || (like.contains('*') && glob_matches(like.as_bytes(), name.as_bytes()))
 }
 
 /// The names a run gives the parameter `name` by the value `value`: its words but for those
-/// `except` leaves out ([`Each::except`]), each once and without the `./` it opens with. A word that is a pattern, in any part of its path,
-/// gives the files there are of it, and itself where there are none.
+/// left out ([`Taken`]), each once but where it is asked for as often as it is given, and without the `./` it opens with. A word that is a pattern,
+/// in any part of its path, gives the files there are of it, and itself where there are none.
 ///
 /// A rule's list of what it needs says more than names: where the order-only ones start
 /// (`|`), where a recipe does (`;`), what a target is one of (`:`), what a variable holds.
 /// A value that would say any of it is refused.
-fn names_given(name: &str, value: &str, except: &[String], dir: Option<&Path>) -> Result<Vec<String>> {
+fn names_given(name: &str, value: &str, (except, matching, repeated): &Taken, dir: Option<&Path>) -> Result<Vec<String>> {
     let mut names: Vec<String> = Vec::new();
-    let is_left_out = |word: &str| except.iter().any(|out| leaves_out(out, word));
+    let is_one_of = |these: &[String], word: &str| these.iter().any(|like| is_like(like, word));
+    let is_left_out = |word: &str| is_one_of(except, word) || !(matching.is_empty() || is_one_of(matching, word));
     for word in value.split_whitespace().filter(|word| !is_left_out(word)) {
         if let Some(sign) = word.find(['$', '\\', '|', ';', ':', '(', ')']).or(word.starts_with('~').then_some(0)) {
             bail!(
@@ -1269,7 +1305,7 @@ fn names_given(name: &str, value: &str, except: &[String], dir: Option<&Path>) -
             files.push(word.to_string());
         }
         for file in files {
-            if !names.contains(&file) {
+            if *repeated || !names.contains(&file) {
                 names.push(file);
             }
         }
@@ -1460,6 +1496,12 @@ fn stated_each(mark: &Mark) -> serde_json::Map<String, Value> {
     if !mark.each.except.is_empty() {
         stated.insert("except".into(), mark.each.except.clone().into());
     }
+    if !mark.each.matching.is_empty() {
+        stated.insert("matching".into(), mark.each.matching.clone().into());
+    }
+    if mark.each.repeated {
+        stated.insert("repeated".into(), true.into());
+    }
     if mark.each.required {
         stated.insert("required".into(), true.into());
     }
@@ -1557,10 +1599,11 @@ pub fn state(plan: &mut Value) -> Result<()> {
 /// The pattern an element of a plan file states, when the element is an
 /// `each`, and whether it states the first of the pattern's names alone.
 pub fn stated(item: &Value) -> Option<(Each, bool)> {
+    const KEYS: [&str; 9] = ["each", "excluding", "except", "matching", "repeated", "required", "only", "first", "as"];
     let fields = item.as_object()?;
     let pattern = fields.get("each")?.as_str()?;
     if !fields.contains_key("as")
-        || fields.keys().any(|k| !matches!(k.as_str(), "each" | "excluding" | "except" | "required" | "only" | "first" | "as"))
+        || fields.keys().any(|k| !KEYS.contains(&k.as_str()))
     {
         return None;
     }
@@ -1572,12 +1615,12 @@ pub fn stated(item: &Value) -> Option<(Each, bool)> {
             .unwrap_or_default()
     };
     let is = |key: &str| fields.get(key).and_then(Value::as_bool).unwrap_or(false);
-    let (excluding, except, required) = (list("excluding"), list("except"), is("required"));
+    let (excluding, except, matching, required) = (list("excluding"), list("except"), list("matching"), is("required"));
     let only = match fields.get("only") {
         None => None,
         Some(word) => Some(word.as_str().and_then(Only::read)?),
     };
-    Some((Each { pattern: pattern.to_string(), excluding, except, required, only }, is("first")))
+    Some((Each { pattern: pattern.to_string(), excluding, except, matching, repeated: is("repeated"), required, only }, is("first")))
 }
 
 /// The inverse of [`state`]: every `each` of a plan file as the element it
@@ -1869,8 +1912,8 @@ mod tests {
     #[test]
     fn the_names_a_run_gives_are_the_words_of_its_value() {
         let dir = scratch("given", &["data/a.tsv", "data/b.tsv", "more/c d.tsv"]);
-        let names = |value: &str| {
-            let mut plan = json!([Each::of_parameter("TSV").stand_in(1)]);
+        let of = |each: Each, value: &str| {
+            let mut plan = json!([each.stand_in(1)]);
             give(&mut plan, Some(&dir), &|name| {
                 assert_eq!(name, "TSV");
                 Ok(value.to_string())
@@ -1879,14 +1922,24 @@ mod tests {
             expand(&mut plan, Some(&dir)).unwrap();
             plan
         };
+        let names = |value: &str| of(Each::of_parameter("TSV"), value);
         assert_eq!(names("data/b.tsv  data/a.tsv data/b.tsv"), json!(["data/b.tsv", "data/a.tsv"]));
         assert_eq!(names("./data/b.tsv data/*.tsv"), json!(["data/b.tsv", "data/a.tsv"]));
         assert_eq!(names("d?ta/[!a].tsv */a.tsv"), json!(["data/b.tsv", "data/a.tsv"]));
         assert_eq!(names("more/*.tsv data/a.tsv"), json!(["more/c d.tsv", "data/a.tsv"]));
         assert_eq!(names("none.tsv data/*.csv"), json!(["none.tsv", "data/*.csv"]));
         assert_eq!(names(""), json!([]));
+        // Some of them alone, and each as often as it is given.
+        let texts = |names: &[&str]| names.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+        let all = "b.tsv a.csv c.tsv b.tsv";
+        let list = || Each::of_parameter("TSV");
+        assert_eq!(of(Each { except: texts(&["a.csv", "c*"]), ..list() }, all), json!(["b.tsv"]));
+        assert_eq!(of(Each { matching: texts(&["*.csv", "c.tsv"]), ..list() }, all), json!(["a.csv", "c.tsv"]));
+        assert_eq!(of(Each { matching: texts(&["*.tsv"]), except: texts(&["c.tsv"]), ..list() }, all), json!(["b.tsv"]));
+        assert_eq!(of(Each { repeated: true, ..list() }, all), json!(["b.tsv", "a.csv", "c.tsv", "b.tsv"]));
+        assert_eq!(of(Each { only: Some(Only::Last), ..list() }, all), json!(["c.tsv"]));
         for value in ["a.tsv | b.tsv", "$(ALL)", "q\\ x.tsv", "~/a.tsv", "a.tsv;rm"] {
-            let refused = names_given("TSV", value, &[], Some(&dir)).unwrap_err().to_string();
+            let refused = names_given("TSV", value, &Taken::default(), Some(&dir)).unwrap_err().to_string();
             assert!(refused.contains(&format!("`TSV={value}`")), "{refused}");
         }
         let _ = std::fs::remove_dir_all(&dir);

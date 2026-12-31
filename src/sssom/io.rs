@@ -6,7 +6,7 @@
 //! (reified-axiom) RDF rendering, and parse OBO Graphs JSON and Alignment-API XML
 //! inputs for `sssom parse`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
@@ -468,10 +468,12 @@ fn json_to_yaml(v: &serde_json::Value) -> serde_yaml::Value {
 /// [`crate::sssom::converter`]); a field whose IRI no prefix covers is left
 /// OUT of the record, and any record then missing a required slot is dropped.
 /// Labels come from the nodes' own `lbl`.
-pub fn parse_obographs_json(text: &str, external_meta: Option<&str>) -> Result<MappingSet> {
+///
+/// `predicates` replaces that set where it names any, as a CURIE, an IRI or a file with one on
+/// each line: OBA takes `BFO:0000051`, "has part". What is none of these is refused by name.
+pub fn parse_obographs_json(text: &str, external_meta: Option<&str>, predicates: &[String]) -> Result<MappingSet> {
     use crate::sssom::converter::Converter;
 
-    /// `DEFAULT_MAPPING_PROPERTIES` (`sssom/constants.py`).
     const MAPPING_PREDICATES: &[&str] = &[
         "http://www.w3.org/2004/02/skos/core#exactMatch",
         "http://www.w3.org/2004/02/skos/core#closeMatch",
@@ -495,6 +497,10 @@ pub fn parse_obographs_json(text: &str, external_meta: Option<&str>) -> Result<M
         ms.dates.extend(dates_in(ext));
     }
     let converter = Converter::merged_with_metadata(&ms.curie_map, crate::emulation::Emulation::current());
+    let taken: BTreeSet<String> = match predicates {
+        [] => MAPPING_PREDICATES.iter().map(|p| p.to_string()).collect(),
+        _ => predicate_iris(predicates, &converter)?,
+    };
 
     let Some(graphs) = v.get("graphs").and_then(|g| g.as_array()) else {
         bail!("obographs-json: no `graphs` array found");
@@ -516,12 +522,15 @@ pub fn parse_obographs_json(text: &str, external_meta: Option<&str>) -> Result<M
     // `_make_mdict` + `_add_valid_mapping_to_list`: compress each of the three
     // ids, omitting any that will not compress, then keep the record only if
     // every required slot survived.
+    let mut curies: HashMap<String, Option<String>> = HashMap::new();
+    let mut curie = |id: &str| match curies.get(id) {
+        Some(curie) => curie.clone(),
+        None => curies.entry(id.to_string()).or_insert(converter.safe_compress(id)).clone(),
+    };
     let mut push = |ms: &mut MappingSet, subject: &str, predicate: &str, object: &str| {
         let mut row: Mapping = BTreeMap::new();
         row.insert("mapping_justification".into(), MAPPING_JUSTIFICATION_UNSPECIFIED.to_string());
-        let s = converter.safe_compress(subject);
-        let p = converter.safe_compress(predicate);
-        let o = converter.safe_compress(object);
+        let (s, p, o) = (curie(subject), curie(predicate), curie(object));
         if let Some(s) = &s {
             row.insert("subject_id".into(), s.clone());
         }
@@ -547,7 +556,8 @@ pub fn parse_obographs_json(text: &str, external_meta: Option<&str>) -> Result<M
         for n in g.get("nodes").and_then(|n| n.as_array()).unwrap_or(&empty) {
             let Some(id) = n.get("id").and_then(|x| x.as_str()) else { continue };
             let Some(meta) = n.get("meta") else { continue };
-            for x in meta.get("xrefs").and_then(|x| x.as_array()).unwrap_or(&empty) {
+            let xrefs = meta.get("xrefs").and_then(|x| x.as_array()).filter(|_| taken.contains(HAS_DB_XREF));
+            for x in xrefs.unwrap_or(&empty) {
                 if let Some(val) = x.get("val").and_then(|v| v.as_str()) {
                     push(&mut ms, id, HAS_DB_XREF, val);
                 }
@@ -560,7 +570,7 @@ pub fn parse_obographs_json(text: &str, external_meta: Option<&str>) -> Result<M
                 ) else {
                     continue;
                 };
-                if MAPPING_PREDICATES.contains(&pred) {
+                if taken.contains(pred) {
                     push(&mut ms, id, pred, val);
                 }
             }
@@ -574,11 +584,12 @@ pub fn parse_obographs_json(text: &str, external_meta: Option<&str>) -> Result<M
                 continue;
             };
             let pred = if pred == "is_a" { SUBCLASS_OF } else { pred };
-            if MAPPING_PREDICATES.contains(&pred) {
+            if taken.contains(pred) {
                 push(&mut ms, sub, pred, obj);
             }
         }
-        for set in g.get("equivalentNodesSets").and_then(|x| x.as_array()).unwrap_or(&empty) {
+        let sets = g.get("equivalentNodesSets").and_then(|x| x.as_array()).filter(|_| taken.contains(EQUIVALENT_CLASS));
+        for set in sets.unwrap_or(&empty) {
             let Some(ids) = set.get("nodeIds").and_then(|x| x.as_array()) else { continue };
             let ids: Vec<&str> = ids.iter().filter_map(|x| x.as_str()).collect();
             for s in &ids {
@@ -608,6 +619,23 @@ pub fn parse_obographs_json(text: &str, external_meta: Option<&str>) -> Result<M
     }
     ms.recompute_columns();
     Ok(ms)
+}
+
+/// The IRIs of the predicates `given` names: each is a CURIE, an IRI, or a file with one on
+/// each line.
+fn predicate_iris(given: &[String], converter: &crate::sssom::converter::Converter) -> Result<BTreeSet<String>> {
+    let mut iris = BTreeSet::new();
+    for name in given {
+        if Path::new(name).is_file() {
+            let text = std::fs::read_to_string(name).with_context(|| format!("reading {name}"))?;
+            let lines: Vec<String> = text.lines().map(str::to_string).collect();
+            iris.extend(predicate_iris(&lines, converter)?);
+            continue;
+        }
+        let iri = converter.safe_compress(name).and_then(|curie| converter.expand(&curie));
+        iris.insert(iri.with_context(|| format!("`{name}` is no predicate: no file, and no IRI or CURIE of a known prefix"))?);
+    }
+    Ok(iris)
 }
 
 /// Parse Alignment-API XML (the `<map><Cell>` form) into SSSOM mappings.
@@ -687,7 +715,7 @@ fn tag_text(s: &str, tag: &str) -> Option<String> {
 
 /// The format a mapping set at `path` is read as: the one named, else the one its
 /// extension names, else a table.
-fn format_of(path: &Path, format: Option<&str>) -> String {
+pub fn format_of(path: &Path, format: Option<&str>) -> String {
     format
         .or_else(|| path.extension().and_then(|e| e.to_str()))
         .unwrap_or("tsv")
@@ -695,13 +723,15 @@ fn format_of(path: &Path, format: Option<&str>) -> String {
 }
 
 /// Read a mapping set as [`read_path`] does, and where it is a table take the null
-/// markers (see [`is_na_cell`]) out of its cells, as the set commands read one.
+/// markers (see [`is_na_cell`]) out of its cells, as the set commands read one. The mappings
+/// of an OBO Graphs document are those of `predicates`.
 pub fn read_path_without_null_markers(
     path: &Path,
     format: Option<&str>,
     metadata: Option<&Path>,
+    predicates: &[String],
 ) -> Result<MappingSet> {
-    let mut ms = read_path(path, format, metadata)?;
+    let mut ms = read_path_for(path, format, metadata, predicates)?;
     if matches!(format_of(path, format).as_str(), "tsv" | "csv") {
         for mapping in &mut ms.mappings {
             mapping.retain(|_, cell| !is_na_cell(cell));
@@ -714,6 +744,12 @@ pub fn read_path_without_null_markers(
 /// Read a mapping set from a path, dispatching on the (optional) input format,
 /// else the file extension.
 pub fn read_path(path: &Path, format: Option<&str>, metadata: Option<&Path>) -> Result<MappingSet> {
+    read_path_for(path, format, metadata, &[])
+}
+
+/// [`read_path`], where the mappings of an OBO Graphs document are those of `predicates`
+/// ([`parse_obographs_json`]).
+fn read_path_for(path: &Path, format: Option<&str>, metadata: Option<&Path>, predicates: &[String]) -> Result<MappingSet> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("reading {}", path.display()))?;
     let fmt = format_of(path, format);
@@ -727,7 +763,7 @@ pub fn read_path(path: &Path, format: Option<&str>, metadata: Option<&Path>) -> 
         "tsv" => read_table(&text, '\t', ext_meta.as_deref()),
         "csv" => read_table(&text, ',', ext_meta.as_deref()),
         "json" => read_json(&text),
-        "obographs-json" => parse_obographs_json(&text, ext_meta.as_deref()),
+        "obographs-json" => parse_obographs_json(&text, ext_meta.as_deref(), predicates),
         "alignment-api-xml" => parse_alignment_xml(&text),
         "rdf" => bail!("sssom: rdf input parsing is not yet supported"),
         other => bail!("sssom: unknown input format '{other}'"),

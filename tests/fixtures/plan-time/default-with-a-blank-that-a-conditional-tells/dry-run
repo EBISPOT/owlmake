@@ -1,0 +1,2 @@
+exit 0
+echo "w=other v=1 ." > out.txt

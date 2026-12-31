@@ -1,0 +1,3 @@
+exit 0
+echo "out.txt of [out.txt last.txt] both more default" > out.txt
+echo "last.txt of [out.txt last.txt] both more default" > last.txt

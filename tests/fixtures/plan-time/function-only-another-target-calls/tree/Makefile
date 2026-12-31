@@ -1,7 +1,7 @@
-ORIGIN = $(origin NAME)
+FLAVOR = $(flavor NAME)
 
 out.txt:
 	echo made > $@
 
 other.txt:
-	echo "$(ORIGIN)" > $@
+	echo "$(FLAVOR)" > $@

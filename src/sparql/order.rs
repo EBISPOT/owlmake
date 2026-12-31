@@ -373,9 +373,7 @@ fn in_order(asked: &Asked, pattern: GraphPattern) -> Result<Option<Solutions>> {
     let mut at = 0;
     each_found(q, query, |solution| {
         at += 1;
-        place.clear();
-        places.start = None;
-        places.of(&select.plan, solution, &mut place);
+        places.next(&select.plan, solution, &mut place);
         if select.reduced.as_ref().is_some_and(|left_out| left_out.is_at(&place, places.start)) {
             return;
         }
@@ -2115,8 +2113,7 @@ fn each_solution(
     let mut places = Places::new(q, None);
     let mut place = Vec::new();
     let terms = each_found(q, query, |solution| {
-        place.clear();
-        places.of(&plan, solution, &mut place);
+        places.next(&plan, solution, &mut place);
         take(&place, solution, &plan);
     });
     Some((every, terms.ok()?))
@@ -2682,12 +2679,46 @@ struct Places<'a> {
     bunches: FxHashMap<Option<(u8, OrderObject)>, Bunch>,
     /// What each path reaches from a node, by the path, the node and whether the
     /// path is walked forwards.
-    paths: FxHashMap<(*const PropertyPathExpression, OrderObject, bool), FxHashMap<OrderObject, u32>>,
+    paths: FxHashMap<(*const PropertyPathExpression, OrderObject, bool), Reached>,
+    /// The nodes each path with neither end bound is walked from, by the path.
+    starts: FxHashMap<*const PropertyPathExpression, FxHashMap<OrderObject, u32>>,
     nodes: Option<FxHashMap<OrderObject, u32>>,
     /// What each term of the solutions is in the graph, by its number.
     objects: Vec<Option<OrderObject>>,
     /// Where [`Plan::Start`] stands in the place found last.
     start: Option<usize>,
+    /// Where the place found last has that of a node a path reaches in several ways, and
+    /// the places of them all.
+    ways: Vec<(usize, Rc<[u32]>)>,
+    /// How many times each solution with such a node was met. The path gives the solution
+    /// once for each way.
+    met: FxHashMap<(Vec<u32>, Vec<u32>), usize>,
+}
+
+/// What a path reaches from a node: the place each node is first reached in, and for one
+/// that is reached in several ways the place of each.
+#[derive(Default)]
+struct Reached {
+    first: FxHashMap<OrderObject, u32>,
+    ways: FxHashMap<OrderObject, Rc<[u32]>>,
+}
+
+impl Reached {
+    fn new(nodes: Vec<OrderObject>) -> Reached {
+        let mut first: FxHashMap<OrderObject, u32> = FxHashMap::default();
+        let mut ways: FxHashMap<OrderObject, Vec<u32>> = FxHashMap::default();
+        for (at, node) in nodes.into_iter().enumerate() {
+            match first.entry(node) {
+                Entry::Vacant(new) => {
+                    new.insert(at as u32);
+                }
+                Entry::Occupied(held) => {
+                    ways.entry(node).or_insert_with(|| vec![*held.get()]).push(at as u32);
+                }
+            }
+        }
+        Reached { first, ways: ways.into_iter().map(|(node, places)| (node, places.into())).collect() }
+    }
 }
 
 /// The statements of a bunch in order, with their places where there are many.
@@ -2734,9 +2765,31 @@ impl<'a> Places<'a> {
             graphs: Default::default(),
             bunches: Default::default(),
             paths: Default::default(),
+            starts: Default::default(),
             nodes: None,
             objects: Vec::new(),
             start: None,
+            ways: Vec::new(),
+            met: Default::default(),
+        }
+    }
+
+    /// Put the place of the solution that is found next in `place`. One that a path gives
+    /// several times, as `a|b` does where both properties have the value, has another place
+    /// each time.
+    fn next(&mut self, plan: &Plan, solution: &Found, place: &mut Vec<u32>) {
+        place.clear();
+        self.start = None;
+        self.ways.clear();
+        self.of(plan, solution, place);
+        if !self.ways.is_empty() {
+            let met = self.met.entry((place.clone(), solution.row.to_vec())).or_default();
+            let mut time = *met;
+            *met += 1;
+            for (at, ways) in self.ways.iter().rev() {
+                place[*at] = ways[time % ways.len()];
+                time /= ways.len();
+            }
         }
     }
 
@@ -2839,7 +2892,9 @@ impl<'a> Places<'a> {
                 };
                 let Some(at) = at else { return };
                 place.push(at as u32);
-                self.graphs.entry(at).or_insert_with(|| Places::new(q, Some(at))).of(inner, solution, place);
+                let graph = self.graphs.entry(at).or_insert_with(|| Places::new(q, Some(at)));
+                graph.of(inner, solution, place);
+                self.ways.append(&mut graph.ways);
             }
         }
     }
@@ -2861,29 +2916,54 @@ impl<'a> Places<'a> {
             return;
         };
         match (plan.from.1, plan.to.1) {
-            (true, true) => {}
-            (true, false) => place.push(self.reached(&plan.path, from, to, true)),
-            (false, true) => place.push(self.reached(&plan.path, to, from, false)),
+            (true, true) => self.way(&plan.path, from, to, place),
+            (true, false) => self.end(&plan.path, from, to, true, place),
+            (false, true) => self.end(&plan.path, to, from, false, place),
             (false, false) => {
                 place.push(self.start(&plan.path, from));
                 if plan.from.0 != plan.to.0 {
-                    place.push(self.reached(&plan.path, from, to, true));
+                    self.end(&plan.path, from, to, true, place);
+                } else {
+                    self.way(&plan.path, from, to, place);
                 }
             }
         }
     }
 
-    /// The place of `end` among the nodes `path` reaches from `start`.
-    fn reached(&mut self, path: &PropertyPathExpression, start: OrderObject, end: OrderObject, forward: bool) -> u32 {
+    /// Add which of the ways `path` leads from `from` to `to` it is, where the place tells
+    /// both of them already.
+    fn way(&mut self, path: &PropertyPathExpression, from: OrderObject, to: OrderObject, place: &mut Vec<u32>) {
+        if !repeats(path) {
+            return;
+        }
+        let ways = self.reached(path, from, true).ways.get(&to).map_or(1, |ways| ways.len());
+        if ways > 1 {
+            self.ways.push((place.len(), (0..ways as u32).collect()));
+        }
+        place.push(0);
+    }
+
+    /// Add the place of `end` among the nodes `path` reaches from `start`.
+    fn end(
+        &mut self,
+        path: &PropertyPathExpression,
+        start: OrderObject,
+        end: OrderObject,
+        forward: bool,
+        place: &mut Vec<u32>,
+    ) {
+        let reached = self.reached(path, start, forward);
+        let (first, ways) = (reached.first.get(&end).copied(), reached.ways.get(&end).cloned());
+        self.ways.extend(ways.map(|ways| (place.len(), ways)));
+        place.push(first.unwrap_or(NO_PLACE));
+    }
+
+    /// The nodes `path` reaches from `start`.
+    fn reached(&mut self, path: &PropertyPathExpression, start: OrderObject, forward: bool) -> &Reached {
         let (q, graph) = (self.q, self.graph);
-        let reached = self.paths.entry((path, start, forward)).or_insert_with(|| {
-            let mut places = FxHashMap::default();
-            for (at, node) in walk(q, graph, path, start, forward).into_iter().enumerate() {
-                places.entry(node).or_insert(at as u32);
-            }
-            places
-        });
-        reached.get(&end).copied().unwrap_or(NO_PLACE)
+        self.paths
+            .entry((path, start, forward))
+            .or_insert_with(|| Reached::new(walk(q, graph, path, start, forward)))
     }
 
     /// The place of `node` among those a path with neither end bound is walked
@@ -2904,7 +2984,7 @@ impl<'a> Places<'a> {
         };
         let (q, graph) = (self.q, self.graph);
         if q.tables.is_some() {
-            let starts = self.paths.entry((path, OrderObject::Node(NO_PLACE), true)).or_insert_with(|| {
+            let starts = self.starts.entry(path).or_insert_with(|| {
                 let starts = starting_set(q, path, true).unwrap_or_else(|| {
                     q.every_statement(None).into_iter().flat_map(|(s, _, o)| [OrderObject::Node(s), o]).collect()
                 });
@@ -2918,7 +2998,7 @@ impl<'a> Places<'a> {
             return starts.get(&node).copied().unwrap_or(NO_PLACE);
         }
         if let Some((p, backwards)) = step {
-            let starts = self.paths.entry((path, OrderObject::Node(NO_PLACE), true)).or_insert_with(|| {
+            let starts = self.starts.entry(path).or_insert_with(|| {
                 let mut places = FxHashMap::default();
                 let bunch = q.order.id(p.as_str()).map(|p| q.bunch(graph, Bound::Predicate, OrderObject::Node(p)));
                 for (s, _, o) in bunch.unwrap_or_default() {
@@ -2940,6 +3020,16 @@ impl<'a> Places<'a> {
             by_hash(q, all, 1024)
         });
         nodes.get(&node).copied().unwrap_or(NO_PLACE)
+    }
+}
+
+/// Whether a path may lead from one node to another in several ways.
+fn repeats(path: &PropertyPathExpression) -> bool {
+    use PropertyPathExpression as P;
+    match path {
+        P::Alternative(..) | P::Sequence(..) | P::NegatedPropertySet(_) => true,
+        P::Reverse(path) => repeats(path),
+        P::NamedNode(_) | P::ZeroOrMore(_) | P::OneOrMore(_) | P::ZeroOrOne(_) => false,
     }
 }
 

@@ -1,0 +1,9 @@
+body  weight
+WEIGHT
+  body mass  
+no such thing
+
+trait
+a%b
+it's 100% "red" a_b
+tr_it

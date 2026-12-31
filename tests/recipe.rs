@@ -874,7 +874,7 @@ fn a_recipe_that_cannot_be_read_out_fails_its_own_target() {
     let makefile = "need.txt:\n\techo need > $@\n\
                     out.txt: need.txt\n\techo begun > begun.txt\n\
                     \t$(if $(NAME),,$(error NAME is needed to make $@))echo \"$(NAME)\" > $@\n\
-                    asks.txt:\n\techo \"$(origin NAME)\" > $@\n";
+                    asks.txt:\n\techo \"$(flavor NAME)\" > $@\n";
     for alone in [false, true] {
         let built = |goals: &[&str]| {
             let dir = workdir("not-read-out");
@@ -898,7 +898,7 @@ fn a_recipe_that_cannot_be_read_out_fails_its_own_target() {
         assert!(ok, "alone: {alone}\n{said}");
         assert_eq!((there, text.as_str()), ([true, true, true, false], "b\n"), "alone: {alone}\n{said}");
         let (ok, said, there, _) = built(&["asks.txt"]);
-        assert!(!ok && said.contains("it calls `origin`"), "alone: {alone}\n{said}");
+        assert!(!ok && said.contains("it calls `flavor`"), "alone: {alone}\n{said}");
         assert_eq!(there, [false; 4], "alone: {alone}\n{said}");
     }
 }
@@ -6411,7 +6411,8 @@ fn a_parameter_on_the_command_line_reaches_every_command_a_step_spawns() {
 
 /// A run may give the release version, or the day, a value with a blank in it. A line a shell
 /// reads has it as it is, and so has a message that is the same whether or not a shell parts
-/// its words. A target that takes it as one word, the name of a file, fails and says so.
+/// its words. A target that takes it as one word, the name of a file, fails and says so. So
+/// does one that takes as text a value that has a shell run a command.
 #[test]
 fn a_version_with_a_blank_is_one_word_of_no_step() {
     let root = workdir("version-with-a-blank");
@@ -6427,6 +6428,8 @@ fn a_version_with_a_blank_is_one_word_of_no_step() {
         ("copy.txt", "VERSION=2 ", "takes the release version as one word, and `VERSION=2 ` holds a blank"),
         ("copy.txt", "VERSION=2 3", "takes the release version as one word, and `VERSION=2 3` holds a blank"),
         ("day.txt", "TODAY=2 ", "takes the day as one word"),
+        ("copy.txt", "VERSION=`echo 2`", "`VERSION=`echo 2`` holds what a shell would read as more than text"),
+        ("day.txt", "TODAY=`echo 2`", "takes the day as one word of text"),
     ] {
         let (ok, err) = make_own_plan(&root, targets, &[goal, given]);
         assert!(!ok && err.contains(says), "{goal} under `{given}`:\n{err}");
